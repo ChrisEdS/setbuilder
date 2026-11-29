@@ -1905,6 +1905,31 @@ export function JoinDeck({
         >
           {t("crates.player.joinSync")}
         </button>
+        <span className="preview-join-offset">
+        <span className="preview-join-grid">
+          <Tip text={t("crates.player.joinGridBackTip")} disabled={!(incomingDurationMs > 0)}>
+            <button
+              type="button"
+              aria-label={t("crates.player.joinGridBack")}
+              disabled={!(incomingDurationMs > 0)}
+              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? -10 : -1)}
+            >
+              −
+            </button>
+          </Tip>
+          <em>ms</em>
+          <Tip text={t("crates.player.joinGridFwdTip")} disabled={!(incomingDurationMs > 0)}>
+            <button
+              type="button"
+              aria-label={t("crates.player.joinGridFwd")}
+              disabled={!(incomingDurationMs > 0)}
+              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? 10 : 1)}
+            >
+              +
+            </button>
+          </Tip>
+        </span>
+        </span>
         <Tip text={t("crates.player.joinLoopTip")}>
           <button
             type="button"
@@ -1986,31 +2011,6 @@ export function JoinDeck({
         />
         </div>
         <div className="preview-join-mix-tail">
-        <div className="preview-join-mix-group">
-        <span className="preview-join-grid">
-          <Tip text={t("crates.player.joinGridBackTip")} disabled={!(incomingDurationMs > 0)}>
-            <button
-              type="button"
-              aria-label={t("crates.player.joinGridBack")}
-              disabled={!(incomingDurationMs > 0)}
-              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? -10 : -1)}
-            >
-              −
-            </button>
-          </Tip>
-          <em>ms</em>
-          <Tip text={t("crates.player.joinGridFwdTip")} disabled={!(incomingDurationMs > 0)}>
-            <button
-              type="button"
-              aria-label={t("crates.player.joinGridFwd")}
-              disabled={!(incomingDurationMs > 0)}
-              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? 10 : 1)}
-            >
-              +
-            </button>
-          </Tip>
-        </span>
-        </div>
         <div className="preview-join-mix-group">
         <Tip text={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN}>
           <button type="button" aria-label={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(0.5)}>

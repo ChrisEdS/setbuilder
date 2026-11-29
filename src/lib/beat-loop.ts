@@ -1,6 +1,6 @@
 import type { AnlzBeat } from "./anlz-cues";
 
-/** Rekordbox auto-loop lengths, in bars. One bar is four beats. */
+/** Pioneer auto-loop lengths, in beats. 1 is one beat, 4 is one 4/4 bar. */
 export const BEAT_LOOP_BARS = [1, 2, 4, 8, 16, 32] as const;
 
 export type BeatLoopBars = (typeof BEAT_LOOP_BARS)[number];
@@ -11,7 +11,7 @@ export type BeatLoop = {
   endMs: number;
 };
 
-/** Float slack so a playhead that is on a downbeat stays on that bar. */
+/** Float slack so a playhead that is on a beat stays on that beat. */
 const ON_BEAT_MS = 0.5;
 
 /**
@@ -27,17 +27,23 @@ export function fileTempoBpm(playedBpm: number, playbackRate: number): number {
   return Math.round((playedBpm / rate) * 1e6) / 1e6;
 }
 
-/** One 4/4 bar on the file clock, in milliseconds. */
-export function barMsAtBpm(bpm: number): number {
+/** One beat on the file clock, in milliseconds. */
+export function beatMsAtBpm(bpm: number): number {
   if (!(bpm > 0) || !Number.isFinite(bpm)) return 0;
-  return (60_000 / bpm) * 4;
+  return 60_000 / bpm;
 }
 
-function downbeats(beats: readonly AnlzBeat[] | null | undefined): number[] {
+/** One 4/4 bar on the file clock, in milliseconds. */
+export function barMsAtBpm(bpm: number): number {
+  const beat = beatMsAtBpm(bpm);
+  return beat > 0 ? beat * 4 : 0;
+}
+
+function beatTimes(beats: readonly AnlzBeat[] | null | undefined): number[] {
   if (!beats?.length) return [];
   const times: number[] = [];
   for (const beat of beats) {
-    if (beat.beat !== 1 || !Number.isFinite(beat.timeMs) || beat.timeMs < 0) continue;
+    if (!Number.isFinite(beat.timeMs) || beat.timeMs < 0) continue;
     times.push(beat.timeMs);
   }
   times.sort((left, right) => left - right);
@@ -50,7 +56,7 @@ function bpmStart(playheadMs: number, barMs: number): number {
   return Math.floor((head + 0.001) / barMs) * barMs;
 }
 
-/** Downbeat at or just before the playhead. Before the grid, bars count from 0. */
+/** Beat at or just before the playhead. Before the grid, beats count from 0. */
 function gridStart(times: readonly number[], playheadMs: number, barMs: number): number {
   const head = Math.max(0, playheadMs);
   let found: number | null = null;
@@ -88,13 +94,13 @@ function endFromGrid(times: readonly number[], startMs: number, bars: number, ba
 }
 
 /**
- * File-time window for an auto loop of `bars` bars.
- * A beatgrid wins: the start is the downbeat at or just before the playhead,
- * and the end is that many bars later on the grid. Past the stored grid the
- * last bar length continues the window.
- * With no grid, bars are four beats of the file tempo measured from 0.
+ * File-time window for an auto loop of `bars` beats (CDJ 1 / 2 / 4 / 8).
+ * A beatgrid wins: the start is the beat at or just before the playhead,
+ * and the end is that many beats later on the grid. Past the stored grid the
+ * last beat length continues the window.
+ * With no grid, beats of the file tempo count from 0.
  * Pass the BPM you hear and the deck playbackRate. The rate turns that back
- * into the file clock, so a pitched deck loops the bars you hear.
+ * into the file clock, so a pitched deck loops the beats you hear.
  */
 export function beatLoopWindow(input: {
   playheadMs: number;
@@ -106,25 +112,25 @@ export function beatLoopWindow(input: {
   const bars = input.bars;
   if (!Number.isFinite(bars) || bars <= 0) return null;
   const playhead = Number.isFinite(input.playheadMs) ? input.playheadMs : 0;
-  const barMs = barMsAtBpm(fileTempoBpm(input.playedBpm, input.playbackRate));
-  const times = downbeats(input.beats);
-  if (!times.length && !(barMs > 0)) return null;
-  const startMs = times.length ? gridStart(times, playhead, barMs) : bpmStart(playhead, barMs);
-  const endMs = times.length ? endFromGrid(times, startMs, bars, barMs) : startMs + bars * barMs;
+  const stepMs = beatMsAtBpm(fileTempoBpm(input.playedBpm, input.playbackRate));
+  const times = beatTimes(input.beats);
+  if (!times.length && !(stepMs > 0)) return null;
+  const startMs = times.length ? gridStart(times, playhead, stepMs) : bpmStart(playhead, stepMs);
+  const endMs = times.length ? endFromGrid(times, startMs, bars, stepMs) : startMs + bars * stepMs;
   if (!(endMs > startMs) || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
   return { bars, startMs, endMs };
 }
 
-/** Keep the loop start and move the end to a new bar length. */
+/** Keep the loop start and move the end to a new beat length. */
 export function resizeBeatLoop(
   loop: { startMs: number },
   bars: number,
   clock: { beats?: readonly AnlzBeat[] | null; playedBpm: number; playbackRate: number },
 ): BeatLoop | null {
   if (!Number.isFinite(bars) || bars <= 0 || !Number.isFinite(loop.startMs)) return null;
-  const barMs = barMsAtBpm(fileTempoBpm(clock.playedBpm, clock.playbackRate));
-  const times = downbeats(clock.beats);
-  const endMs = times.length ? endFromGrid(times, loop.startMs, bars, barMs) : loop.startMs + bars * barMs;
+  const stepMs = beatMsAtBpm(fileTempoBpm(clock.playedBpm, clock.playbackRate));
+  const times = beatTimes(clock.beats);
+  const endMs = times.length ? endFromGrid(times, loop.startMs, bars, stepMs) : loop.startMs + bars * stepMs;
   if (!(endMs > loop.startMs) || !Number.isFinite(endMs)) return null;
   return { bars, startMs: loop.startMs, endMs };
 }
