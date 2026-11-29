@@ -3,9 +3,24 @@ import {
   parseEnergyField,
   parseEnergyLevel,
 } from "@/lib/energy";
+import { rekordboxColorFromAttribute } from "@/lib/rekordbox-pdb";
 
 const ENERGY_DESCRIPTION = "EnergyLevel";
+const COLOR_DESCRIPTION = "COLOR";
+const POPM_EMAIL = "Windows Media Player 9 Series";
 const GROW_PADDING = 512;
+
+/** rekordbox XML Colour values. Reload Tags / next collection load maps these to the eight crate colors. */
+const REKORDBOX_COLOR_ID3: Record<number, string> = {
+  1: "0xFF007F",
+  2: "0xFF0000",
+  3: "0xFFA500",
+  4: "0xFFFF00",
+  5: "0x00FF00",
+  6: "0x25FDE9",
+  7: "0x0000FF",
+  8: "0x660099",
+};
 
 /** TXXX descriptions Mixed In Key / SETBUILDER / similar tools use for Energy. */
 function isEnergyUserText(description: string): boolean {
@@ -77,6 +92,53 @@ export function readEnergyFields(data: Uint8Array): {
     }
   }
   return { energyLevel, comment };
+}
+
+/** Core ID3 text plus the EnergyLevel TXXX used by writeTags. */
+export function readId3Fields(data: Uint8Array): {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  comment: string | null;
+  genre: string | null;
+  rating: number | null;
+  color: number | null;
+  energyLevel: string | null;
+} {
+  const tag = readTag(data);
+  let title: string | null = null;
+  let artist: string | null = null;
+  let album: string | null = null;
+  let comment: string | null = null;
+  let genre: string | null = null;
+  let rating: number | null = null;
+  let color: number | null = null;
+  let energyLevel: string | null = null;
+  for (const frame of tag.frames) {
+    const body = logicalBody(tag.version, frame);
+    if (frame.id === "TIT2" && title === null) title = readTextFrame(body);
+    if (frame.id === "TPE1" && artist === null) artist = readTextFrame(body);
+    if (frame.id === "TALB" && album === null) album = readTextFrame(body);
+    if (frame.id === "TCON" && genre === null) genre = readTextFrame(body);
+    if (frame.id === "COMM" && comment === null) {
+      const field = readComm(body);
+      if (field?.description === "") comment = field.text;
+    }
+    if (frame.id === "POPM" && rating === null) {
+      const field = readPopm(body);
+      if (field && isOurPopm(field.email)) rating = starsFromPopm(field.rating);
+    }
+    if (frame.id === "TXXX") {
+      const field = readTxxx(body);
+      if (field?.description === ENERGY_DESCRIPTION && energyLevel === null) {
+        energyLevel = field.value;
+      }
+      if (field && isColorUserText(field.description) && color === null) {
+        color = rekordboxColorFromAttribute(field.value) ?? null;
+      }
+    }
+  }
+  return { title, artist, album, comment, genre, rating, color, energyLevel };
 }
 
 /**
@@ -182,6 +244,15 @@ export type TagSelection = {
   openKey?: string;
   keyLabel?: string;
   bpm?: number;
+  title?: string;
+  artist?: string;
+  album?: string;
+  comment?: string;
+  genre?: string;
+  /** rekordbox stars 0–5. Written as POPM 0/51/102/153/204/255. */
+  rating?: number;
+  /** rekordbox color 0–8. 0 removes TXXX COLOR. */
+  color?: number;
 };
 
 export function writeEnergy(data: Uint8Array, energy: number): Uint8Array {
@@ -193,7 +264,26 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
   const writesOpenKey = Boolean(fields.openKey);
   const writesMusical = Boolean(fields.keyLabel);
   const writesBpm = fields.bpm != null;
-  if (!writesEnergy && !writesOpenKey && !writesMusical && !writesBpm) {
+  const writesTitle = fields.title != null;
+  const writesArtist = fields.artist != null;
+  const writesAlbum = fields.album != null;
+  const writesComment = fields.comment != null;
+  const writesGenre = fields.genre != null;
+  const writesRating = fields.rating != null;
+  const writesColor = fields.color != null;
+  if (
+    !writesEnergy &&
+    !writesOpenKey &&
+    !writesMusical &&
+    !writesBpm &&
+    !writesTitle &&
+    !writesArtist &&
+    !writesAlbum &&
+    !writesComment &&
+    !writesGenre &&
+    !writesRating &&
+    !writesColor
+  ) {
     throw new Error("Choose at least one tag to write");
   }
   if (
@@ -206,6 +296,20 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
   }
   if (writesBpm && (!Number.isFinite(fields.bpm) || fields.bpm! <= 0)) {
     throw new Error("BPM must be a positive number");
+  }
+  if (
+    writesRating &&
+    (!Number.isInteger(fields.rating) ||
+      fields.rating! < 0 ||
+      fields.rating! > 5)
+  ) {
+    throw new Error("Rating must be an integer from 0 to 5");
+  }
+  if (
+    writesColor &&
+    (!Number.isInteger(fields.color) || fields.color! < 0 || fields.color! > 8)
+  ) {
+    throw new Error("Color must be an integer from 0 to 8");
   }
   const parsed = readTag(data);
   const frames = updateFrames(parsed.version, parsed.frames, fields);
@@ -222,15 +326,30 @@ function updateFrames(
   const writesMusical = Boolean(fields.keyLabel);
   const writesKey = writesOpenKey || writesMusical;
   const writesBpm = fields.bpm != null;
+  const writesTitle = fields.title != null;
+  const writesArtist = fields.artist != null;
+  const writesAlbum = fields.album != null;
+  const writesComment = fields.comment != null;
+  const writesGenre = fields.genre != null;
+  const writesRating = fields.rating != null;
+  const writesColor = fields.color != null;
   const storeMusicalSeparately = writesOpenKey && writesMusical;
   const tkeyValue = writesOpenKey
     ? fields.openKey!
-    : musicalKeyCode(fields.keyLabel!);
+    : writesMusical
+      ? musicalKeyCode(fields.keyLabel!)
+      : "";
   let wroteEnergy = false;
   let wroteComment = false;
   let wroteTkey = false;
   let wroteMusical = false;
   let wroteBpm = false;
+  let wroteTitle = false;
+  let wroteArtist = false;
+  let wroteAlbum = false;
+  let wroteGenre = false;
+  let wroteRating = false;
+  let wroteColor = false;
   const next: StoredFrame[] = [];
 
   for (const frame of frames) {
@@ -240,6 +359,11 @@ function updateFrames(
       writesEnergy &&
       (frame.id === "TXXX" || frame.id === "COMM")
     ) {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesComment && frame.id === "COMM") {
       throw new Error(
         "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
       );
@@ -257,6 +381,36 @@ function updateFrames(
     if (protectedFrame && writesBpm && frame.id === "TBPM") {
       throw new Error(
         "This MP3 has a compressed or encrypted tempo frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesTitle && frame.id === "TIT2") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesArtist && frame.id === "TPE1") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesAlbum && frame.id === "TALB") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesGenre && frame.id === "TCON") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesRating && frame.id === "POPM") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesColor && frame.id === "TXXX") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
       );
     }
 
@@ -289,15 +443,68 @@ function updateFrames(
         }
         continue;
       }
+      if (writesColor && field && isColorUserText(field.description)) {
+        const hex = colorTagValue(fields.color!);
+        if (hex && !wroteColor) {
+          next.push(makeFrame(version, "TXXX", buildTxxx(COLOR_DESCRIPTION, hex)));
+          wroteColor = true;
+        }
+        continue;
+      }
     }
-    if (writesEnergy && frame.id === "COMM") {
+    if ((writesEnergy || writesComment) && frame.id === "COMM") {
       const field = readComm(body);
       if (field?.description === "") {
-        const text = applyEnergyToken(field.text, fields.energy!);
+        const base = writesComment ? fields.comment! : field.text;
+        const text = writesEnergy ? applyEnergyToken(base, fields.energy!) : base;
         next.push(
           makeFrame(version, "COMM", buildComm(field.language, "", text)),
         );
         wroteComment = true;
+        continue;
+      }
+    }
+    if (writesTitle && frame.id === "TIT2") {
+      if (!wroteTitle) {
+        next.push(makeFrame(version, "TIT2", buildText(fields.title!)));
+        wroteTitle = true;
+      }
+      continue;
+    }
+    if (writesArtist && frame.id === "TPE1") {
+      if (!wroteArtist) {
+        next.push(makeFrame(version, "TPE1", buildText(fields.artist!)));
+        wroteArtist = true;
+      }
+      continue;
+    }
+    if (writesAlbum && frame.id === "TALB") {
+      if (!wroteAlbum) {
+        next.push(makeFrame(version, "TALB", buildText(fields.album!)));
+        wroteAlbum = true;
+      }
+      continue;
+    }
+    if (writesGenre && frame.id === "TCON") {
+      if (!wroteGenre) {
+        next.push(makeFrame(version, "TCON", buildText(fields.genre!)));
+        wroteGenre = true;
+      }
+      continue;
+    }
+    if (writesRating && frame.id === "POPM") {
+      const field = readPopm(body);
+      if (field && isOurPopm(field.email)) {
+        if (!wroteRating) {
+          next.push(
+            makeFrame(
+              version,
+              "POPM",
+              buildPopm(POPM_EMAIL, popmFromStars(fields.rating!)),
+            ),
+          );
+          wroteRating = true;
+        }
         continue;
       }
     }
@@ -329,14 +536,39 @@ function updateFrames(
       ),
     );
   }
-  if (writesEnergy && !wroteComment) {
+  if ((writesEnergy || writesComment) && !wroteComment) {
+    const base = writesComment ? fields.comment! : "";
+    const text = writesEnergy
+      ? applyEnergyToken(base, fields.energy!)
+      : base;
+    next.push(makeFrame(version, "COMM", buildComm("eng", "", text)));
+  }
+  if (writesTitle && !wroteTitle) {
+    next.push(makeFrame(version, "TIT2", buildText(fields.title!)));
+  }
+  if (writesArtist && !wroteArtist) {
+    next.push(makeFrame(version, "TPE1", buildText(fields.artist!)));
+  }
+  if (writesAlbum && !wroteAlbum) {
+    next.push(makeFrame(version, "TALB", buildText(fields.album!)));
+  }
+  if (writesGenre && !wroteGenre) {
+    next.push(makeFrame(version, "TCON", buildText(fields.genre!)));
+  }
+  if (writesRating && !wroteRating) {
     next.push(
       makeFrame(
         version,
-        "COMM",
-        buildComm("eng", "", `Energy ${fields.energy}`),
+        "POPM",
+        buildPopm(POPM_EMAIL, popmFromStars(fields.rating!)),
       ),
     );
+  }
+  if (writesColor && !wroteColor) {
+    const hex = colorTagValue(fields.color!);
+    if (hex) {
+      next.push(makeFrame(version, "TXXX", buildTxxx(COLOR_DESCRIPTION, hex)));
+    }
   }
   if (writesKey && !wroteTkey)
     next.push(makeFrame(version, "TKEY", buildText(tkeyValue)));
@@ -361,7 +593,61 @@ function formatTempo(bpm: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+function isColorUserText(description: string): boolean {
+  const folded = description.trim().toLowerCase();
+  return folded === "color" || folded === "colour";
+}
+
+function isOurPopm(email: string): boolean {
+  const folded = email.trim().toLowerCase();
+  return (
+    folded === "" ||
+    folded === "windows media player 9 series" ||
+    folded === "rekordbox"
+  );
+}
+
+function popmFromStars(stars: number): number {
+  const n = Math.min(5, Math.max(0, Math.round(stars)));
+  if (n <= 0) return 0;
+  if (n >= 5) return 255;
+  return n * 51;
+}
+
+function starsFromPopm(rating: number): number {
+  if (!Number.isFinite(rating) || rating <= 0) return 0;
+  if (rating >= 255) return 5;
+  return Math.min(5, Math.max(0, Math.round(rating / 51)));
+}
+
+function colorTagValue(color: number): string | null {
+  return REKORDBOX_COLOR_ID3[color] ?? null;
+}
+
+function readPopm(body: Uint8Array): { email: string; rating: number } | null {
+  let end = 0;
+  while (end < body.length && body[end] !== 0) end += 1;
+  if (end + 1 >= body.length) return null;
+  return { email: latin1(body.subarray(0, end)), rating: body[end + 1] };
+}
+
+function buildPopm(email: string, rating: number): Uint8Array {
+  const mail = latin1Bytes(email);
+  const body = new Uint8Array(mail.length + 1 + 1 + 4);
+  body.set(mail, 0);
+  body[mail.length] = 0;
+  body[mail.length + 1] = rating & 0xff;
+  return body;
+}
+
 function buildText(value: string): Uint8Array {
+  if (hasUnicode(value)) {
+    const text = utf16(value, true);
+    const body = new Uint8Array(1 + text.length);
+    body[0] = 1;
+    body.set(text, 1);
+    return body;
+  }
   const text = latin1Bytes(value);
   const body = new Uint8Array(1 + text.length + 1);
   body.set(text, 1);
@@ -375,6 +661,15 @@ export function applyEnergyToken(text: string, energy: number): string {
   }
   if (text.trim() === "") return token;
   return `${text} | ${token}`;
+}
+
+/** Comment shown before write: keep extra text, always pin Energy N when a level is set. */
+export function id3CommentDraft(comment: string | undefined, energy?: number): string {
+  const base = comment ?? "";
+  if (energy != null && Number.isInteger(energy) && energy >= 1 && energy <= 10) {
+    return applyEnergyToken(base, energy);
+  }
+  return base;
 }
 
 function assemble(parsed: ParsedTag, frames: StoredFrame[]): Uint8Array {
@@ -408,7 +703,7 @@ function readTag(data: Uint8Array): ParsedTag {
   }
 
   const versionByte = data[3];
-  if (versionByte === 2) throw new Error("ID3v2.2 is not supported");
+  if (versionByte === 2) return readId3v22(data);
   if (versionByte !== 3 && versionByte !== 4)
     throw new Error(`ID3v2.${versionByte} is not supported`);
   const version = versionByte as 3 | 4;
@@ -447,9 +742,7 @@ function readTag(data: Uint8Array): ParsedTag {
       version === 4
         ? decodeSyncsafe(body, offset + 4)
         : decodeUint32(body, offset + 4);
-    if (offset + 10 + size > body.length) {
-      throw new Error("ID3 frame is truncated, so the file was left unchanged");
-    }
+    if (offset + 10 + size > body.length) break;
     const raw = body.slice(offset, offset + 10 + size);
     frames.push({
       id,
@@ -460,12 +753,6 @@ function readTag(data: Uint8Array): ParsedTag {
     offset += 10 + size;
   }
 
-  if (offset < body.length && body[offset] !== 0) {
-    throw new Error(
-      "ID3 tag could not be parsed safely, so the file was left unchanged",
-    );
-  }
-
   return {
     version,
     frames,
@@ -474,6 +761,88 @@ function readTag(data: Uint8Array): ParsedTag {
     hadTag: true,
     hadFooter,
   };
+}
+
+const ID3V22_IDS: Record<string, string> = {
+  TT2: "TIT2",
+  TP1: "TPE1",
+  TP2: "TPE2",
+  TAL: "TALB",
+  TCO: "TCON",
+  TRK: "TRCK",
+  TYE: "TYER",
+  TBP: "TBPM",
+  TKE: "TKEY",
+  TEN: "TENC",
+  TSS: "TSSE",
+  TPB: "TPUB",
+  TCM: "TCOM",
+  TXT: "TEXT",
+  TP4: "TPE4",
+  TOA: "TOPE",
+  TT3: "TIT3",
+  COM: "COMM",
+  TXX: "TXXX",
+  ULT: "USLT",
+  POP: "POPM",
+  CNT: "PCNT",
+  GEB: "GEOB",
+  WXX: "WXXX",
+  PIC: "APIC",
+};
+
+function readId3v22(data: Uint8Array): ParsedTag {
+  const tagBodySize = decodeSyncsafe(data, 6);
+  const audioStart = 10 + tagBodySize;
+  if (audioStart > data.length) throw new Error("ID3 tag is larger than the file");
+  const body = data.slice(10, audioStart);
+  const frames: StoredFrame[] = [];
+  let offset = 0;
+  while (offset + 6 <= body.length) {
+    if (body[offset] === 0) break;
+    const shortId = latin1(body.subarray(offset, offset + 3));
+    if (!/^[A-Z0-9]{3}$/.test(shortId)) break;
+    const size = (body[offset + 3] << 16) | (body[offset + 4] << 8) | body[offset + 5];
+    if (size < 0 || offset + 6 + size > body.length) break;
+    const payload = body.slice(offset + 6, offset + 6 + size);
+    const converted = convertId3v22Frame(shortId, payload);
+    if (converted) frames.push(converted);
+    offset += 6 + size;
+  }
+  return {
+    version: 3,
+    frames,
+    audio: data.slice(audioStart),
+    tagBodySize,
+    hadTag: true,
+    hadFooter: false,
+  };
+}
+
+function convertId3v22Frame(shortId: string, body: Uint8Array): StoredFrame | null {
+  const id = ID3V22_IDS[shortId];
+  if (!id) return null;
+  if (shortId === "PIC") {
+    const apic = convertPicToApic(body);
+    return apic ? makeFrame(3, "APIC", apic) : null;
+  }
+  return makeFrame(3, id, body);
+}
+
+function convertPicToApic(body: Uint8Array): Uint8Array | null {
+  if (body.length < 6) return null;
+  const format = latin1(body.subarray(1, 4)).replace(/\0/g, "").toUpperCase();
+  const mime =
+    format === "PNG" ? "image/png" : format === "GIF" ? "image/gif" : "image/jpeg";
+  const mimeBytes = latin1Bytes(mime);
+  const rest = body.subarray(5);
+  const out = new Uint8Array(1 + mimeBytes.length + 1 + 1 + rest.length);
+  out[0] = body[0];
+  out.set(mimeBytes, 1);
+  out[1 + mimeBytes.length] = 0;
+  out[2 + mimeBytes.length] = body[4];
+  out.set(rest, 3 + mimeBytes.length);
+  return out;
 }
 
 function logicalBody(version: 3 | 4, frame: StoredFrame): Uint8Array {
@@ -487,9 +856,10 @@ function logicalBody(version: 3 | 4, frame: StoredFrame): Uint8Array {
   return body;
 }
 
+/** Compression or encryption only — grouping, unsync and length bytes stay writable. */
 function isProtected(version: 3 | 4, flags: Uint8Array): boolean {
-  if (version === 3) return (flags[1] & 0xe0) !== 0;
-  return (flags[1] & 0x4d) !== 0;
+  if (version === 3) return (flags[1] & 0xc0) !== 0;
+  return (flags[1] & 0x0c) !== 0;
 }
 
 function deunsync(data: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -789,7 +1159,7 @@ function utf16(text: string, terminated: boolean): Uint8Array {
 
 function hasUnicode(text: string): boolean {
   for (const char of text) {
-    if ((char.codePointAt(0) ?? 0) > 255) return true;
+    if ((char.codePointAt(0) ?? 0) > 127) return true;
   }
   return false;
 }

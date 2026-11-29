@@ -134,6 +134,12 @@ export type SetTrack = {
   name: string;
   artists: string[];
   album: string;
+  /** Genre from the stick / ID3 TCON. Empty is unset. */
+  genre?: string;
+  /** rekordbox stars 0–5. Missing means the file was not tagged. */
+  rating?: number;
+  /** rekordbox color 0–8. 0 or missing is no color. */
+  color?: number;
   durationMs: number;
   uri: string;
   externalUrl: string;
@@ -199,6 +205,9 @@ export type SourcePoolTrack = {
   name: string;
   artists: string[];
   album: string;
+  genre?: string;
+  rating?: number;
+  color?: number;
   durationMs: number;
   uri: string;
   externalUrl: string;
@@ -805,6 +814,20 @@ export function exportSetText(draft: SetDraft, t: Translate = tDe): string {
 }
 
 /** Artist line for the UI: the "Unknown" placeholder of hand-made entries reads in the current language. */
+export function crateTagFields(track: unknown): {
+  genre?: string;
+  rating?: number;
+  color?: number;
+} {
+  if (!track || typeof track !== "object") return {};
+  const row = track as { genre?: unknown; rating?: unknown; color?: unknown };
+  return {
+    ...(typeof row.genre === "string" ? { genre: row.genre } : {}),
+    ...(typeof row.rating === "number" ? { rating: row.rating } : {}),
+    ...(typeof row.color === "number" ? { color: row.color } : {}),
+  };
+}
+
 export function artistLine(artists: string[], t: Translate = tDe): string {
   const named = artists.filter((name) => name && name !== "Unknown");
   return named.length ? named.join(", ") : t("common.unknown");

@@ -30,6 +30,38 @@ export const CAMELOT_CODES: CamelotCode[] = Array.from({ length: 12 }, (_, i) =>
   return [`${n}A`, `${n}B`] as CamelotCode[];
 }).flat();
 
+const CAMELOT_MUSICAL: Record<CamelotCode, string> = {
+  "1A": "G# minor",
+  "1B": "B major",
+  "2A": "D# minor",
+  "2B": "F# major",
+  "3A": "A# minor",
+  "3B": "C# major",
+  "4A": "F minor",
+  "4B": "G# major",
+  "5A": "C minor",
+  "5B": "D# major",
+  "6A": "G minor",
+  "6B": "A# major",
+  "7A": "D minor",
+  "7B": "F major",
+  "8A": "A minor",
+  "8B": "C major",
+  "9A": "E minor",
+  "9B": "G major",
+  "10A": "B minor",
+  "10B": "D major",
+  "11A": "F# minor",
+  "11B": "A major",
+  "12A": "C# minor",
+  "12B": "E major",
+};
+
+export function camelotMusicalLabel(input: string): string | null {
+  const code = normalizeCamelot(input);
+  return code ? CAMELOT_MUSICAL[code] : null;
+}
+
 /** Hue around the Camelot wheel — used for harmonic color chips */
 const CAMELOT_HUES: Record<number, number> = {
   1: 8,

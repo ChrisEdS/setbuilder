@@ -3,9 +3,11 @@ import test from "node:test";
 import {
   applyEnergyToken,
   artworkFromId3,
+  id3CommentDraft,
   energyLevelFromId3,
   readEnergyFields,
   readId3,
+  readId3Fields,
   writeEnergy,
   writeTags,
 } from "./writeEnergy.ts";
@@ -92,6 +94,15 @@ test("applyEnergyToken replaces an existing token and appends when there is none
   assert.equal(applyEnergyToken("Energy 3", 7), "Energy 7");
   assert.equal(applyEnergyToken("Live set", 7), "Live set | Energy 7");
   assert.equal(applyEnergyToken("   ", 4), "Energy 4");
+});
+
+test("id3CommentDraft shows Energy N when a level is set", () => {
+  assert.equal(id3CommentDraft("", 7), "Energy 7");
+  assert.equal(id3CommentDraft(undefined, 7), "Energy 7");
+  assert.equal(id3CommentDraft("Intro | Energy 3", 7), "Intro | Energy 7");
+  assert.equal(id3CommentDraft("Live set", 7), "Live set | Energy 7");
+  assert.equal(id3CommentDraft("Live set", undefined), "Live set");
+  assert.equal(id3CommentDraft("", undefined), "");
 });
 
 const geob = [0, 255, 0, 255, 224, 9, 8, 7];
@@ -311,11 +322,25 @@ test("writeEnergy preserves a unicode comment", () => {
   assert.deepEqual([...frameBody(output, "GEOB")], geob);
 });
 
-test("writeEnergy refuses ID3v2.2 without changing the file", () => {
-  const input = Uint8Array.from([0x49, 0x44, 0x33, 2, 0, 0, 0, 0, 0, 0, 0xff, 0xfb]);
-  const copy = input.slice();
-  assert.throws(() => writeEnergy(input, 5), /ID3v2\.2/);
-  assert.deepEqual([...input], [...copy]);
+test("writeEnergy upgrades an ID3v2.2 title to v2.3", () => {
+  const tt2 = [...chars("TT2"), 0, 0, 6, 0, ...chars("Song"), 0];
+  const body = [...tt2, ...new Array(32).fill(0)];
+  const input = Uint8Array.from([
+    0x49,
+    0x44,
+    0x33,
+    2,
+    0,
+    0,
+    ...syncsafe(body.length),
+    ...body,
+    ...audio,
+  ]);
+  const output = writeEnergy(input, 5);
+  assert.equal(readId3(output).version, 3);
+  assert.equal(readId3Fields(output).title, "Song");
+  assert.equal(readEnergyFields(output).energyLevel, "5");
+  assert.deepEqual([...readId3(output).audio], audio);
 });
 
 test("writeEnergy refuses a compressed comment", () => {
@@ -323,6 +348,37 @@ test("writeEnergy refuses a compressed comment", () => {
   comm[9] = 0x80;
   const input = buildTag({ padding: 64, frames: [comm] });
   assert.throws(() => writeEnergy(input, 5), /unchanged/);
+});
+
+test("writeTags replaces grouped title and comment frames", () => {
+  const title = textFrame(3, "TIT2", "Song");
+  title[9] = 0x20;
+  const comment = commentFrame(3, "Intro | Energy 3");
+  comment[9] = 0x20;
+  const input = buildTag({
+    padding: 256,
+    frames: [title, comment, energyFrame(3, "3")],
+  });
+  const output = writeTags(input, {
+    title: "Neu",
+    comment: "Vocal rein",
+    energy: 7,
+  });
+  assert.equal(readId3Fields(output).title, "Neu");
+  assert.equal(readId3Fields(output).comment, "Vocal rein | Energy 7");
+  assert.equal(readId3Fields(output).energyLevel, "7");
+});
+
+test("writeTags replaces a v2.4 title that has a data-length indicator", () => {
+  const title = frame(4, "TIT2", [0, 0, 0, 6, 0, ...chars("Song"), 0]);
+  title[9] = 0x01;
+  const input = buildTag({
+    version: 4,
+    padding: 256,
+    frames: [title],
+  });
+  const output = writeTags(input, { title: "Neu" });
+  assert.equal(readId3Fields(output).title, "Neu");
 });
 
 function latinText(body: Uint8Array): string {
@@ -386,6 +442,98 @@ test("writeTags writes a decimal BPM the same way it is shown", () => {
 
 test("writeTags refuses an empty selection", () => {
   assert.throws(() => writeTags(taggedLibrary(), {}), /at least one/);
+});
+
+test("writeTags replaces title, artist and album and leaves audio and foreign frames", () => {
+  const output = writeTags(libraryTag(), {
+    title: "Neu",
+    artist: "DJ Test",
+    album: "Nachtlinie",
+  });
+  assert.deepEqual(readId3Fields(output), {
+    title: "Neu",
+    artist: "DJ Test",
+    album: "Nachtlinie",
+    comment: "Intro | Energy 3",
+    genre: null,
+    rating: null,
+    color: null,
+    energyLevel: "3",
+  });
+  assert.equal(latinText(frameBody(output, "TKEY")), "8A");
+  assert.deepEqual([...frameBody(output, "GEOB")], geob);
+  assert.deepEqual([...frameBody(output, "APIC")], apic);
+  assert.deepEqual([...readId3(output).audio], audio);
+});
+
+test("writeTags writes a Unicode title as UTF-16", () => {
+  const output = writeTags(libraryTag(), { title: "Größe" });
+  assert.equal(readId3Fields(output).title, "Größe");
+  assert.equal(frameBody(output, "TIT2")[0], 1);
+});
+
+test("writeTags keeps the energy token when writing comment and energy together", () => {
+  const output = writeTags(libraryTag(), { comment: "Vocal rein", energy: 7 });
+  assert.equal(readId3Fields(output).comment, "Vocal rein | Energy 7");
+  assert.equal(readId3Fields(output).energyLevel, "7");
+  assert.equal(readId3Fields(output).title, "Song");
+});
+
+test("writeTags leaves key and BPM alone when only the title is written", () => {
+  const output = writeTags(taggedLibrary(), { title: "Neu" });
+  assert.equal(readId3Fields(output).title, "Neu");
+  assert.equal(latinText(frameBody(output, "TKEY")), "11B");
+  assert.equal(latinText(frameBody(output, "TBPM")), "100");
+  assert.equal(readId3Fields(output).genre, null);
+  assert.equal(readId3Fields(output).rating, null);
+  assert.equal(readId3Fields(output).color, null);
+  assert.deepEqual(readEnergyFields(output), {
+    energyLevel: "4",
+    comment: "Intro | Energy 4",
+  });
+});
+
+test("writeTags writes genre, rekordbox stars and color so Reload Tags can pick them up", () => {
+  const output = writeTags(libraryTag(), {
+    genre: "Melodic Techno",
+    rating: 4,
+    color: 2,
+  });
+  const fields = readId3Fields(output);
+  assert.equal(fields.genre, "Melodic Techno");
+  assert.equal(fields.rating, 4);
+  assert.equal(fields.color, 2);
+  assert.equal(latinText(frameBody(output, "TCON")), "Melodic Techno");
+  const popm = frameBody(output, "POPM");
+  assert.equal(String.fromCharCode(...popm.subarray(0, popm.indexOf(0))), "Windows Media Player 9 Series");
+  assert.equal(popm[popm.indexOf(0) + 1], 204);
+  const color = readId3(output).frames.find((item) => {
+    if (item.id !== "TXXX") return false;
+    const body = item.body;
+    return String.fromCharCode(...body.subarray(1, body.indexOf(0, 1))) === "COLOR";
+  });
+  assert.ok(color);
+  const colorText = String.fromCharCode(...color!.body.subarray(1));
+  assert.ok(colorText.startsWith("COLOR"));
+  assert.ok(colorText.includes("0xFF0000"));
+  assert.equal(latinText(frameBody(output, "TKEY")), "8A");
+  assert.deepEqual([...readId3(output).audio], audio);
+});
+
+test("writeTags clears rekordbox color and writes zero stars", () => {
+  const tagged = writeTags(libraryTag(), { rating: 5, color: 1 });
+  const output = writeTags(tagged, { rating: 0, color: 0 });
+  assert.equal(readId3Fields(output).rating, 0);
+  assert.equal(readId3Fields(output).color, null);
+  assert.equal(
+    readId3(output).frames.some((item) => {
+      if (item.id !== "TXXX") return false;
+      const body = item.body;
+      const end = body.indexOf(0, 1);
+      return String.fromCharCode(...body.subarray(1, end === -1 ? body.length : end)) === "COLOR";
+    }),
+    false,
+  );
 });
 
 test("artworkFromId3 prefers the front cover APIC frame", () => {

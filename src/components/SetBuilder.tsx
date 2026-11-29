@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import {
   useTransition,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { ConnectionSetup } from "@/components/ConnectionSetup";
 import { FieldNoticeView, type FieldNotice } from "@/components/FieldNotice";
 import { Hint, Tip } from "@/components/Hint";
@@ -124,7 +126,7 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
-import { writeEnergy } from "@/lib/openkey/writeEnergy";
+import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
 import {
   decodeStoredDraft,
   encodeStoredDraft,
@@ -164,7 +166,8 @@ import {
 import { openSetPdfExport } from "@/lib/export-pdf";
 import { pickStreamingMatch } from "@/lib/match-link";
 import { autoInsertAfter, swapIntoSlot } from "@/lib/replace-track";
-import { CAMELOT_CODES, mixJoin, relationHint, trackDetailsSummary } from "@/lib/harmonic";
+import { CAMELOT_CODES, camelotMusicalLabel, mixJoin, parseBpm, relationHint, trackDetailsSummary } from "@/lib/harmonic";
+import { REKORDBOX_COLOR_HEX } from "@/lib/rekordbox-pdb";
 import {
   alternativesPulledIntoPerformance,
   distributeRoles,
@@ -475,6 +478,255 @@ function shouldPaint(stamp: { at: number }, final: boolean): boolean {
   return true;
 }
 
+function tagWriteStatus(name: string, error: unknown, t: Translate): string {
+  const detail = errorText(error, t);
+  const blob = `${error instanceof Error ? error.name : ""} ${detail}`;
+  if (
+    /NotAllowed|NoModificationAllowed|NotReadable|EBUSY|EPERM|EACCES|locked|in use|busy/i.test(
+      blob,
+    )
+  ) {
+    return t("builder.tags.locked", { name });
+  }
+  if (detail) return t("builder.tags.failedReason", { name, reason: detail });
+  return t("builder.tags.failed", { name });
+}
+
+const ID3_COLORS = [
+  { id: 1, key: "library.filter.color.pink" },
+  { id: 2, key: "library.filter.color.red" },
+  { id: 3, key: "library.filter.color.orange" },
+  { id: 4, key: "library.filter.color.yellow" },
+  { id: 5, key: "library.filter.color.green" },
+  { id: 6, key: "library.filter.color.aqua" },
+  { id: 7, key: "library.filter.color.blue" },
+  { id: 8, key: "library.filter.color.purple" },
+] as const;
+
+/** One-click genre chips — names rekordbox already uses in most DJ crates. */
+const ID3_GENRE_CHIPS = [
+  "House",
+  "Tech House",
+  "Bounce",
+  "Techno",
+  "Melodic Techno",
+  "Deep House",
+  "Organic House",
+  "Downtempo",
+  "Progressive House",
+  "Trance",
+  "Drum & Bass",
+  "Afro House",
+  "Indie Dance",
+  "Hard Techno",
+] as const;
+
+const ID3_GENRE_CATALOG = [
+  ...ID3_GENRE_CHIPS,
+  "Ambient",
+  "Breaks",
+  "Disco",
+  "Dubstep",
+  "Electronica",
+  "Garage",
+  "Hip Hop",
+  "Jazz",
+  "Melodic House",
+  "Minimal",
+  "Peak Time Techno",
+  "Pop",
+  "R&B",
+  "Soul",
+] as const;
+
+function Id3GenreField({
+  value,
+  suggestions,
+  ariaLabel,
+  placeholder,
+  onChange,
+}: {
+  value: string;
+  suggestions: readonly string[];
+  ariaLabel: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  const query = value.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!query) return [...suggestions];
+    const exact = suggestions.some((name) => name.toLowerCase() === query);
+    if (exact) return [...suggestions];
+    return suggestions.filter((name) => name.toLowerCase().includes(query));
+  }, [query, suggestions]);
+  const showMenu = open && matches.length > 0 && box != null;
+
+  function placeFrom(el: HTMLElement) {
+    const rect = el.getBoundingClientRect();
+    const width = Math.min(18 * 16, Math.max(rect.width, 11 * 16));
+    const height = Math.min(Math.max(matches.length, 1), 8) * 28 + 8;
+    const gap = 4;
+    const below = rect.bottom + gap;
+    const top =
+      window.innerHeight - below < height && rect.top - gap - height > 8
+        ? rect.top - gap - height
+        : below;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    setBox({ top, left, width });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onMove = () => {
+      const el = inputRef.current;
+      if (el) placeFrom(el);
+    };
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [open, matches.length]);
+
+  function pick(name: string) {
+    onChange(name);
+    setOpen(false);
+  }
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        role="combobox"
+        aria-expanded={showMenu}
+        aria-controls={showMenu ? listId : undefined}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          showMenu && matches[active] ? `${listId}-opt-${active}` : undefined
+        }
+        value={value}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        onFocus={(event) => {
+          setActive(0);
+          setOpen(true);
+          placeFrom(event.currentTarget);
+        }}
+        onClick={(event) => {
+          setOpen(true);
+          placeFrom(event.currentTarget);
+        }}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setActive(0);
+          setOpen(true);
+          placeFrom(event.currentTarget);
+        }}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (matches.length === 0) return;
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+            setActive((index) => Math.min(matches.length - 1, open ? index + 1 : 0));
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+            setActive((index) => Math.max(0, index - 1));
+          } else if (event.key === "Enter" && open) {
+            event.preventDefault();
+            const name = matches[active];
+            if (name) pick(name);
+          } else if (event.key === "Escape") {
+            setOpen(false);
+          }
+        }}
+      />
+      {showMenu
+        ? createPortal(
+            <ul
+              id={listId}
+              className="id3-genre-suggest"
+              role="listbox"
+              aria-label={ariaLabel}
+              style={{
+                position: "fixed",
+                zIndex: 200,
+                top: box.top,
+                left: box.left,
+                width: box.width,
+                maxHeight: "12.5rem",
+                margin: 0,
+                padding: "0.2rem 0",
+                overflowX: "hidden",
+                overflowY: "auto",
+                listStyle: "none",
+                background: "#161616",
+                color: "#f4f4f4",
+                border: "1px solid rgba(255, 255, 255, 0.16)",
+                borderRadius: 8,
+                boxShadow: "0 14px 32px rgba(0, 0, 0, 0.5)",
+                boxSizing: "border-box",
+              }}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {matches.map((name, index) => (
+                <li key={name} role="presentation" style={{ margin: 0, padding: 0 }}>
+                  <button
+                    type="button"
+                    id={`${listId}-opt-${index}`}
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === active}
+                    className={
+                      "id3-genre-suggest-item" + (index === active ? " is-active" : "")
+                    }
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      margin: 0,
+                      padding: "0.28rem 0.65rem",
+                      border: 0,
+                      borderRadius: 0,
+                      background: index === active ? "#2c2c2c" : "transparent",
+                      color: "#f4f4f4",
+                      fontFamily: "inherit",
+                      fontSize: "0.75rem",
+                      fontWeight: 400,
+                      letterSpacing: "inherit",
+                      lineHeight: 1.3,
+                      textAlign: "left",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      cursor: "pointer",
+                    }}
+                    onMouseEnter={() => setActive(index)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      pick(name);
+                    }}
+                  >
+                    {name}
+                  </button>
+                </li>
+              ))}
+            </ul>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 function historyLibraryRows(sets: RekordboxStickSet[]): LibraryRow[] {
   const rows: LibraryRow[] = [];
   for (const set of sets) {
@@ -606,6 +858,7 @@ export function SetBuilder() {
   const devLibraryLoaded = useRef(false);
   const [matchingLinks, setMatchingLinks] = useState(false);
   const [analyzingEnergy, setAnalyzingEnergy] = useState(false);
+  const [mp3Comments, setMp3Comments] = useState<Record<string, string>>({});
   const [energyScan, setEnergyScan] = useState<EnergyScan | null>(null);
   const lastLoadedStickSetId = useRef<string | null>(null);
   const workQueue = useLiveWorkQueue();
@@ -1489,6 +1742,20 @@ export function SetBuilder() {
     () => performanceTracks(draft.tracks),
     [draft.tracks],
   );
+  const genreSuggestions = useMemo(() => {
+    const names = new Set<string>(ID3_GENRE_CATALOG);
+    for (const row of libraryRows) {
+      const name = row.genre?.trim();
+      if (name) names.add(name);
+    }
+    for (const track of draft.tracks) {
+      const name = track.genre?.trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+  }, [libraryRows, draft.tracks]);
   const midPinnedCount = useMemo(() => {
     const pins = withoutEndPins(draft.pinnedIds, draft.openerId, draft.closerId);
     if (!pins?.length) return 0;
@@ -3626,6 +3893,89 @@ export function SetBuilder() {
         setEnergyScan(null);
       }
     }
+  }
+
+  function stickId3Comment(track: SetTrack): string {
+    const path = track.filePath?.trim();
+    if (!path) return "";
+    return (
+      libraryRows.find((row) => row.stick?.filePath?.trim() === path)?.comment?.trim() ??
+      ""
+    );
+  }
+
+  function mp3CommentValue(track: SetTrack): string {
+    if (track.id in mp3Comments) return mp3Comments[track.id];
+    return id3CommentDraft(
+      stickId3Comment(track),
+      hasKnownEnergy(track) ? track.energyLevel : undefined,
+    );
+  }
+
+  async function writeTrackTags(track: SetTrack) {
+    const path = track.filePath?.trim();
+    if (!path) return;
+    const stick = await stickForEnergy();
+    if (stick === undefined || !stick) {
+      setStatus(t("builder.energy.noStick"));
+      return;
+    }
+    const writeRoot = await ensureStickWriteAccess(stick);
+    if (!writeRoot) {
+      setStatus(t("builder.energy.denied"));
+      return;
+    }
+    await queueHeavy(
+      async () => {
+        try {
+          const resolved = await resolveTrackAudio(path, writeRoot);
+          if (!resolved?.handle) {
+            setStatus(t("builder.energy.skipNoFile"));
+            return;
+          }
+          if (!isWritableMp3(resolved.file, path)) {
+            setStatus(t("builder.energy.skipNotMp3"));
+            return;
+          }
+          const bytes = new Uint8Array(await resolved.file.arrayBuffer());
+          const artist = track.artists.map((name) => name.trim()).filter(Boolean).join(", ");
+          const bpm = parseBpm(track.bpm);
+          const musical = camelotMusicalLabel(track.keyCamelot);
+          const comment = mp3CommentValue(track);
+          await writeVerifiedStickFileBytes(
+            resolved.handle,
+            writeTags(bytes, {
+              title: track.name,
+              artist,
+              album: track.album,
+              ...(comment.trim() || hasKnownEnergy(track) ? { comment } : {}),
+              ...(typeof track.genre === "string" ? { genre: track.genre } : {}),
+              ...(track.rating != null ? { rating: track.rating } : {}),
+              ...(track.color != null ? { color: track.color } : {}),
+              ...(bpm != null ? { bpm } : {}),
+              ...(track.keyCamelot.trim()
+                ? {
+                    openKey: track.keyCamelot.trim(),
+                    ...(musical ? { keyLabel: musical } : {}),
+                  }
+                : {}),
+              ...(hasKnownEnergy(track) && track.energyLevel != null
+                ? { energy: track.energyLevel }
+                : {}),
+            }),
+          );
+          setStatus(t("builder.tags.written", { name: track.name }));
+        } catch (error) {
+          setStatus(tagWriteStatus(track.name, error, t));
+        }
+      },
+      {
+        operation: "tag-write",
+        key: path,
+        label: t("builder.work.tagWrite"),
+        target: track.name,
+      },
+    );
   }
 
   async function recalculateTrackEnergy(track: SetTrack) {
@@ -6100,6 +6450,168 @@ export function SetBuilder() {
                         )}
                         <span className="td-values">{trackDetailsSummary(track, t)}</span>
                       </summary>
+                    <details
+                      className="track-id3-fold"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <summary title={t("builder.row.mp3TagsTip")}>
+                        <i className="track-id3-chevron" aria-hidden />
+                        {t("builder.row.mp3Tags")}
+                      </summary>
+                    <div className="track-id3">
+                      <label>
+                        <span>{t("builder.row.titleLabel")}</span>
+                        <input
+                          value={track.name}
+                          onChange={(e) =>
+                            patchTrack(track.id, { name: e.target.value })
+                          }
+                          aria-label={t("builder.row.titleAria", { name: track.name })}
+                        />
+                      </label>
+                      <label>
+                        <span>{t("builder.row.artistLabel")}</span>
+                        <input
+                          value={track.artists.join(", ")}
+                          onChange={(e) =>
+                            patchTrack(track.id, {
+                              artists: e.target.value.split(",").map((name) => name.trim()),
+                            })
+                          }
+                          aria-label={t("builder.row.artistAria", { name: track.name })}
+                        />
+                      </label>
+                      <label>
+                        <span>{t("builder.row.albumLabel")}</span>
+                        <input
+                          value={track.album}
+                          onChange={(e) =>
+                            patchTrack(track.id, { album: e.target.value })
+                          }
+                          aria-label={t("builder.row.albumAria", { name: track.name })}
+                        />
+                      </label>
+                      <label className="id3-genre">
+                        <span>{t("builder.row.genreLabel")}</span>
+                        <Id3GenreField
+                          value={track.genre ?? ""}
+                          suggestions={genreSuggestions}
+                          placeholder={t("builder.row.genrePlaceholder")}
+                          ariaLabel={t("builder.row.genreAria", { name: track.name })}
+                          onChange={(genre) => patchTrack(track.id, { genre })}
+                        />
+                      </label>
+                    </div>
+                    <div className="id3-genre-picks" role="group" aria-label={t("builder.row.genreLabel")}>
+                      {ID3_GENRE_CHIPS.map((name) => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="id3-genre-chip"
+                          aria-pressed={track.genre === name}
+                          onClick={() =>
+                            patchTrack(track.id, {
+                              genre: track.genre === name ? "" : name,
+                            })
+                          }
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="id3-crate">
+                      <span className="id3-crate-label">{t("builder.row.colorLabel")}</span>
+                      <div
+                        className="id3-colors"
+                        role="radiogroup"
+                        aria-label={t("builder.row.colorAria", { name: track.name })}
+                      >
+                        <button
+                          type="button"
+                          className="id3-color-chip"
+                          aria-pressed={!track.color}
+                          onClick={() => patchTrack(track.id, { color: 0 })}
+                        >
+                          <span className="id3-color-swatch is-none" aria-hidden />
+                          {t("library.filter.colorNone")}
+                        </button>
+                        {ID3_COLORS.map((color) => (
+                          <button
+                            key={color.id}
+                            type="button"
+                            className="id3-color-chip"
+                            aria-pressed={track.color === color.id}
+                            onClick={() =>
+                              patchTrack(track.id, {
+                                color: track.color === color.id ? 0 : color.id,
+                              })
+                            }
+                          >
+                            <span
+                              className="id3-color-swatch"
+                              style={{ background: REKORDBOX_COLOR_HEX[color.id] }}
+                              aria-hidden
+                            />
+                            {t(color.key)}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="id3-crate-label">{t("builder.row.starsLabel")}</span>
+                      <div
+                        className="id3-stars"
+                        role="radiogroup"
+                        aria-label={t("builder.row.starsAria", {
+                          name: track.name,
+                          n: track.rating ?? 0,
+                        })}
+                      >
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            className="id3-star"
+                            aria-pressed={(track.rating ?? 0) >= n}
+                            title={t("builder.row.starsAria", { name: track.name, n })}
+                            onClick={() =>
+                              patchTrack(track.id, {
+                                rating: track.rating === n ? 0 : n,
+                              })
+                            }
+                          >
+                            {(track.rating ?? 0) >= n ? "★" : "☆"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="manual-comment">
+                      <span>{t("builder.row.mp3Comment")}</span>
+                      <textarea
+                        value={mp3CommentValue(track)}
+                        rows={1}
+                        placeholder={t("builder.row.mp3CommentPlaceholder")}
+                        title={t("builder.row.mp3CommentTip")}
+                        onChange={(e) =>
+                          setMp3Comments((current) => ({
+                            ...current,
+                            [track.id]: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    {track.filePath?.trim() ? (
+                      <div className="id3-write-row">
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          title={t("builder.row.writeTagsTip")}
+                          onClick={() => void writeTrackTags(track)}
+                        >
+                          {t("builder.row.writeTags")}
+                        </button>
+                        <span className="id3-write-hint">{t("builder.row.writeTagsHint")}</span>
+                      </div>
+                    ) : null}
+                    </details>
                     <label className="manual-comment">
                       <span>{t("builder.row.setNote")}</span>
                       <textarea
@@ -6149,12 +6661,25 @@ export function SetBuilder() {
                       </label>
                       <select
                         value={hasKnownEnergy(track) ? (track.energyLevel ?? "") : ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const energyLevel = e.target.value
+                            ? Number(e.target.value)
+                            : undefined;
                           patchTrack(track.id, {
-                            energyLevel: e.target.value ? Number(e.target.value) : undefined,
-                            energySource: e.target.value ? "manual" : undefined,
-                          })
-                        }
+                            energyLevel,
+                            energySource: energyLevel != null ? "manual" : undefined,
+                          });
+                          setMp3Comments((current) => {
+                            if (!(track.id in current)) return current;
+                            return {
+                              ...current,
+                              [track.id]:
+                                energyLevel != null
+                                  ? applyEnergyToken(current[track.id], energyLevel)
+                                  : current[track.id],
+                            };
+                          });
+                        }}
                         aria-label={t("builder.row.energyAria", { name: track.name })}
                         title={t("builder.row.energyHint")}
                       >

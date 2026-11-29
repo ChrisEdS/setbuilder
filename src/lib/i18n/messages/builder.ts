@@ -344,6 +344,7 @@ const de = {
   "builder.work.energyMissing": "Fehlende Energie messen",
   "builder.work.energyAll": "Alle Energien neu messen",
   "builder.work.energyWrite": "Energie in MP3 schreiben",
+  "builder.work.tagWrite": "MP3-Tags schreiben",
   "builder.work.energyTrack": "Track-Energie messen",
   "builder.energy.done":
     "Fertig: {set} gesetzt, {written} in MP3 geschrieben · {skipped} übersprungen · {errors} Fehler",
@@ -356,6 +357,11 @@ const de = {
   "builder.energy.noneKnown": "Noch keine Energie zum Schreiben.",
   "builder.energy.writeProgress": "Schreibe {done}/{total} · {written} geschrieben",
   "builder.energy.writeDone": "{written} MP3 geschrieben · {skipped} übersprungen",
+  "builder.tags.written": "Tags in „{name}“ geschrieben",
+  "builder.tags.failed": "Tags für „{name}“ nicht geschrieben",
+  "builder.tags.failedReason": "Tags für „{name}“ nicht geschrieben: {reason}",
+  "builder.tags.locked":
+    "Tags für „{name}“ nicht geschrieben — Datei ist gesperrt. Track stoppen und nochmal schreiben.",
   "builder.energy.menu.read": "Aus Tags lesen",
   "builder.energy.menu.readHint":
     "{count} Dateien, ohne Audio zu dekodieren. Der Tag ersetzt den Level in Playlist oder Set.",
@@ -588,6 +594,31 @@ const de = {
   "builder.row.setNotePlaceholder": "Cue, Vocal rein, Floor-Notiz…",
   "builder.row.setNoteTip":
     "Nur für dieses Set in SETBUILDER. Wird nicht in die MP3-Tags geschrieben — anders als der Kommentar in rekordbox.",
+  "builder.row.mp3Tags": "MP3-Tags",
+  "builder.row.mp3TagsTip":
+    "Felder, die rekordbox beim nächsten Laden oder über „Tags neu laden“ aus der Datei liest.",
+  "builder.row.genreLabel": "Genre",
+  "builder.row.genreAria": "Genre für {name}",
+  "builder.row.genrePlaceholder": "Techno, House…",
+  "builder.row.colorLabel": "Farbe",
+  "builder.row.colorAria": "Farbe für {name}",
+  "builder.row.starsLabel": "Sterne",
+  "builder.row.starsAria": "{n} Sterne für {name}",
+  "builder.row.titleLabel": "Titel",
+  "builder.row.titleAria": "Titel für {name}",
+  "builder.row.artistLabel": "Interpret",
+  "builder.row.artistAria": "Interpret für {name}",
+  "builder.row.albumLabel": "Album",
+  "builder.row.albumAria": "Album für {name}",
+  "builder.row.mp3Comment": "MP3-Kommentar",
+  "builder.row.mp3CommentPlaceholder": "Energy N, sobald ein Level gesetzt ist",
+  "builder.row.mp3CommentTip":
+    "COMM-Frame der MP3. Energy N steht hier, sobald ein Level gesetzt ist — wie Mixed In Key. Die Set/Mix-Notiz bleibt nur im Set.",
+  "builder.row.writeTags": "In MP3 schreiben",
+  "builder.row.writeTagsTip":
+    "Schreibt Titel, Interpret, Album, Genre, Kommentar, Farbe, Sterne, Key, BPM und Energy in die MP3. rekordbox übernimmt sie beim nächsten Laden oder über „Tags neu laden“.",
+  "builder.row.writeTagsHint":
+    "In rekordbox: Rechtsklick → Tags neu laden. CDJ zeigt weiter die Stick-Datenbank, bis die Datei neu exportiert wird.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM für {name}",
   "builder.row.keyOption": "Key",
@@ -1227,6 +1258,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.work.energyMissing": "Measure missing energy",
   "builder.work.energyAll": "Recalculate all energy",
   "builder.work.energyWrite": "Write energy to MP3",
+  "builder.work.tagWrite": "Write MP3 tags",
   "builder.work.energyTrack": "Measure track energy",
   "builder.energy.done":
     "Done: {set} set, {written} written to MP3 · {skipped} skipped · {errors} errors",
@@ -1239,6 +1271,11 @@ const en: Record<keyof typeof de, string> = {
   "builder.energy.noneKnown": "No energy to write yet.",
   "builder.energy.writeProgress": "Writing {done}/{total} · {written} written",
   "builder.energy.writeDone": "{written} MP3s written · {skipped} skipped",
+  "builder.tags.written": "Wrote tags in “{name}”",
+  "builder.tags.failed": "Could not write tags for “{name}”",
+  "builder.tags.failedReason": "Could not write tags for “{name}”: {reason}",
+  "builder.tags.locked":
+    "Could not write tags for “{name}” — the file is locked. Stop the track and write again.",
   "builder.energy.menu.read": "Read from tags",
   "builder.energy.menu.readHint":
     "{count} files, without decoding audio. The tag replaces the level in the playlist or set.",
@@ -1470,6 +1507,31 @@ const en: Record<keyof typeof de, string> = {
   "builder.row.setNotePlaceholder": "Cue, vocal in, floor note…",
   "builder.row.setNoteTip":
     "Only for this set in SETBUILDER. Not written to MP3 tags — unlike the comment in rekordbox.",
+  "builder.row.mp3Tags": "MP3 tags",
+  "builder.row.mp3TagsTip":
+    "Fields rekordbox reads from the file on the next load or Reload Tags.",
+  "builder.row.genreLabel": "Genre",
+  "builder.row.genreAria": "Genre for {name}",
+  "builder.row.genrePlaceholder": "Techno, House…",
+  "builder.row.colorLabel": "Color",
+  "builder.row.colorAria": "Color for {name}",
+  "builder.row.starsLabel": "Stars",
+  "builder.row.starsAria": "{n} stars for {name}",
+  "builder.row.titleLabel": "Title",
+  "builder.row.titleAria": "Title for {name}",
+  "builder.row.artistLabel": "Artist",
+  "builder.row.artistAria": "Artist for {name}",
+  "builder.row.albumLabel": "Album",
+  "builder.row.albumAria": "Album for {name}",
+  "builder.row.mp3Comment": "MP3 comment",
+  "builder.row.mp3CommentPlaceholder": "Energy N once a level is set",
+  "builder.row.mp3CommentTip":
+    "MP3 COMM frame. Energy N appears here once a level is set — same as Mixed In Key. The set/mix note stays in the set only.",
+  "builder.row.writeTags": "Write to MP3",
+  "builder.row.writeTagsTip":
+    "Writes title, artist, album, genre, comment, color, stars, key, BPM and energy into the MP3. rekordbox picks them up on the next load or Reload Tags.",
+  "builder.row.writeTagsHint":
+    "In rekordbox: right-click → Reload Tags. The CDJ still shows the stick database until the file is exported again.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM for {name}",
   "builder.row.keyOption": "Key",

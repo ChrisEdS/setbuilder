@@ -1335,6 +1335,337 @@
   gap: 0.35rem;
 }
 
+.set-shell .track-details .track-id3-fold {
+  margin-top: 0.45rem;
+}
+
+.set-shell .track-details .track-id3-fold > summary {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: max-content !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  height: 2rem !important;
+  min-height: 2rem !important;
+  margin: 0 !important;
+  padding: 0 0.8rem 0 0.7rem !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: 999px !important;
+  background: #2a2a2a !important;
+  color: #f8fafc !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 650;
+  letter-spacing: inherit;
+  text-transform: none !important;
+  white-space: nowrap !important;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.set-shell .track-details .track-id3-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.set-shell .track-details .track-id3-fold > summary::after {
+  content: none;
+}
+
+.set-shell .track-details .track-id3-fold > summary:hover {
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  background: #333 !important;
+}
+
+.set-shell .track-details .track-id3-fold[open] > summary {
+  margin-bottom: 0.35rem !important;
+  background: color-mix(in oklab, var(--spotify) 18%, #242424) !important;
+  border-color: rgba(30, 215, 96, 0.55) !important;
+  color: #fff !important;
+}
+
+.set-shell .track-details .track-id3-chevron {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  margin-top: 1px;
+  flex: 0 0 auto;
+}
+
+.set-shell .track-details .track-id3-fold[open] > summary .track-id3-chevron {
+  transform: rotate(45deg);
+  margin-top: -2px;
+}
+
+.set-shell .track-details .track-id3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(8.5rem, 0.85fr);
+  gap: 0.25rem 0.4rem;
+  margin-top: 0.1rem;
+}
+
+.set-shell .track-details .track-id3 label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.set-shell .track-details .track-id3 label > span,
+.set-shell .track-details .track-id3-fold .manual-comment > span,
+.set-shell .track-details .id3-crate-label {
+  flex: 0 0 auto;
+  color: #b3b3b3 !important;
+  font-family: inherit;
+  font-size: 0.62rem !important;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.set-shell .track-details .track-id3 input,
+.set-shell .track-details .track-id3 input:focus,
+.set-shell .track-details .track-id3-fold .manual-comment textarea,
+.set-shell .track-details .track-id3-fold .manual-comment textarea:focus {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: calc(1.25em + 0.4rem + 2px) !important;
+  min-height: 0 !important;
+  padding: 0 0.5rem !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 400;
+  letter-spacing: inherit;
+  line-height: calc(1.25em + 0.4rem) !important;
+}
+
+.set-shell .track-details .id3-genre-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.22rem;
+  margin-top: 0.28rem;
+}
+
+/* Own list under the field — Chrome's native datalist anchors off-screen. */
+.id3-genre-suggest {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  padding: 0.2rem 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: 14rem;
+  list-style: none;
+  background: #161616;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+.id3-genre-suggest > li {
+  margin: 0;
+  padding: 0;
+}
+
+.id3-genre-suggest button,
+.id3-genre-suggest-item {
+  display: block;
+  width: 100%;
+  min-height: 0 !important;
+  height: auto !important;
+  margin: 0;
+  padding: 0.32rem 0.7rem !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #f4f4f4 !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 400;
+  line-height: 1.35 !important;
+  letter-spacing: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.id3-genre-suggest button.is-active,
+.id3-genre-suggest button:hover {
+  background: #2c2c2c !important;
+  color: #fff !important;
+}
+
+.set-shell .track-details .id3-genre-chip,
+.set-shell .track-details .id3-color-chip {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 0.28rem;
+  width: auto !important;
+  min-width: 0 !important;
+  height: calc(1.25em + 0.4rem + 2px) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 0.5rem !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+  background: #242424 !important;
+  color: #fff !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 400;
+  letter-spacing: inherit;
+  line-height: 1 !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.set-shell .track-details .id3-color-chip {
+  padding: 0 0.5rem 0 0.32rem !important;
+}
+
+.set-shell .track-details .id3-genre-chip:hover,
+.set-shell .track-details .id3-color-chip:hover {
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  background: #2e2e2e !important;
+}
+
+.set-shell .track-details .id3-genre-chip[aria-pressed="true"],
+.set-shell .track-details .id3-color-chip[aria-pressed="true"] {
+  border-color: rgba(30, 215, 96, 0.55) !important;
+  background: color-mix(in oklab, var(--spotify) 16%, #242424) !important;
+  color: #fff !important;
+}
+
+.set-shell .track-details .id3-crate {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.28rem 0.55rem;
+  align-items: start;
+  margin-top: 0.4rem;
+}
+
+.set-shell .track-details .id3-crate-label {
+  padding-top: 0.45rem;
+}
+
+.set-shell .track-details .id3-colors,
+.set-shell .track-details .id3-stars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.set-shell .track-details .id3-color-swatch {
+  display: block;
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.set-shell .track-details .id3-color-swatch.is-none {
+  background:
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 1px),
+      #c44 50%,
+      transparent calc(50% + 1px)
+    ),
+    #1a1a1a;
+}
+
+.set-shell .track-details .id3-star {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem !important;
+  min-width: 1.4rem !important;
+  height: 1.4rem !important;
+  min-height: 1.4rem !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 0.4rem !important;
+  background: #242424 !important;
+  color: #8d8d8d !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  line-height: 1 !important;
+  cursor: pointer;
+}
+
+.set-shell .track-details .id3-star:hover {
+  border-color: rgba(255, 255, 255, 0.32) !important;
+  color: #f5c518 !important;
+}
+
+.set-shell .track-details .id3-star[aria-pressed="true"] {
+  border-color: rgba(245, 197, 24, 0.55) !important;
+  background: color-mix(in oklab, #f5c518 14%, #242424) !important;
+  color: #f5c518 !important;
+}
+
+.set-shell .track-details .id3-write-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.set-shell .track-details .id3-write-row .btn {
+  min-height: calc(1.25em + 0.4rem + 2px) !important;
+  height: calc(1.25em + 0.4rem + 2px) !important;
+  padding: 0 0.7rem !important;
+  font-family: inherit !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 650;
+  letter-spacing: inherit;
+}
+
+.set-shell .track-details .id3-write-hint {
+  flex: 1 1 12rem;
+  color: #b3b3b3;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: inherit;
+  line-height: 1.35;
+}
+
+.set-shell .manual-row.is-compact .track-details .track-id3 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.set-shell .manual-row.is-compact .track-details .track-id3 .id3-genre {
+  grid-column: 1 / -1;
+}
+
+.set-shell .manual-row.is-compact .track-details .id3-crate {
+  grid-template-columns: 1fr;
+  gap: 0.3rem;
+}
+
+.set-shell .manual-row.is-compact .track-details .id3-crate-label {
+  padding-top: 0;
+}
+
 /* Opened set/mix note is one text line. Longer notes grow with the text. */
 .set-shell .manual-comment textarea,
 .set-shell .manual-comment textarea:focus {
