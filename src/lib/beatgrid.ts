@@ -201,19 +201,7 @@ export function foldBeatTicks(
   bass: readonly number[] = [],
   onset: readonly number[] = [],
 ): number[] {
-  let ticks: number[] = [];
-  let lows: number[] = [];
-  let hits: number[] = [];
-  for (let index = 0; index < ticksMs.length; index += 1) {
-    const time = Math.round(ticksMs[index] ?? NaN);
-    if (!Number.isFinite(time) || time < 0 || time > 0xffffffff) continue;
-    const previous = ticks[ticks.length - 1];
-    if (previous != null && time <= previous) continue;
-    ticks.push(time);
-    lows.push(finiteLevel(bass[index]));
-    hits.push(finiteLevel(onset[index]));
-    if (ticks.length >= 100_000) break;
-  }
+  let { ticks, lows, hits } = packTicks(ticksMs, bass, onset);
   if (ticks.length < MIN_BEATS) return [];
   let bpm = bpmOf(ticks);
   while (bpm > MAX_MIX_BPM && ticks.length >= MIN_BEATS * 2) {
@@ -250,7 +238,7 @@ export function foldBeatTicks(
       filledHit.push(hits[index] ?? 0);
       const following = ticks[index + 1];
       if (following == null) continue;
-      filled.push(Math.round(((ticks[index] ?? 0) + following) / 2));
+      filled.push(((ticks[index] ?? 0) + following) / 2);
       filledLow.push(((lows[index] ?? 0) + (lows[index + 1] ?? 0)) / 2);
       filledHit.push(((hits[index] ?? 0) + (hits[index + 1] ?? 0)) / 2);
     }
@@ -304,14 +292,27 @@ export function stabilizeBeatTicks(ticksMs: readonly number[]): number[] {
   return out.length >= MIN_BEATS ? out : ticks;
 }
 
+/** Track-wide onset and low-band envelopes, one hop per bin. */
+export type OnsetCurve = {
+  hopMs: number;
+  onset: readonly number[];
+  low: readonly number[];
+};
+
 /** A stored Rekordbox tempo and, when present, its grid. The auto grid locks to these. */
 export type GridLockHint = {
   bpm?: number | null;
   reference?: readonly AnlzBeat[] | null;
+  curve?: OnsetCurve | null;
 };
 
-const FIT_BPM = 0.1;
+const FIT_BPM = 0.05;
 const FIT_OFFSET_MS = 20;
+const FOLD_WINDOW = 0.01;
+const FOLD_SHARP_SLACK = 0.05;
+const GRID_PEAK_LAG_MS = 2;
+const ONSET_HOP_SEC = 0.01;
+const LOW_HZ = 250;
 
 export type BeatGridCompare = {
   referenceBpm: number | null;
@@ -324,16 +325,18 @@ export type BeatGridCompare = {
   errorStartMs: number | null;
   errorMiddleMs: number | null;
   errorEndMs: number | null;
-  /** BPM within 0.1, beat 1 on the same beat, offset under 20 ms, and the end no further off than the start. */
+  /** BPM within 0.05, beat 1 on the same beat, offset under 20 ms, and the end no further off than the start. */
   fitsMix: boolean;
 };
 
 function tempoOf(beats: readonly AnlzBeat[]): number | null {
-  const gap = median(gapsOf(beats.map((beat) => beat.timeMs)));
-  if (gap <= 0) return null;
-  const bpm = 60_000 / gap;
-  if (!Number.isFinite(bpm)) return null;
-  return Math.round(bpm * 10) / 10;
+  if (beats.length < 2) return null;
+  const first = beats[0]?.timeMs;
+  const last = beats[beats.length - 1]?.timeMs;
+  if (first == null || last == null || last <= first) return null;
+  const bpm = ((beats.length - 1) * 60_000) / (last - first);
+  if (!Number.isFinite(bpm) || bpm <= 0) return null;
+  return Math.round(bpm * 20) / 20;
 }
 
 function firstDownbeat(beats: readonly AnlzBeat[]): AnlzBeat | null {
@@ -383,7 +386,7 @@ function meanNearestError(
 
 /**
  * Measure an auto grid against the Rekordbox grid.
- * Nothing here is written. A mixable grid stays within 0.1 BPM, on the same
+ * Nothing here is written. A mixable grid stays within 0.05 BPM, on the same
  * beat 1, under about 20 ms, and does not drift further by the end.
  */
 export function compareBeatGrids(
@@ -395,7 +398,7 @@ export function compareBeatGrids(
   const candidateBpm = tempoOf(candidate);
   const bpmDelta =
     referenceBpm != null && candidateBpm != null
-      ? Math.round((candidateBpm - referenceBpm) * 10) / 10
+      ? Math.round((candidateBpm - referenceBpm) * 20) / 20
       : null;
   const refDown = firstDownbeat(reference);
   const candDown = firstDownbeat(candidate);
@@ -433,12 +436,178 @@ export function compareBeatGrids(
   };
 }
 
+/**
+ * One-pole low band plus high-band flux, one hop per bin. Own curve, not a
+ * tracker and not Mixxx C++.
+ */
+export function onsetEnvelope(samples: Float32Array, sampleRate: number): OnsetCurve {
+  const rate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
+  const hop = Math.max(1, Math.round(rate * ONSET_HOP_SEC));
+  const hopMs = (hop / rate) * 1000;
+  const alpha = 1 - Math.exp((-2 * Math.PI * LOW_HZ) / rate);
+  const onset: number[] = [];
+  const low: number[] = [];
+  let lp = 0;
+  let prevHigh = 0;
+  let prevLow = 0;
+  const last = Math.max(0, samples.length - hop);
+  for (let start = 0; start <= last && onset.length < 200_000; start += hop) {
+    let highEnergy = 0;
+    let lowEnergy = 0;
+    for (let index = start; index < start + hop; index += 1) {
+      const value = samples[index] ?? 0;
+      lp += alpha * (value - lp);
+      const high = value - lp;
+      highEnergy += high * high;
+      lowEnergy += lp * lp;
+    }
+    const highRms = Math.sqrt(highEnergy / hop);
+    const lowRms = Math.sqrt(lowEnergy / hop);
+    onset.push(Math.max(0, highRms - prevHigh) + 0.35 * Math.max(0, lowRms - prevLow));
+    low.push(lowRms);
+    prevHigh = highRms;
+    prevLow = lowRms;
+  }
+  return { hopMs, onset, low };
+}
+
+function wrapBin(index: number, count: number): number {
+  return ((index % count) + count) % count;
+}
+
+function wrapDelta(from: number, to: number, period: number): number {
+  if (!(period > 0)) return 0;
+  let delta = ((to - from) % period + period) % period;
+  if (delta > period / 2) delta -= period;
+  return delta;
+}
+
+/** Snap only a few milliseconds toward the fold peak so a half-beat shift stays. */
+function nearbyFoldPeak(offsetMs: number, peakMs: number, gapMs: number): number {
+  const delta = wrapDelta(offsetMs, peakMs, gapMs);
+  return Math.abs(delta) <= gapMs * 0.2 ? peakMs : offsetMs;
+}
+
+function foldBins(values: readonly number[], hopMs: number, periodMs: number): number[] {
+  const count = Math.max(4, Math.round(periodMs / hopMs));
+  const bins = new Array<number>(count).fill(0);
+  if (!(periodMs > 0) || !values.length) return bins;
+  for (let index = 0; index < values.length; index += 1) {
+    const phase = ((index * hopMs) / periodMs) % 1;
+    bins[wrapBin(Math.floor(phase * count), count)] += values[index] ?? 0;
+  }
+  return bins;
+}
+
+function foldPeak(values: readonly number[], hopMs: number, periodMs: number): { sharpness: number; offsetMs: number; bins: number[] } {
+  const bins = foldBins(values, hopMs, periodMs);
+  let peak = 0;
+  let peakIndex = 0;
+  let sum = 0;
+  for (let index = 0; index < bins.length; index += 1) {
+    const value = bins[index] ?? 0;
+    sum += value;
+    if (value > peak) {
+      peak = value;
+      peakIndex = index;
+    }
+  }
+  const mean = bins.length ? sum / bins.length : 0;
+  return {
+    bins,
+    sharpness: peak / (mean + 1e-12),
+    offsetMs: bins.length ? (peakIndex / bins.length) * periodMs : 0,
+  };
+}
+
+function binAt(bins: readonly number[], offsetMs: number, periodMs: number): number {
+  if (!bins.length || !(periodMs > 0)) return 0;
+  const index = wrapBin(Math.round((offsetMs / periodMs) * bins.length), bins.length);
+  return bins[index] ?? 0;
+}
+
+function searchFoldBpm(onset: readonly number[], hopMs: number, center: number): { bpm: number; sharpness: number; offsetMs: number } {
+  const lo = center * (1 - FOLD_WINDOW);
+  const hi = center * (1 + FOLD_WINDOW);
+  let best = { bpm: center, sharpness: -1, offsetMs: 0 };
+  const coarse = Math.max(0.01, center * 0.002);
+  for (let bpm = lo; bpm <= hi + 1e-9; bpm += coarse) {
+    const fold = foldPeak(onset, hopMs, 60_000 / bpm);
+    if (fold.sharpness > best.sharpness) best = { bpm, sharpness: fold.sharpness, offsetMs: fold.offsetMs };
+  }
+  const fineLo = best.bpm * 0.9996;
+  const fineHi = best.bpm * 1.0004;
+  const fine = Math.max(0.002, best.bpm * 0.00005);
+  for (let bpm = fineLo; bpm <= fineHi + 1e-9; bpm += fine) {
+    const fold = foldPeak(onset, hopMs, 60_000 / bpm);
+    if (fold.sharpness > best.sharpness) best = { bpm, sharpness: fold.sharpness, offsetMs: fold.offsetMs };
+  }
+  const floor = best.sharpness * (1 - FOLD_SHARP_SLACK);
+  for (const bpm of [Math.round(center), Math.round(center * 10) / 10, Math.round(best.bpm)]) {
+    if (bpm < lo || bpm > hi) continue;
+    const fold = foldPeak(onset, hopMs, 60_000 / bpm);
+    if (fold.sharpness < floor) continue;
+    const nicer = Number.isInteger(bpm) && !Number.isInteger(best.bpm);
+    if (fold.sharpness > best.sharpness || nicer) {
+      best = { bpm, sharpness: fold.sharpness, offsetMs: fold.offsetMs };
+    }
+  }
+  return best;
+}
+
+function musicalBpm(center: number, onset: readonly number[], hopMs: number, sharpness: number): number {
+  const floor = sharpness * (1 - FOLD_SHARP_SLACK);
+  const lo = center * (1 - FOLD_WINDOW);
+  const hi = center * (1 + FOLD_WINDOW);
+  let chosen = center;
+  let score = Number.POSITIVE_INFINITY;
+  const consider = (bpm: number) => {
+    if (!(bpm >= MIN_MIX_BPM && bpm <= MAX_MIX_BPM) || bpm < lo || bpm > hi) return;
+    const fold = foldPeak(onset, hopMs, 60_000 / bpm);
+    if (fold.sharpness < floor) return;
+    const decimals = Number.isInteger(bpm) ? 0 : Math.round(bpm * 10) === bpm * 10 ? 1 : 2;
+    const next = decimals * 1000 + Math.abs(bpm - center);
+    if (next < score) {
+      chosen = bpm;
+      score = next;
+    }
+  };
+  consider(center);
+  for (let bpm = Math.ceil(lo); bpm <= Math.floor(hi); bpm += 1) consider(bpm);
+  for (let tenth = Math.ceil(lo * 10); tenth <= Math.floor(hi * 10); tenth += 1) consider(tenth / 10);
+  return chosen;
+}
+
+function meanTickOffset(ticks: readonly number[], gapMs: number): number {
+  if (!(gapMs > 0) || ticks.length < 2) return 0;
+  let sine = 0;
+  let cosine = 0;
+  for (let index = 0; index < ticks.length; index += 1) {
+    const phase = ((((ticks[index] ?? 0) % gapMs) + gapMs) % gapMs) / gapMs;
+    const angle = phase * 2 * Math.PI;
+    sine += Math.sin(angle);
+    cosine += Math.cos(angle);
+  }
+  const angle = Math.atan2(sine, cosine);
+  return ((angle / (2 * Math.PI)) * gapMs + gapMs) % gapMs;
+}
+
+function halfBeatOffset(curve: OnsetCurve, gapMs: number, offsetMs: number): number {
+  const onsetBins = foldBins(curve.onset, curve.hopMs, gapMs);
+  const lowBins = foldBins(curve.low, curve.hopMs, gapMs);
+  const on =
+    binAt(onsetBins, offsetMs, gapMs) + 0.5 * binAt(lowBins, offsetMs, gapMs);
+  const off =
+    binAt(onsetBins, offsetMs + gapMs / 2, gapMs) + 0.5 * binAt(lowBins, offsetMs + gapMs / 2, gapMs);
+  return off > on * 1.05 ? (offsetMs + gapMs / 2) % gapMs : offsetMs;
+}
+
 function packTicks(ticksMs: readonly number[], bass: readonly number[], onset: readonly number[]) {
   const ticks: number[] = [];
   const lows: number[] = [];
   const hits: number[] = [];
   for (let index = 0; index < ticksMs.length; index += 1) {
-    const time = Math.round(ticksMs[index] ?? NaN);
+    const time = ticksMs[index] ?? NaN;
     if (!Number.isFinite(time) || time < 0 || time > 0xffffffff) continue;
     const previous = ticks[ticks.length - 1];
     if (previous != null && time <= previous) continue;
@@ -481,7 +650,7 @@ function doublePulse(ticks: number[], lows: number[], hits: number[]) {
     filledHit.push(hits[index] ?? 0);
     const following = ticks[index + 1];
     if (following == null) continue;
-    filled.push(Math.round(((ticks[index] ?? 0) + following) / 2));
+    filled.push(((ticks[index] ?? 0) + following) / 2);
     filledLow.push(((lows[index] ?? 0) + (lows[index + 1] ?? 0)) / 2);
     filledHit.push(((hits[index] ?? 0) + (hits[index + 1] ?? 0)) / 2);
   }
@@ -549,25 +718,48 @@ function nearestLevel(time: number, times: readonly number[], levels: readonly n
 }
 
 function constantFromAnchor(anchorMs: number, gapMs: number, durationMs: number, earliestMs: number): AnlzBeat[] {
-  const gap = Math.max(1, Math.round(gapMs));
-  const anchor = Math.round(anchorMs);
-  const end = Math.max(anchor, Math.round(durationMs));
-  const earliest = Math.max(0, Math.min(anchor, Math.round(earliestMs)));
-  const stepsBack = Math.floor(Math.max(0, anchor - earliest) / gap);
+  const gap = Number.isFinite(gapMs) && gapMs > 0 ? gapMs : 1;
+  const end = Math.max(anchorMs, Number.isFinite(durationMs) ? durationMs : anchorMs);
+  const earliest = Math.max(0, Math.min(anchorMs, earliestMs));
+  const stepsBack = Math.floor(Math.max(0, anchorMs - earliest) / gap);
   const beats: AnlzBeat[] = [];
   for (let step = -stepsBack; beats.length < 100_000; step += 1) {
-    const time = anchor + step * gap;
-    if (time > end) break;
-    if (time < earliest) continue;
+    const time = Math.round(anchorMs + step * gap);
+    if (time > Math.round(end)) break;
+    if (time < 0 || time < Math.round(earliest)) continue;
     beats.push({ timeMs: time, beat: ((step % 4) + 4) % 4 + 1 });
   }
   return beats.length >= MIN_BEATS ? beats : [];
 }
 
+function lockTempo(
+  ticks: readonly number[],
+  curve: OnsetCurve | null | undefined,
+  target: number | null,
+): { bpm: number; gap: number; offsetMs: number } {
+  const tracker = bpmOf(ticks);
+  const center =
+    target != null && target > 0 ? target : tracker > 0 ? tracker : 120;
+  if (curve && curve.onset.length >= 8) {
+    const folded = searchFoldBpm(curve.onset, curve.hopMs, center);
+    const bpm = musicalBpm(folded.bpm, curve.onset, curve.hopMs, folded.sharpness);
+    const gap = 60_000 / bpm;
+    const peak = foldPeak(curve.onset, curve.hopMs, gap);
+    let offset = meanTickOffset(ticks, gap);
+    offset = halfBeatOffset(curve, gap, offset);
+    offset = nearbyFoldPeak(offset, peak.offsetMs, gap);
+    offset = (offset + GRID_PEAK_LAG_MS + gap) % gap;
+    return { bpm, gap, offsetMs: offset };
+  }
+  const bpm = target != null && target > 0 ? target : tracker;
+  const gap = bpm > 0 ? 60_000 / bpm : Math.max(1, median(gapsOf(ticks)));
+  return { bpm, gap, offsetMs: meanTickOffset(ticks, gap) };
+}
+
 /**
  * One tempo, one downbeat, one phase. Beat times stay on that spacing, so a
- * late tick cannot drag the rest of the bar. A stored BPM wins over the
- * 70–200 fold. A Rekordbox downbeat keeps beat 1. Without that downbeat, the
+ * late tick cannot drag the rest of the bar. A stored BPM is only the fold
+ * centre. A Rekordbox downbeat keeps beat 1. Without that downbeat, the
  * grid does not march back to zero from a tracker that started late.
  */
 export function lockedFourFour(
@@ -583,9 +775,8 @@ export function lockedFourFour(
   if (ticks.length < MIN_BEATS) return [];
   const lows = ticks.map((time) => nearestLevel(time, packed.ticks, packed.lows));
   const hits = ticks.map((time) => nearestLevel(time, packed.ticks, packed.hits));
-  const rounded = target != null ? Math.round(target * 10) / 10 : 0;
-  const gap =
-    rounded > 0 ? Math.max(1, Math.round(60_000 / rounded)) : Math.max(1, Math.round(median(gapsOf(ticks))));
+  const locked = lockTempo(ticks, hint.curve, target);
+  const gap = locked.gap;
   const reference = hint.reference ?? null;
   const refDown = reference ? firstDownbeat(reference) : null;
   let anchor = ticks[0] ?? 0;
@@ -601,6 +792,10 @@ export function lockedFourFour(
       }
     }
     anchor = distance <= gap * 0.5 ? nearest : refDown.timeMs;
+  } else if (hint.curve) {
+    const first = ticks[0] ?? 0;
+    const step = Math.round((first - locked.offsetMs) / gap);
+    anchor = locked.offsetMs + step * gap;
   } else {
     const phase = bestPhase(lows, hits);
     let weight = -1;
@@ -618,8 +813,24 @@ export function lockedFourFour(
     const refStart = reference?.[0]?.timeMs ?? refDown.timeMs;
     earliest = Math.max(0, Math.min(refStart, refDown.timeMs));
   }
-  const end = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : (ticks[ticks.length - 1] ?? 0);
-  return constantFromAnchor(anchor, gap, end, earliest);
+  const end = Number.isFinite(durationMs) ? Math.max(0, durationMs) : (ticks[ticks.length - 1] ?? 0);
+  const grid = constantFromAnchor(anchor, gap, end, earliest);
+  if (!grid.length || refDown || !hint.curve) return grid;
+  const downTick = ticks[bestPhase(lows, hits)] ?? ticks[0] ?? anchor;
+  let near = grid[0];
+  let distance = Infinity;
+  for (let index = 0; index < grid.length; index += 1) {
+    const beat = grid[index];
+    if (!beat) continue;
+    const delta = Math.abs(beat.timeMs - downTick);
+    if (delta < distance) {
+      distance = delta;
+      near = beat;
+    }
+  }
+  const shift = near ? (near.beat - 1 + 4) % 4 : 0;
+  if (!shift) return grid;
+  return grid.map((beat) => ({ timeMs: beat.timeMs, beat: ((beat.beat - 1 - shift + 4) % 4) + 1 }));
 }
 
 /** Continue a 4/4 grid back to 0 and forward to the end of the file. */

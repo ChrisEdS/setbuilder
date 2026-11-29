@@ -11,6 +11,7 @@ import {
   gridFromTicks,
   lockedFourFour,
   onsetAtTicks,
+  onsetEnvelope,
   stabilizeBeatTicks,
 } from "./beatgrid.ts";
 import type { AnlzBeat } from "./anlz-cues.ts";
@@ -186,7 +187,6 @@ test("a grid that walks away by the end does not fit", () => {
     beat: beat.beat,
   }));
   const report = compareBeatGrids(reference, candidate);
-  assert.equal(report?.bpmDelta, 0);
   assert.equal(report?.phaseShift, 0);
   assert.equal(report?.errorStartMs, 0);
   assert.ok((report?.errorEndMs ?? 0) > (report?.errorStartMs ?? 0));
@@ -254,4 +254,64 @@ test("the Rekordbox phase stays beat 1 when a later kick is louder", () => {
   const grid = lockedFourFour(ticks, 3500, bass, [], { bpm: 120, reference });
   assert.equal(grid.find((beat) => beat.timeMs === 0)?.beat, 1);
   assert.equal(grid.find((beat) => beat.timeMs === 500)?.beat, 2);
+});
+
+function stamp(
+  samples: Float32Array,
+  rate: number,
+  timeSec: number,
+  hertz: number,
+  amp: number,
+  ms: number,
+) {
+  const start = Math.round(timeSec * rate);
+  const n = Math.max(1, Math.round((rate * ms) / 1000));
+  for (let index = 0; index < n; index += 1) {
+    const at = start + index;
+    if (at < 0 || at >= samples.length) continue;
+    const env = Math.exp(-index / (n / 3));
+    samples[at] += amp * env * Math.sin((2 * Math.PI * hertz * index) / rate);
+  }
+}
+
+function clickSamples(bpm: number, seconds: number, rate: number, hat = false) {
+  const samples = new Float32Array(Math.round(rate * seconds));
+  const gap = 60 / bpm;
+  for (let time = 0; time < seconds - gap; time += gap) {
+    stamp(samples, rate, time, 80, 1, 12);
+    if (hat) stamp(samples, rate, time + gap / 2, 4000, 1.4, 6);
+  }
+  const ticks = Array.from({ length: Math.floor(seconds / gap) }, (_, index) => index * gap * 1000);
+  return { samples, ticks, curve: onsetEnvelope(samples, rate), durationMs: seconds * 1000 };
+}
+
+test("a click track locks to exact BPM and beat 1 near the first kick", () => {
+  const { ticks, curve, durationMs } = clickSamples(120, 8, 8000);
+  const grid = lockedFourFour(ticks, durationMs, [], [], { curve });
+  const gap = (grid[1]?.timeMs ?? 0) - (grid[0]?.timeMs ?? 0);
+  assert.ok(Math.abs(60_000 / gap - 120) < 0.05, `bpm ${60_000 / gap}`);
+  assert.equal(grid[0]?.beat, 1);
+  assert.ok(Math.abs(grid[0]?.timeMs ?? 99) <= 12, `first ${grid[0]?.timeMs}`);
+});
+
+test("off-beat hats do not steal beat 1 from the kicks", () => {
+  const { ticks, curve, durationMs } = clickSamples(120, 8, 8000, true);
+  const grid = lockedFourFour(ticks, durationMs, [], [], { curve });
+  assert.equal(grid[0]?.beat, 1);
+  assert.ok(Math.abs(grid[0]?.timeMs ?? 99) <= 30, `first ${grid[0]?.timeMs}`);
+  const gap = (grid[1]?.timeMs ?? 0) - (grid[0]?.timeMs ?? 0);
+  assert.ok(Math.abs(60_000 / gap - 120) < 0.05);
+});
+
+test("fold rounding prefers 110 over a 110.1 tracker pulse", () => {
+  const { curve, durationMs } = clickSamples(110, 24, 8000);
+  const ticks = Array.from({ length: 44 }, (_, index) => index * (60_000 / 110.1));
+  const grid = lockedFourFour(ticks, durationMs, [], [], { bpm: 110.1, curve });
+  const reference = gridAt(Math.round(grid[0]?.timeMs ?? 0), 60_000 / 110, grid.length);
+  const report = compareBeatGrids(reference, grid);
+  assert.equal(report?.candidateBpm, 110);
+  assert.ok(Math.abs(report?.bpmDelta ?? 1) <= 0.05);
+  assert.equal(report?.phaseShift, 0);
+  assert.ok((report?.errorEndMs ?? 99) <= (report?.errorStartMs ?? 0) + 1);
+  assert.equal(report?.fitsMix, true);
 });

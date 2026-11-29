@@ -1,4 +1,4 @@
-import { bassAtTicks, lockedFourFour, onsetAtTicks, type GridLockHint } from "./beatgrid";
+import { bassAtTicks, lockedFourFour, onsetAtTicks, onsetEnvelope, type GridLockHint } from "./beatgrid";
 import type { AnlzBeat } from "./anlz-cues";
 import { ENERGY_ANALYSIS_RATE, resampleLinear } from "./openkey/energy";
 import { analyzeBeatTicks } from "./openkey/client";
@@ -24,7 +24,8 @@ function djGrid(
 ): AnlzBeat[] {
   const bass = bassAtTicks(samples, sampleRate, ticksMs);
   const onset = onsetAtTicks(samples, sampleRate, ticksMs);
-  return lockedFourFour(ticksMs, durationMs, bass, onset, hint);
+  const curve = onsetEnvelope(samples, sampleRate);
+  return lockedFourFour(ticksMs, durationMs, bass, onset, { ...hint, curve });
 }
 
 /** Decode the loaded file again and build a 4/4 beat grid. Throws when there are no ticks. */
