@@ -57,6 +57,34 @@ export function workQueueStatus(jobs: readonly WorkJobSnapshot[], t: Translate):
     : null;
 }
 
+/** One-line Energy Queue bar: live title, optional 18/24, waiting count. */
+export function energyQueueSummary(
+  jobs: readonly WorkJobSnapshot[],
+  t: Translate,
+  progress?: { done: number; total: number } | null,
+): string {
+  const running = jobs.find((job) => job.status === "running");
+  const waiting = jobs.filter((job) => job.status === "queued");
+  const live = running ?? waiting[0];
+  if (!live) return "";
+  const name = live.target?.trim() || live.label;
+  const detail = progress
+    ? `${progress.done}/${progress.total}`
+    : running
+      ? t("builder.work.energyQueueRunning")
+      : "";
+  const waitingText =
+    waiting.length > 0
+      ? t("builder.work.energyQueueWaitingCount", { count: waiting.length })
+      : "";
+  if (detail && waitingText) {
+    return t("builder.work.energyQueueSummaryBoth", { name, detail, waiting: waitingText });
+  }
+  if (detail) return t("builder.work.energyQueueSummaryLive", { name, detail });
+  if (waitingText) return t("builder.work.energyQueueSummaryWait", { name, waiting: waitingText });
+  return name;
+}
+
 /** React adapter for the process-wide heavy-work queue. */
 export function useLiveWorkQueue(): LiveWorkQueue {
   const snapshot = useSyncExternalStore(

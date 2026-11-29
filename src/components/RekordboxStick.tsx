@@ -402,12 +402,14 @@ export function RekordboxStick({
     // Read inside the queue (deduped). Apply UI after await so every caller
     // — mount restore, soft reconnect, remount — hydrates its own state.
     // (Updates inside the worker only ran for the first enqueuer's closure.)
+    const token = loadGen.current;
     const read = await enqueueWork(() => readStickFromHandle(handle), {
       operation: "stick-read",
       key: handle.name || "persisted-stick",
       label: t("builder.work.stickReconnect"),
       target: handle.name,
     });
+    if (token !== loadGen.current) return;
     setHealthRoot(handle);
     setHadStickThisSession(true);
     setHealthFiles(null);
@@ -416,11 +418,16 @@ export function RekordboxStick({
     publishSets(read.sets);
     onIndexedRef.current?.(stickLibraryRows(read.library, read.sets));
     if (!read.sets.length) setError({ kind: "noSets" });
-    try {
-      setHealth(await inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)));
-    } catch (error) {
-      if (!isStickReadBusy(error)) setHealth(null);
-    }
+    // Health is extra USB stats (backup folder, player library). The catalog
+    // is already usable — do not keep Reading on this pass.
+    void inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)).then(
+      (next) => {
+        if (token === loadGen.current) setHealth(next);
+      },
+      (error: unknown) => {
+        if (token === loadGen.current && !isStickReadBusy(error)) setHealth(null);
+      },
+    );
   }
 
   useEffect(() => {

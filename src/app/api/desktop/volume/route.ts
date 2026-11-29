@@ -1,4 +1,10 @@
+import { readFile } from "node:fs/promises";
 import { connection, NextResponse } from "next/server";
+import {
+  desktopPdbCacheKey,
+  loadCachedPdbLibrary,
+  PDB_PARSE_LIMIT,
+} from "@/lib/desktop-pdb-cache";
 import { requestT } from "@/lib/i18n/server";
 import { volumePath } from "@/lib/stick-eject";
 import {
@@ -6,6 +12,8 @@ import {
   appendAtomicWrite,
   beginAtomicWrite,
   commitAtomicWrite,
+  listDirEntries,
+  listMountedPioneerVolumes,
   nodeVolumeIo,
   readFileRange,
   readUsbAnlzIndex,
@@ -110,7 +118,14 @@ export async function PUT(request: Request) {
   return NextResponse.json({ ok: true });
 }
 
-type VolumeBody = { op?: string; name?: string; path?: string; id?: string };
+type VolumeBody = {
+  op?: string;
+  name?: string;
+  path?: string;
+  id?: string;
+  size?: number;
+  mtimeMs?: number;
+};
 
 export async function POST(request: Request) {
   await connection();
@@ -146,6 +161,52 @@ export async function POST(request: Request) {
         return NextResponse.json({ finished: job.finished, total: job.total, entries: job.entries });
       }
       return NextResponse.json({ finished: job.finished, total: job.total });
+    }
+    if (op === "pdb-library") {
+      const volumeName = body?.name ?? "";
+      if (!volumePath(volumeName)) {
+        return NextResponse.json({ error: t("api.volume.badPath") }, { status: 400 });
+      }
+      const listed = listMountedPioneerVolumes().find((volume) => volume.name === volumeName);
+      if (!listed) {
+        return NextResponse.json({ error: t("api.volume.notFound") }, { status: 404 });
+      }
+      const id = desktopPdbCacheKey(listed.name, listed.pdbRelative);
+      const knownSize = typeof body?.size === "number" ? body.size : null;
+      const knownMtime = typeof body?.mtimeMs === "number" ? body.mtimeMs : null;
+      if (knownSize === listed.pdbBytes && knownMtime === listed.pdbMtimeMs) {
+        return NextResponse.json({
+          unchanged: true,
+          cached: true,
+          pdbBytes: listed.pdbBytes,
+          pdbMtimeMs: listed.pdbMtimeMs,
+          pdbRelative: listed.pdbRelative,
+        });
+      }
+      if (listed.pdbBytes > PDB_PARSE_LIMIT) {
+        return NextResponse.json({
+          library: null,
+          cached: false,
+          pdbBytes: listed.pdbBytes,
+          pdbMtimeMs: listed.pdbMtimeMs,
+          pdbRelative: listed.pdbRelative,
+        });
+      }
+      const abs = resolvePioneerFile(listed.name, listed.pdbRelative);
+      if (!abs) {
+        return NextResponse.json({ error: t("api.volume.notFound") }, { status: 404 });
+      }
+      const loaded = await loadCachedPdbLibrary(id, listed.pdbBytes, listed.pdbMtimeMs, async () => {
+        const bytes = new Uint8Array(await readFile(abs));
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      });
+      return NextResponse.json({
+        library: loaded.library,
+        cached: loaded.cached,
+        pdbBytes: listed.pdbBytes,
+        pdbMtimeMs: listed.pdbMtimeMs,
+        pdbRelative: listed.pdbRelative,
+      });
     }
 
     const name = body?.name ?? "";
@@ -197,14 +258,7 @@ export async function POST(request: Request) {
       if (!stat?.isDirectory) {
         return NextResponse.json({ error: t("api.volume.notFound") }, { status: 404 });
       }
-      const entries = nodeVolumeIo
-        .readdir(abs)
-        .filter((entry) => entry !== "." && entry !== ".." && !/[\\/\0]/.test(entry))
-        .map((entry) => {
-          const child = nodeVolumeIo.stat(`${abs}/${entry}`);
-          return { name: entry, kind: child?.isDirectory ? "dir" : "file" };
-        });
-      return NextResponse.json({ entries });
+      return NextResponse.json({ entries: listDirEntries(abs, nodeVolumeIo) });
     }
     if (op === "mkdir") {
       if (stat?.isDirectory) return NextResponse.json({ ok: true });

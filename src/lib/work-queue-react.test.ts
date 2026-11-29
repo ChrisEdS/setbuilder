@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { tEn } from "./i18n/core.ts";
-import { deriveLiveWorkQueue, workQueueStatus } from "./work-queue-react.ts";
+import { tDe, tEn } from "./i18n/core.ts";
+import { deriveLiveWorkQueue, energyQueueSummary, workQueueStatus } from "./work-queue-react.ts";
 import type { WorkQueueSnapshot } from "./work-queue.ts";
 
 const snapshot: WorkQueueSnapshot = {
@@ -47,4 +47,35 @@ test("queue status prioritizes the next waiting job", () => {
   const view = deriveLiveWorkQueue(snapshot);
   assert.match(workQueueStatus(view.jobs, tEn) ?? "", /Read stick/);
   assert.equal(workQueueStatus([], tEn), null);
+});
+
+test("energy queue summary stays compact in both languages", () => {
+  const jobs = [
+    {
+      id: "running",
+      operation: "energy-measure",
+      key: "playlist:1",
+      label: "Measure missing energy",
+      target: "Chris le Beat - Schneckno",
+      status: "running" as const,
+      position: 0,
+    },
+    {
+      id: "queued",
+      operation: "energy-measure",
+      key: "playlist:2",
+      label: "Measure missing energy",
+      target: "Stellwerk",
+      status: "queued" as const,
+      position: 1,
+    },
+  ];
+  assert.equal(
+    energyQueueSummary(jobs, tEn, { done: 18, total: 24 }),
+    "Chris le Beat - Schneckno · 18/24 · 1 waiting",
+  );
+  assert.equal(
+    energyQueueSummary(jobs, tDe, { done: 18, total: 24 }),
+    "Chris le Beat - Schneckno · 18/24 · 1 warten",
+  );
 });

@@ -3,10 +3,14 @@ import test from "node:test";
 import {
   coverUrl,
   libraryTrackToSetTrack,
+  mediaPathsForDraft,
   rehydrateStickCovers,
   setTrackImageUrl,
+  stickReadFromPdb,
   type StickTrack,
 } from "./rekordbox-stick.ts";
+import { parseRekordboxPdb } from "./rekordbox-pdb.ts";
+import { fixture } from "./testing/pdb-fixture.ts";
 import { rememberStickFiles } from "./stick-audio.ts";
 import { DEFAULT_SET, type SetTrack } from "./set.ts";
 
@@ -155,6 +159,45 @@ test("rehydrateStickCovers leaves unmatched tracks alone", () => {
     stick({ id: "7", title: "Night Drive" }),
   ]);
   assert.equal(next, draft);
+});
+
+test("stickReadFromPdb maps a parsed library without reading files", () => {
+  const library = parseRekordboxPdb(fixture());
+  const read = stickReadFromPdb(library, "LE_BACKUP/PIONEER/rekordbox/export.pdb");
+  assert.equal(read.label, "LE_BACKUP/PIONEER/rekordbox/export.pdb");
+  assert.equal(read.library.length, library.tracks.length);
+  assert.ok(read.sets.some((set) => set.kind === "playlist"));
+  assert.equal(read.library[0]?.title, library.tracks[0]?.title);
+});
+
+test("mediaPathsForDraft does not walk unmatched library tracks", () => {
+  const draft = {
+    ...DEFAULT_SET,
+    tracks: [track({ id: "a", name: "Night Drive", filePath: "/Ada/Night Drive.mp3" })],
+  };
+  const library = [
+    stick({
+      id: "7",
+      title: "Night Drive",
+      filePath: "/Ada/Night Drive.mp3",
+      artworkPath: "/PIONEER/Artwork/a.jpg",
+    }),
+    ...Array.from({ length: 80 }, (_, index) =>
+      stick({
+        id: String(index),
+        title: `Other ${index}`,
+        filePath: `/Other/${index}.mp3`,
+        artworkPath: `/Art/${index}.jpg`,
+      }),
+    ),
+  ];
+  const paths = mediaPathsForDraft(draft, library);
+  assert.ok(paths.includes("/Ada/Night Drive.mp3"));
+  assert.ok(paths.includes("/PIONEER/Artwork/a.jpg"));
+  assert.equal(
+    paths.some((item) => item.startsWith("/Other/") || item.startsWith("/Art/")),
+    false,
+  );
 });
 
 test("coverUrl serves the volume artwork route when the JPEG is not in memory", () => {

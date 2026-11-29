@@ -27,12 +27,36 @@ export type VolumeIo = {
   exists(path: string): boolean;
   stat(path: string): { size: number; mtimeMs: number; isDirectory: boolean } | null;
   readdir(path: string): string[];
+  /** Kind from the directory listing — no extra stat per child. */
+  dirents?(path: string): { name: string; isDirectory: boolean }[] | null;
   realpath(path: string): string | null;
   readFile(path: string): Promise<Uint8Array>;
   mkdir(path: string): Promise<void>;
   writeAtomic(path: string, data: Uint8Array): Promise<void>;
   remove(path: string): Promise<void>;
 };
+
+function safeEntryName(name: string): boolean {
+  return Boolean(name) && name !== "." && name !== ".." && !/[\\/\0]/.test(name);
+}
+
+/** Folder listing with kinds. Uses dirents when the IO has them so USB is not statted per file. */
+export function listDirEntries(
+  abs: string,
+  io: VolumeIo,
+): { name: string; kind: "dir" | "file" }[] {
+  const dirents = io.dirents?.(abs);
+  const rows: { name: string; kind: "dir" | "file" }[] = dirents
+    ? dirents.map((entry) => ({
+        name: entry.name,
+        kind: entry.isDirectory ? "dir" : "file",
+      }))
+    : io.readdir(abs).map((name) => {
+        const child = io.stat(`${abs}/${name}`);
+        return { name, kind: child?.isDirectory ? "dir" : "file" };
+      });
+  return rows.filter((entry) => safeEntryName(entry.name));
+}
 
 function notFound(): Error {
   const error = new Error("not found");
@@ -137,6 +161,16 @@ export const nodeVolumeIo: VolumeIo = {
   readdir(path) {
     return readdirSync(path);
   },
+  dirents(path) {
+    try {
+      return readdirSync(path, { withFileTypes: true }).map((entry) => ({
+        name: entry.name,
+        isDirectory: entry.isDirectory(),
+      }));
+    } catch {
+      return null;
+    }
+  },
   realpath(path) {
     try {
       return realpathSync(path);
@@ -202,13 +236,23 @@ export function volumeDirectory(root: string, volumeName: string, io: VolumeIo):
       name,
       async getFile() {
         const stat = io.stat(target);
-        const data = stat ? await io.readFile(target) : new Uint8Array();
-        const copy = data.slice();
         return {
-          size: copy.byteLength,
+          size: stat?.size ?? 0,
           lastModified: stat?.mtimeMs,
-          arrayBuffer: async () =>
-            copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength),
+          arrayBuffer: async () => {
+            const data = await io.readFile(target);
+            const copy = data.slice();
+            return copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength);
+          },
+          slice(start: number, end?: number) {
+            return {
+              arrayBuffer: async () => {
+                const data = await io.readFile(target);
+                const copy = data.slice(start, end ?? data.byteLength);
+                return copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength);
+              },
+            };
+          },
         };
       },
       async createWritable() {

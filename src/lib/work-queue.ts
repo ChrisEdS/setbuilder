@@ -51,6 +51,12 @@ export function energyJobForPlaylist(
   return jobs.find((job) => playlistIdFromEnergyJobKey(job.key) === playlistId);
 }
 
+export const WORK_CANCELLED = "Work cancelled";
+
+export function isWorkCancelled(error: unknown): boolean {
+  return error instanceof Error && error.message === WORK_CANCELLED;
+}
+
 type Entry = {
   id: string;
   job: WorkJob;
@@ -58,6 +64,7 @@ type Entry = {
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
   promise: Promise<unknown>;
+  cancelled: boolean;
 };
 
 const pending: Entry[] = [];
@@ -150,6 +157,7 @@ export function enqueueWork<T>(
     resolve: resolveEntry,
     reject: rejectEntry,
     promise,
+    cancelled: false,
   };
   pending.push(entry);
   activeByKey.set(identity(job), entry);
@@ -158,17 +166,36 @@ export function enqueueWork<T>(
   return promise as Promise<T>;
 }
 
-/** Cancels a waiting named job. Running work is deliberately not interrupted. */
+function settleCancelled(entry: Entry): void {
+  const error = new Error(WORK_CANCELLED);
+  remember(entry, "cancelled", error);
+  entry.reject(error);
+}
+
+/** True while the live job was asked to stop and has not finished winding down. */
+export function isRunningWorkCancelled(): boolean {
+  return Boolean(running?.cancelled);
+}
+
+/**
+ * Cancels a waiting named job immediately. A running energy job is marked so
+ * its loop can stop before the next file write; stick/library work is not cut.
+ */
 export function cancelWorkJob(operation: string, key: string): boolean {
   const entry = activeByKey.get(identity({ operation, key }));
-  if (!entry || entry === running) return false;
+  if (!entry) return false;
+  if (entry === running) {
+    if (!entry.job.operation.startsWith("energy")) return false;
+    if (entry.cancelled) return true;
+    entry.cancelled = true;
+    publish();
+    return true;
+  }
   const index = pending.indexOf(entry);
   if (index < 0) return false;
   pending.splice(index, 1);
   activeByKey.delete(identity(entry.job));
-  const error = new Error("Work cancelled");
-  remember(entry, "cancelled", error);
-  entry.reject(error);
+  settleCancelled(entry);
   publish();
   return true;
 }
@@ -181,11 +208,22 @@ async function pump() {
       running = job;
       publish();
       try {
-        job.resolve(await job.run());
-        remember(job, "succeeded");
+        if (job.cancelled) {
+          settleCancelled(job);
+        } else {
+          const result = await job.run();
+          if (job.cancelled) settleCancelled(job);
+          else {
+            job.resolve(result);
+            remember(job, "succeeded");
+          }
+        }
       } catch (error) {
-        remember(job, "failed", error);
-        job.reject(error);
+        if (job.cancelled) settleCancelled(job);
+        else {
+          remember(job, "failed", error);
+          job.reject(error);
+        }
       } finally {
         activeByKey.delete(identity(job.job));
         running = null;

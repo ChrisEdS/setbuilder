@@ -5,6 +5,7 @@ import {
   energyJobForPlaylist,
   enqueueWork,
   getWorkQueueSnapshot,
+  isRunningWorkCancelled,
   playlistIdFromEnergyJobKey,
   subscribeWorkQueue,
   workQueueDepth,
@@ -81,6 +82,53 @@ test("a queued named job can be cancelled", async () => {
   );
   assert.equal(cancelWorkJob("stick", "second"), true);
   await assert.rejects(queued, /cancelled/);
+  release();
+  await running;
+});
+
+test("a running energy job can be cancelled before it writes", async () => {
+  let wrote = false;
+  const running = enqueueWork(
+    async () => {
+      while (!isRunningWorkCancelled()) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      if (!isRunningWorkCancelled()) wrote = true;
+    },
+    {
+      operation: "energy-measure",
+      key: "playlist:1",
+      label: "Measure missing energy",
+      target: "Schneckno",
+    },
+  );
+  while (getWorkQueueSnapshot().jobs[0]?.status !== "running") {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal(cancelWorkJob("energy-measure", "playlist:1"), true);
+  await assert.rejects(running, /cancelled/);
+  assert.equal(wrote, false);
+  assert.equal(
+    getWorkQueueSnapshot().jobs.some(
+      (job) => job.status === "running" || job.status === "queued",
+    ),
+    false,
+  );
+});
+
+test("cancelling a running non-energy job is refused", async () => {
+  let release!: () => void;
+  const running = enqueueWork(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    { operation: "stick-read", key: "stick", label: "Read stick" },
+  );
+  while (getWorkQueueSnapshot().jobs[0]?.status !== "running") {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal(cancelWorkJob("stick-read", "stick"), false);
   release();
   await running;
 });

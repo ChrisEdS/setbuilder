@@ -91,6 +91,15 @@ export type RekordboxStickRead = {
   library: StickTrack[];
 };
 
+/** Playlists and the track index from an already-parsed export.pdb. */
+export function stickReadFromPdb(library: PdbLibrary, label: string): RekordboxStickRead {
+  return {
+    label,
+    sets: setsFromPdb(library),
+    library: library.tracks.map(toStickTrack),
+  };
+}
+
 export async function readRekordboxStick(files: File[]): Promise<RekordboxStickRead> {
   const pdb =
     findFile(files, (path) => path.endsWith("pioneer/rekordbox/export.pdb")) ??
@@ -99,12 +108,7 @@ export async function readRekordboxStick(files: File[]): Promise<RekordboxStickR
   if (pdb) {
     const buffer = await readBlobBuffer(pdb);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    const library = parseRekordboxPdb(buffer);
-    return {
-      label: displayPath(pdb),
-      sets: setsFromPdb(library),
-      library: library.tracks.map(toStickTrack),
-    };
+    return stickReadFromPdb(parseRekordboxPdb(buffer), displayPath(pdb));
   }
 
   const xml = findFile(
@@ -456,15 +460,22 @@ export function setTrackImageUrl(
 /** Audio and artwork paths the current set still needs from the stick. */
 export function mediaPathsForDraft(draft: SetDraft, library: StickTrack[]): string[] {
   const paths = new Set<string>();
+  const setPaths = new Set<string>();
+  const setNames = new Set<string>();
   for (const track of draft.tracks) {
-    if (track.filePath) paths.add(track.filePath);
+    if (track.filePath) {
+      paths.add(track.filePath);
+      setPaths.add(pathKey(track.filePath));
+    }
+    setNames.add(foldName(track.name));
   }
+  if (!draft.tracks.length) return [...paths];
   for (const stick of library) {
-    const inSet = draft.tracks.some((track) => {
-      if (track.filePath && pathKey(track.filePath) === pathKey(stick.filePath)) return true;
-      return foldName(track.name) === foldName(stick.title);
-    });
-    if (!inSet) continue;
+    const pathHit = Boolean(stick.filePath) && setPaths.has(pathKey(stick.filePath));
+    const nameHit =
+      setNames.has(foldName(stick.title)) ||
+      setNames.has(foldName([stick.artist, stick.title].filter(Boolean).join(" ")));
+    if (!pathHit && !nameHit) continue;
     if (stick.filePath) paths.add(stick.filePath);
     if (stick.artworkPath) {
       paths.add(stick.artworkPath);
