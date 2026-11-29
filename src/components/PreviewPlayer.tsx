@@ -1151,9 +1151,9 @@ function PreviewDock({
   // Light is a view, not a missing join. Only a missing neighbor or a missing
   // stick file makes Hear the join unavailable. Opening it leaves Light.
   const joinMiss = !next ? "next" : !filePath || !nextPath ? "stick" : "";
-  useEffect(() => {
-    if (joinOpen && joinMiss) setJoinOpen(false);
-  }, [joinOpen, joinMiss]);
+  if (joinOpen && joinMiss) {
+    setJoinOpen(false);
+  }
   const nextJoin = next
     ? mixJoin(
         { keyCamelot: track.keyCamelot || "", bpm: track.bpm || "" },
