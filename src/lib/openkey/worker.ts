@@ -291,7 +291,7 @@ async function beatTicks(samples: Float32Array, sampleRate: number): Promise<num
     const ms: number[] = [];
     for (let index = 0; index < values.length; index += 1) {
       const seconds = values[index];
-      if (Number.isFinite(seconds) && seconds >= 0) ms.push(Math.round(seconds * 1000));
+      if (Number.isFinite(seconds) && seconds >= 0) ms.push(seconds * 1000);
     }
     return ms;
   } finally {
