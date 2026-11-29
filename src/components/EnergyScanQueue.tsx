@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { EnergyProgressBar } from "@/components/EnergyMeter";
 import type { EnergyScan } from "@/lib/energy";
 import { useI18n } from "@/lib/i18n/react";
@@ -54,10 +54,10 @@ export function EnergyScanQueue({
   const { t } = useI18n();
   const listId = useId();
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!jobs.length) setOpen(false);
-  }, [jobs.length]);
-  if (!jobs.length) return null;
+  if (!jobs.length) {
+    if (open) setOpen(false);
+    return null;
+  }
 
   const running = jobs.find((job) => job.status === "running");
   const live = running ?? jobs[0];
