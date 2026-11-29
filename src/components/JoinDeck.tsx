@@ -2002,6 +2002,23 @@ export function JoinDeck({
           </button>
         </Tip>
         </div>
+        <div className="preview-join-mix-group preview-join-mix-zoom">
+        <Tip text={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN}>
+          <button type="button" aria-label={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(0.5)}>
+            −
+          </button>
+        </Tip>
+        <Tip text={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN}>
+          <button type="button" aria-label={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(WAVE_ZOOM_MIN / zoomRef.current)}>
+            {zoom < 1.2 ? "1×" : `${Math.round(zoom)}×`}
+          </button>
+        </Tip>
+        <Tip text={t("crates.player.zoomIn")} disabled={zoom >= JOIN_ZOOM_MAX}>
+          <button type="button" aria-label={t("crates.player.zoomIn")} disabled={zoom >= JOIN_ZOOM_MAX} onClick={() => changeZoom(2)}>
+            +
+          </button>
+        </Tip>
+        </div>
         <div className="preview-join-mix-group">
         {outPlayed != null && inPlayed != null ? (
           <span className="preview-join-bpm" title={plan.phase ? t("crates.player.joinPhaseTip") : syncTip}>
@@ -2056,25 +2073,6 @@ export function JoinDeck({
             setCross(next);
           }}
         />
-        </div>
-        <div className="preview-join-mix-tail">
-        <div className="preview-join-mix-group">
-        <Tip text={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN}>
-          <button type="button" aria-label={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(0.5)}>
-            −
-          </button>
-        </Tip>
-        <Tip text={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN}>
-          <button type="button" aria-label={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(WAVE_ZOOM_MIN / zoomRef.current)}>
-            {zoom < 1.2 ? "1×" : `${Math.round(zoom)}×`}
-          </button>
-        </Tip>
-        <Tip text={t("crates.player.zoomIn")} disabled={zoom >= JOIN_ZOOM_MAX}>
-          <button type="button" aria-label={t("crates.player.zoomIn")} disabled={zoom >= JOIN_ZOOM_MAX} onClick={() => changeZoom(2)}>
-            +
-          </button>
-        </Tip>
-        </div>
         </div>
         </div>
       </div>

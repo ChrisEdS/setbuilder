@@ -174,13 +174,13 @@ function TrackMarks({
   actions: PlayerTrackActions;
 }) {
   const { t } = useI18n();
-  const marks: { key: string; text: string; className?: string }[] = [];
-  if (actions.openerId === id) marks.push({ key: "opener", text: t("crates.player.markOpener") });
-  if (actions.closerId === id) marks.push({ key: "closer", text: t("crates.player.markCloser") });
-  if (listed(actions.keptIds, id)) marks.push({ key: "keep", text: t("crates.player.markKeep") });
-  if (listed(actions.pinnedIds, id)) marks.push({ key: "pin", text: t("crates.player.markPin") });
+  const marks: { key: string; text: string; className: string }[] = [];
+  if (actions.openerId === id) marks.push({ key: "opener", text: t("crates.player.markOpener"), className: "is-opener" });
+  if (actions.closerId === id) marks.push({ key: "closer", text: t("crates.player.markCloser"), className: "is-closer" });
+  if (listed(actions.keptIds, id)) marks.push({ key: "keep", text: t("crates.player.markKeep"), className: "is-keep" });
+  if (listed(actions.pinnedIds, id)) marks.push({ key: "pin", text: t("crates.player.markPin"), className: "is-pin" });
   if (listed(actions.unsortedIds, id)) {
-    marks.push({ key: "unsort", text: t("crates.player.markUnsorted"), className: "is-free" });
+    marks.push({ key: "unsort", text: t("crates.player.markUnsorted"), className: "is-unsort" });
   }
   if (listed(actions.excludedIds, id)) {
     marks.push({ key: "out", text: t("crates.player.markExcluded"), className: "is-out" });
@@ -202,6 +202,7 @@ function TrackActions({
   name,
   actions,
   compact = false,
+  drop = "up",
   open = false,
   onOpenChange,
 }: {
@@ -209,6 +210,7 @@ function TrackActions({
   name: string;
   actions: PlayerTrackActions;
   compact?: boolean;
+  drop?: "up" | "down";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -237,9 +239,11 @@ function TrackActions({
         "--join-menu-max-w",
         `${Math.round(Math.max(8 * 16, Math.min(want, openStart ? roomRight : roomLeft)))}px`,
       );
+      const roomDown = box.bottom - trigger.bottom - margin;
+      const roomUp = trigger.top - box.top - margin;
       panel.style.setProperty(
         "--join-menu-max-h",
-        `${Math.round(Math.max(5 * 16, trigger.top - box.top - margin))}px`,
+        `${Math.round(Math.max(5 * 16, drop === "down" ? roomDown : roomUp))}px`,
       );
     }
     details.addEventListener("toggle", place);
@@ -251,7 +255,7 @@ function TrackActions({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [compact, open]);
+  }, [compact, drop, open]);
   if (!actions.trackIds.includes(id)) return null;
   const pinned = listed(actions.pinnedIds, id);
   const kept = listed(actions.keptIds, id);
@@ -322,7 +326,7 @@ function TrackActions({
     return (
       <details
         ref={menuRef}
-        className="menu preview-join-more"
+        className={["menu preview-join-more", drop === "down" ? "drops-down" : ""].filter(Boolean).join(" ")}
         open={open}
         onToggle={(event) => {
           onOpenChange?.(event.currentTarget.open);
@@ -1405,7 +1409,10 @@ function PreviewDock({
               fallbackClassName="preview-art fallback"
             />
             <div className="preview-meta">
-              <strong title={track.name}>{track.name}</strong>
+              <div className="preview-meta-title">
+                <strong title={track.name}>{track.name}</strong>
+                {actions && inSet ? <TrackMarks id={track.id} actions={actions} /> : null}
+              </div>
               <span>
                 {(track.artists ?? []).join(", ") || "—"}
                 {track.keyCamelot ? ` · ${track.keyCamelot}` : ""}
@@ -1421,7 +1428,6 @@ function PreviewDock({
                   {t("crates.player.then", { join: nextJoin.label })}
                 </em>
               ) : null}
-              {actions && inSet ? <TrackMarks id={track.id} actions={actions} /> : null}
             </div>
           </div>
           <div className="preview-chrome">
@@ -1475,12 +1481,8 @@ function PreviewDock({
               </button>
             </Tip>
           </div>
-          {actions && inSet ? (
-            <TrackActions id={track.id} name={track.name} actions={actions} />
-          ) : null}
         </div>
-        </div>
-
+        <div className="preview-now-bar">
         <div className="preview-view-row">
         <div className="preview-view" role="group" aria-label={t("crates.player.viewSwitch")}>
           <button
@@ -1535,6 +1537,27 @@ function PreviewDock({
             </button>
           </Tip>
         ) : null}
+        </div>
+        {actions && inSet ? (
+          <div className="preview-now-actions">
+            <TrackActions id={track.id} name={track.name} actions={actions} />
+            <TrackActions
+              compact
+              drop="down"
+              id={track.id}
+              name={track.name}
+              actions={actions}
+              open={joinMenuId === "__now__"}
+              onOpenChange={(next) => {
+                setJoinMenuId((current) => {
+                  if (next) return "__now__";
+                  return current === "__now__" ? null : current;
+                });
+              }}
+            />
+          </div>
+        ) : null}
+        </div>
         </div>
 
         {src || (track.durationMs ?? 0) > 0 ? (
@@ -1745,12 +1768,18 @@ function PreviewDock({
                       onClick={() => item && role !== "now" && onChange(item.id)}
                     >
                       <small>{label}</small>
-                      <strong>{item?.name || t("crates.player.rehearseEdge")}</strong>
-                      <em>{meta || t("crates.player.rehearseEdge")}</em>
-                      {role === "after" && nextJoin ? (
-                        <b className={`mix-join harm-${nextJoin.relation}`}>{nextJoin.label}</b>
+                      <strong className="preview-join-title">
+                        {item?.name || t("crates.player.rehearseEdge")}
+                      </strong>
+                      {item ? (
+                        <span className="preview-join-facts">
+                          {actions ? <TrackMarks id={item.id} actions={actions} /> : null}
+                          {meta ? <em>{meta}</em> : null}
+                          {role === "after" && nextJoin ? (
+                            <b className={`mix-join harm-${nextJoin.relation}`}>{nextJoin.label}</b>
+                          ) : null}
+                        </span>
                       ) : null}
-                      {item && actions ? <TrackMarks id={item.id} actions={actions} /> : null}
                     </button>
                     {item && actions ? (
                       <div className="preview-join-card-tools">
@@ -1880,6 +1909,7 @@ export function PreviewPlayer({
   if (lightEpoch !== seenLightEpoch) {
     setSeenLightEpoch(lightEpoch);
     setLight(true);
+    setPitchOpen(false);
   }
   if (playerOpen !== lightOpen) {
     setLightOpen(playerOpen);
@@ -1908,7 +1938,10 @@ export function PreviewPlayer({
       actions={actions}
       onCues={onCues}
       light={light}
-      onLight={setLight}
+      onLight={(next) => {
+        setLight(next);
+        if (next) setPitchOpen(false);
+      }}
       pitchRange={pitchRange}
       onPitchRange={setPitchRange}
       masterTempo={masterTempo}

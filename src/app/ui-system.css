@@ -3212,7 +3212,7 @@
 .preview-player .preview-body {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.35rem;
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
@@ -3222,15 +3222,45 @@
 .preview-player .preview-now {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.45rem 0.75rem;
+  grid-template-areas:
+    "drag chrome"
+    "bar bar";
+  gap: 0.35rem 0.75rem;
   align-items: start;
+  min-width: 0;
+}
+
+.preview-player .preview-now > .preview-drag {
+  grid-area: drag;
+}
+
+.preview-player .preview-now > .preview-chrome {
+  grid-area: chrome;
+}
+
+.preview-player .preview-now-bar {
+  grid-area: bar;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.preview-player .preview-now-actions {
+  container: preview-now-actions / inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  align-items: center;
   min-width: 0;
 }
 
 .preview-player .preview-view-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem;
   min-width: 0;
   max-width: 100%;
 }
@@ -3346,12 +3376,32 @@
   height: 2.5rem !important;
 }
 
+.preview-player .preview-meta-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.preview-player .preview-meta-title > strong {
+  min-width: 0;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
 .preview-player .preview-meta strong,
-.preview-player .preview-meta span,
+.preview-player .preview-meta > span,
 .preview-player .preview-meta em {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.preview-player .preview-meta > span,
+.preview-player .preview-meta em {
+  font-size: 0.62rem;
 }
 
 .preview-player .preview-transport {
@@ -3396,7 +3446,7 @@
 .preview-player .preview-seek {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.45rem;
+  gap: 0.35rem;
   align-items: stretch;
 }
 
@@ -3416,10 +3466,10 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  gap: 0.55rem;
+  gap: 0.35rem;
   min-width: 0;
   min-height: 0;
-  padding-top: 0.65rem;
+  padding-top: 0.35rem;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -3432,11 +3482,12 @@
 .preview-player .preview-join-card {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-start;
   gap: 0.28rem;
   min-width: 0;
   margin: 0;
-  padding: 0.35rem 0.45rem;
+  padding: 0.28rem 1.55rem 0.28rem 0.4rem;
   border: 0;
   border-radius: 0.45rem;
   background: rgba(255, 255, 255, 0.04);
@@ -3456,8 +3507,10 @@
 
 .preview-player .preview-join-main {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.1rem;
+  align-items: stretch;
+  gap: 0.12rem;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -3467,6 +3520,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .preview-player .preview-join-main:disabled {
@@ -3479,36 +3533,94 @@
 }
 
 .preview-player .preview-marks {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 0.2rem;
-  margin-top: 0.15rem;
+  margin: 0;
+  overflow: visible;
 }
 
 .preview-player .preview-marks span {
-  color: #d7d7d7;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 0.95rem;
+  padding: 0 0.32rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
   font-size: 0.58rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.2;
+  letter-spacing: 0.06em;
+  line-height: 1;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.preview-player .preview-join-card .preview-marks span {
+  height: 0.82rem;
+  font-size: 0.52rem;
+}
+
+.preview-player .preview-marks span.is-opener {
+  border-color: color-mix(in oklab, var(--mint) 55%, rgba(255, 255, 255, 0.2));
+  color: var(--mint);
+}
+
+.preview-player .preview-marks span.is-closer {
+  border-color: color-mix(in oklab, var(--mauve) 55%, rgba(255, 255, 255, 0.2));
+  color: #f0c8d2;
+}
+
+.preview-player .preview-marks span.is-keep {
+  color: #c8d8ff;
+}
+
+.preview-player .preview-marks span.is-unsort {
+  border-color: color-mix(in oklab, #f0d48a 45%, rgba(255, 255, 255, 0.2));
+  color: #f0d48a;
 }
 
 .preview-player .preview-marks span.is-out {
+  border-color: color-mix(in oklab, #ffb4b4 45%, rgba(255, 255, 255, 0.2));
   color: #ffb4b4;
-}
-
-.preview-player .preview-marks span.is-free {
-  color: #f0d48a;
 }
 
 .preview-player .preview-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 0.22rem;
+  gap: 0.2rem;
   margin-top: 0;
   max-width: 100%;
+}
+
+.preview-player .preview-now-actions > .preview-actions {
+  display: flex;
+}
+
+.preview-player .preview-now-actions > .preview-join-more {
+  display: none;
+}
+
+@container preview-now-actions (max-width: 9.6rem) {
+  .preview-actions {
+    display: none;
+  }
+
+  .preview-join-more {
+    display: inline-flex;
+  }
+}
+
+.preview-player .preview-now-actions .preview-actions button {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-width: 1.15rem;
+  min-height: 1.15rem;
 }
 
 .preview-player .preview-join-card .preview-actions {
@@ -3550,29 +3662,49 @@
 }
 
 .preview-player .preview-join-card small {
+  flex: 0 0 auto;
   color: var(--muted, #b3b3b3);
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.preview-player .preview-join-card strong,
+.preview-player .preview-join-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.preview-player .preview-join-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.4rem;
+  min-width: 0;
+}
+
 .preview-player .preview-join-card em,
 .preview-player .preview-join-card b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  min-width: 0;
+  white-space: normal;
 }
 
 .preview-player .preview-join-card em {
   color: var(--muted, #b3b3b3);
-  font-size: var(--ui-font-xs);
+  font-size: 0.62rem;
   font-style: normal;
 }
 
 .preview-player .preview-join-card b {
-  font-size: var(--ui-font-xs);
+  font-size: 0.62rem;
   font-weight: 650;
 }
 
@@ -3840,8 +3972,7 @@
   max-width: 100%;
   min-width: 0;
   row-gap: 0.35rem;
-  /* LOOP caption has its own reserved line in the stepper, not hanging over GRID. */
-  padding-bottom: 0.15rem;
+  padding-bottom: 0;
   overflow: visible;
 }
 
@@ -3878,8 +4009,6 @@
 }
 
 .preview-player .preview-wave-tools .preview-tool-cluster .preview-beat-loop > span {
-  position: static;
-  margin-top: 0.1rem;
   pointer-events: none;
 }
 
@@ -3955,26 +4084,13 @@
   background: transparent;
 }
 
-/* Open GRID: force the editor onto the next line below the LOOP caption. */
-.preview-player .preview-wave-tools:has(> .preview-grid-editor)::before {
-  content: "";
-  flex: 0 0 100%;
-  order: 1;
-  height: 0.15rem;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* Same chrome as the row above: 1.15rem pills and steppers, 0.35rem
-   between groups, not one long capsule. */
+/* GRID replaces the tool row. GRID stays pressed on the right to close. */
 .preview-player .preview-wave-tools > .preview-grid-editor {
   display: flex;
-  flex: 1 1 100%;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  order: 2;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
@@ -3982,7 +4098,7 @@
   margin: 0;
   column-gap: 0.35rem;
   row-gap: 0.35rem;
-  padding: 0.05rem 0 0;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -3990,6 +4106,10 @@
 
 .preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-group {
   margin: 0;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-edge {
+  margin-left: auto;
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor .preview-step {
@@ -4326,14 +4446,11 @@
 }
 
 .preview-player .preview-beat-loop > span {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.46);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  text-align: center;
-  text-transform: uppercase;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .preview-player .preview-beat-loop button,
@@ -4415,7 +4532,7 @@
 .preview-player .preview-join-deck {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.35rem;
   height: auto;
   min-height: 8.75rem;
   min-width: 0;
@@ -4427,30 +4544,29 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 0.28rem;
+  gap: 0;
   flex: 0 0 auto;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 0.28rem 0.15rem;
+  padding: 0;
   overflow: hidden;
 }
 
-/* One cluster, centered in the row the way the player groups sit beside
-   the clock. Whole groups wrap and stay centered. No leading rule. */
+/* Sync, ms, Loop, Cue, Zoom stay one strip. Status and fader may wrap. */
 .preview-player .preview-join-mix-row {
   display: flex;
   flex: 1 1 auto;
   flex-direction: row;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  align-content: flex-start;
   justify-content: safe center;
-  column-gap: 0.55rem;
-  row-gap: 0.45rem;
+  column-gap: 0.35rem;
+  row-gap: 0;
   min-width: 0;
   width: 100%;
   margin: 0;
+  overflow-x: auto;
 }
 
 .preview-player .preview-join-mix-group {
@@ -4503,24 +4619,7 @@
   background: transparent;
 }
 
-.preview-player .preview-join-mix-tail {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  align-items: center;
-  box-sizing: border-box;
-  column-gap: 0;
-  width: auto;
-  max-width: max-content;
-  min-width: max-content;
-  height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.preview-player .preview-join-mix-tail > .preview-join-mix-group:last-child {
+.preview-player .preview-join-mix-zoom {
   box-sizing: border-box;
   height: 1.15rem;
   padding: 0 0.2rem;
@@ -4530,13 +4629,13 @@
   gap: 0.2rem;
 }
 
-.preview-player .preview-join-mix-tail .tip {
+.preview-player .preview-join-mix-zoom .tip {
   display: flex;
   align-items: center;
   height: 100%;
 }
 
-.preview-player .preview-join-mix-tail button {
+.preview-player .preview-join-mix-zoom button {
   height: 100%;
   min-width: 0;
   padding: 0 0.12rem;
@@ -4601,7 +4700,11 @@
 }
 
 .preview-player .preview-join-card-tools {
+  position: absolute;
+  top: 0.22rem;
+  right: 0.22rem;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 0.28rem;
@@ -4643,6 +4746,11 @@
 .preview-player .preview-join-more > summary.menu-trigger .action-icon {
   width: 0.9rem;
   height: 0.9rem;
+}
+
+.preview-player .preview-join-more.drops-down > .menu-panel {
+  top: calc(100% + 0.28rem);
+  bottom: auto;
 }
 
 .preview-player .preview-join-more > .menu-panel {
@@ -4770,7 +4878,8 @@
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: var(--ui-font-xs);
+  font-size: 0.68rem;
+  font-weight: 650;
   text-align: left;
   cursor: pointer;
 }
@@ -5271,9 +5380,9 @@
   align-items: stretch;
   justify-content: stretch;
   min-width: 0;
-  height: 2.15rem;
+  height: 1.25rem;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 0.45rem;
+  border-radius: 999px;
   background: transparent;
   color: #fff;
   font: inherit;
@@ -5300,10 +5409,11 @@
 /* The clear control sits in the corner so it never shifts the label. */
 .preview-player .preview-cue-pad > .tip:has(> .preview-cue-x) {
   position: absolute;
-  top: 0.08rem;
+  top: 50%;
   right: 0.06rem;
   z-index: 1;
   height: auto;
+  transform: translateY(-50%);
 }
 
 .preview-player .preview-cue-jump {
@@ -5316,21 +5426,22 @@
   min-width: 0;
   height: 100%;
   margin: 0;
-  /* Left rail for the label; the right inset is the corner × and nothing else. */
-  padding: 0.14rem 0.86rem 0.1rem 0.34rem;
+  padding: 0 0.86rem 0 0.34rem;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: var(--ui-font-xs);
   font-weight: 750;
   cursor: pointer;
 }
 
 .preview-player .preview-cue-face {
   display: grid;
-  grid-template-rows: 0.86rem minmax(0, 1fr);
-  align-content: stretch;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  align-items: center;
+  column-gap: 0.22rem;
   width: 100%;
   height: 100%;
   min-width: 0;

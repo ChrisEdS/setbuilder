@@ -1102,7 +1102,9 @@ export function WaveformDeck({
 
   return (
     <div className="preview-wave">
-      <div className="preview-wave-tools">
+      <div className={["preview-wave-tools", gridOpen ? "is-grid-open" : ""].filter(Boolean).join(" ")}>
+        {gridOpen ? null : (
+        <>
         <div className="preview-clock preview-tool-group">
           <span ref={elapsedRef} className="preview-clock-now">{formatTime(currentTime)}</span>
           <span className="preview-clock-total">{formatTime(span)}</span>
@@ -1194,6 +1196,8 @@ export function WaveformDeck({
             </Tip>
           ) : null}
         </div>
+        </>
+        )}
         {gridOpen ? (
           <div className="preview-grid-editor" role="group" aria-label={t("crates.player.gridPanel")}>
             <div className="preview-tool-group preview-step preview-grid-nudge">
@@ -1275,6 +1279,18 @@ export function WaveformDeck({
               <Tip text={t("crates.player.gridResetTip")} disabled={!canResetGrid && !canUndoGrid}>
                 <button type="button" aria-label={t("crates.player.gridReset")} disabled={!canResetGrid && !canUndoGrid} onClick={resetGrid}>
                   ↺
+                </button>
+              </Tip>
+            </div>
+            <div className="preview-tool-group preview-tool-edge">
+              <Tip text={t("crates.player.gridPanelTip")}>
+                <button
+                  type="button"
+                  aria-pressed={true}
+                  aria-label={t("crates.player.gridPanel")}
+                  onClick={() => setGridOpen(false)}
+                >
+                  {t("crates.player.gridPanel")}
                 </button>
               </Tip>
             </div>
