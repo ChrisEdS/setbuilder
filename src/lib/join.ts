@@ -384,6 +384,24 @@ export function incomingLoopHold(looping: boolean): "loop" | null {
 }
 
 /**
+ * Which clock a Join strip follows this frame.
+ * A beat loop owns the file, so the wave must wrap with it. Sync without a
+ * loop keeps both strips on the mix clock so the playheads stay lined up.
+ */
+export function joinViewClock(input: {
+  sync: boolean;
+  looping: boolean;
+  fileMs: number;
+  mixMs: number;
+}): number {
+  const file = Number.isFinite(input.fileMs) ? input.fileMs : 0;
+  const mix = Number.isFinite(input.mixMs) ? input.mixMs : file;
+  if (input.looping) return file;
+  if (input.sync) return mix;
+  return file;
+}
+
+/**
  * Wall time since the mix start. Once the outgoing file ends, the clock
  * keeps running so the join can finish the configured overlap.
  */

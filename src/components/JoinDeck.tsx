@@ -32,6 +32,7 @@ import {
   gridSyncRate,
   joinElapsedWallMs,
   joinPlan,
+  joinViewClock,
   JOIN_PLAYHEAD,
   JOIN_SEEK_MS,
   JOIN_ZOOM_MAX,
@@ -375,6 +376,14 @@ function placeOverlay(node: HTMLElement | null, left: number | null, width?: num
   node.style.display = "";
   node.style.left = `${left * 100}%`;
   if (width != null) node.style.width = `${Math.max(0, width) * 100}%`;
+}
+
+/** Unplayed audio sits at 0. Keep the plan start until something seeks. */
+function fileMsOf(node: HTMLAudioElement | null, fallbackMs: number): number {
+  if (!node || !Number.isFinite(node.currentTime)) return fallbackMs;
+  const ms = node.currentTime * 1000;
+  if (ms <= 0 && fallbackMs > JOIN_SEEK_MS) return fallbackMs;
+  return ms;
 }
 
 function placeLoopRegion(
@@ -847,7 +856,6 @@ export function JoinDeck({
     syncing.current = sync && canSync;
     crossRef.current = cross;
     zoomRef.current = zoom;
-    viewRef.current = { out: outView, inn: inView };
     outBandsRef.current = outBands;
     inBandsRef.current = inBands;
     outBeatsRef.current = outGrid;
@@ -1068,9 +1076,19 @@ export function JoinDeck({
         nowOut = running.outStartMs + Math.max(0, elapsed) * running.outRate;
         nowIn = expected;
         headMsRef.current = { out: outFileMs, inn: inFileMs };
-        const lockViews = syncing.current;
-        const outAt = lockViews ? nowOut : outFileMs;
-        const inAt = lockViews ? nowIn : inFileMs;
+        const syncOn = syncing.current;
+        const outAt = joinViewClock({
+          sync: syncOn,
+          looping: Boolean(outBeatRef.current),
+          fileMs: outFileMs,
+          mixMs: nowOut,
+        });
+        const inAt = joinViewClock({
+          sync: syncOn,
+          looping: Boolean(inBeatRef.current),
+          fileMs: inFileMs,
+          mixMs: nowIn,
+        });
         viewRef.current = {
           out: sharedJoinView(outAt, running.outRate, wall, zoomNow),
           inn: sharedJoinView(inAt, running.inRate, wall, zoomNow),
@@ -1136,12 +1154,41 @@ export function JoinDeck({
           }
         }
       } else if (current) {
-        nowOut = current.outStartMs;
-        nowIn = current.inStartMs;
+        const outFileMs = fileMsOf(out, current.outStartMs);
+        const inFileMs = fileMsOf(inn, current.inStartMs);
+        const outPull = stepBeatLoop(outFileMs, outBeatRef.current, outPendingRef.current);
+        if (out && outPull.seekMs != null) out.currentTime = outPull.seekMs / 1000;
+        outPendingRef.current = outPull.pending;
+        const inPull = stepBeatLoop(inFileMs, inBeatRef.current, inPendingRef.current);
+        if (inn && inPull.seekMs != null) inn.currentTime = inPull.seekMs / 1000;
+        inPendingRef.current = inPull.pending;
+        nowOut = outPull.fileMs;
+        nowIn = inPull.fileMs;
         headMsRef.current = { out: nowOut, inn: nowIn };
+        const syncOn = syncing.current;
         viewRef.current = {
-          out: sharedJoinView(current.outStartMs, current.outRate, wall, zoomNow),
-          inn: sharedJoinView(current.inStartMs, current.inRate, wall, zoomNow),
+          out: sharedJoinView(
+            joinViewClock({
+              sync: syncOn,
+              looping: Boolean(outBeatRef.current),
+              fileMs: outPull.fileMs,
+              mixMs: nowOut,
+            }),
+            current.outRate,
+            wall,
+            zoomNow,
+          ),
+          inn: sharedJoinView(
+            joinViewClock({
+              sync: syncOn,
+              looping: Boolean(inBeatRef.current),
+              fileMs: inPull.fileMs,
+              mixMs: nowIn,
+            }),
+            current.inRate,
+            wall,
+            zoomNow,
+          ),
         };
       }
       const shown = viewRef.current;

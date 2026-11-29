@@ -1196,7 +1196,7 @@ export function WaveformDeck({
         </div>
         {gridOpen ? (
           <div className="preview-grid-editor" role="group" aria-label={t("crates.player.gridPanel")}>
-            <div className="preview-grid-nudge">
+            <div className="preview-tool-group preview-step preview-grid-nudge">
               {(
                 [
                   ["«", -GRID_SLIDE_COARSE_MS, "crates.player.gridSlideCoarseEarlier"],
@@ -1222,54 +1222,62 @@ export function WaveformDeck({
             {fromFile ? (
               <span className="preview-grid-bpm">{t("crates.player.gridBpm", { bpm: bpmText })}</span>
             ) : null}
-            <Tip text={t("crates.player.gridAnalyzeTip")} disabled={!canAnalyzeGrid}>
-              <button
-                type="button"
-                className="preview-grid-analyze"
-                aria-label={t("crates.player.gridAnalyze")}
-                disabled={!canAnalyzeGrid}
-                onClick={onAnalyzeGrid}
-              >
-                {t("crates.player.gridAnalyze")}
-              </button>
-            </Tip>
-            {canKeepGrid ? (
-              <Tip text={t("crates.player.gridKeepTip")}>
+            <div className="preview-tool-group">
+              <Tip text={t("crates.player.gridAnalyzeTip")} disabled={!canAnalyzeGrid}>
                 <button
                   type="button"
                   className="preview-grid-analyze"
-                  aria-label={t("crates.player.gridKeep")}
-                  onClick={onKeepGrid}
+                  aria-label={t("crates.player.gridAnalyze")}
+                  disabled={!canAnalyzeGrid}
+                  onClick={onAnalyzeGrid}
                 >
-                  {t("crates.player.gridKeep")}
+                  {t("crates.player.gridAnalyze")}
                 </button>
               </Tip>
-            ) : null}
-            <Tip text={t("crates.player.gridFlagTip")} disabled={!editable}>
-              <button type="button" aria-label={t("crates.player.gridFlag")} disabled={!editable} onClick={applyFlag}>
-                ⚑
-              </button>
-            </Tip>
-            <Tip text={t("crates.player.gridSnapTip")} disabled={!editable}>
-              <button type="button" aria-label={t("crates.player.gridSnap")} disabled={!editable} onClick={applySnap}>
-                ↦
-              </button>
-            </Tip>
-            <Tip text={t("crates.player.gridHalfTip")} disabled={!editable}>
-              <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridHalf")} disabled={!editable} onClick={() => applyTempo(0.5)}>
-                ½
-              </button>
-            </Tip>
-            <Tip text={t("crates.player.gridDoubleTip")} disabled={!editable}>
-              <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridDouble")} disabled={!editable} onClick={() => applyTempo(2)}>
-                2×
-              </button>
-            </Tip>
-            <Tip text={t("crates.player.gridResetTip")} disabled={!canResetGrid && !canUndoGrid}>
-              <button type="button" aria-label={t("crates.player.gridReset")} disabled={!canResetGrid && !canUndoGrid} onClick={resetGrid}>
-                ↺
-              </button>
-            </Tip>
+              {canKeepGrid ? (
+                <Tip text={t("crates.player.gridKeepTip")}>
+                  <button
+                    type="button"
+                    className="preview-grid-analyze"
+                    aria-label={t("crates.player.gridKeep")}
+                    onClick={onKeepGrid}
+                  >
+                    {t("crates.player.gridKeep")}
+                  </button>
+                </Tip>
+              ) : null}
+            </div>
+            <div className="preview-tool-group preview-step">
+              <Tip text={t("crates.player.gridFlagTip")} disabled={!editable}>
+                <button type="button" aria-label={t("crates.player.gridFlag")} disabled={!editable} onClick={applyFlag}>
+                  ⚑
+                </button>
+              </Tip>
+              <Tip text={t("crates.player.gridSnapTip")} disabled={!editable}>
+                <button type="button" aria-label={t("crates.player.gridSnap")} disabled={!editable} onClick={applySnap}>
+                  ↦
+                </button>
+              </Tip>
+            </div>
+            <div className="preview-tool-group preview-step">
+              <Tip text={t("crates.player.gridHalfTip")} disabled={!editable}>
+                <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridHalf")} disabled={!editable} onClick={() => applyTempo(0.5)}>
+                  ½
+                </button>
+              </Tip>
+              <Tip text={t("crates.player.gridDoubleTip")} disabled={!editable}>
+                <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridDouble")} disabled={!editable} onClick={() => applyTempo(2)}>
+                  2×
+                </button>
+              </Tip>
+            </div>
+            <div className="preview-tool-group">
+              <Tip text={t("crates.player.gridResetTip")} disabled={!canResetGrid && !canUndoGrid}>
+                <button type="button" aria-label={t("crates.player.gridReset")} disabled={!canResetGrid && !canUndoGrid} onClick={resetGrid}>
+                  ↺
+                </button>
+              </Tip>
+            </div>
           </div>
         ) : null}
       </div>

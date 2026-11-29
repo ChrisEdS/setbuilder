@@ -3871,20 +3871,15 @@
   border: 0;
 }
 
-/* LOOP caption sits on a reserved line under the stepper so it cannot
-   paint over the GRID editor on the next row. */
+/* LOOP caption stays under its own stepper, never as a header for GRID. */
 .preview-player .preview-wave-tools .preview-tool-cluster .preview-beat-loop {
   position: relative;
-  padding-bottom: 0.55rem;
+  padding-bottom: 0;
 }
 
 .preview-player .preview-wave-tools .preview-tool-cluster .preview-beat-loop > span {
-  position: absolute;
-  top: auto;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  margin: 0;
+  position: static;
+  margin-top: 0.1rem;
   pointer-events: none;
 }
 
@@ -3971,49 +3966,73 @@
   pointer-events: none;
 }
 
-/* One centered cluster under the strip, in the same pill outline as
-   the zoom stepper. 0.8rem between nudge, BPM/Analyze, and the flag
-   group; 0.2rem inside a group. */
+/* Same chrome as the row above: 1.15rem pills and steppers, 0.35rem
+   between groups, not one long capsule. */
 .preview-player .preview-wave-tools > .preview-grid-editor {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   order: 2;
   box-sizing: border-box;
-  width: max-content;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
-  margin-inline: auto;
-  column-gap: 0.2rem;
-  padding: 0.2rem 0.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: transparent;
-}
-
-.preview-player .preview-wave-tools > .preview-grid-editor > .tip {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-}
-
-.preview-player .preview-wave-tools > .preview-grid-editor > .preview-grid-nudge {
-  margin-inline-end: 0.6rem;
-}
-
-.preview-player .preview-wave-tools > .preview-grid-editor > .tip:has(.preview-grid-analyze) + .tip:not(:has(.preview-grid-analyze)) {
-  margin-inline-start: 0.6rem;
-}
-
-.preview-player .preview-wave-tools > .preview-grid-editor button {
-  height: 1.15rem;
-  min-width: 1.15rem;
-  padding: 0 0.2rem;
+  margin: 0;
+  column-gap: 0.35rem;
+  row-gap: 0.35rem;
+  padding: 0.05rem 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-group {
+  margin: 0;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step {
+  display: grid;
+  align-items: stretch;
+  height: 1.15rem;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-grid-nudge {
+  margin: 0;
+  grid-template-columns: repeat(4, 1.15rem);
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step:not(.preview-grid-nudge) {
+  grid-template-columns: repeat(2, 1.15rem);
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step:has(.preview-grid-tempo) {
+  grid-template-columns: repeat(2, 1.4rem);
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step > .tip {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step > .tip + .tip {
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor .preview-step button {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-group:not(.preview-step) button {
+  min-width: 1.15rem;
 }
 
 .preview-player .preview-grid-compare {
@@ -4025,19 +4044,16 @@
 
 /* Grid editor pills use the strip metrics. The nudge stays in that bar. */
 .preview-player .preview-wave-tools .preview-grid-bpm {
-  color: #fff;
-  font-size: 0.68rem;
+  display: flex;
+  align-items: center;
+  height: 1.15rem;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: var(--ui-font-xs);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1;
   white-space: nowrap;
-}
-
-.preview-player .preview-wave-tools .preview-grid-nudge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
 }
 
 .preview-player .preview-phrase {
@@ -4355,20 +4371,23 @@
   bottom: 0;
   z-index: 1;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 210, 90, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 220, 120, 0.55);
   pointer-events: none;
 }
 
 .preview-player .preview-join-wave .preview-loop-region {
   bottom: 1.15rem;
+  background: rgba(255, 210, 90, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(255, 220, 120, 0.7);
 }
 
 .preview-player .preview-loop-region[data-start="1"] {
-  border-left: 1px solid rgba(255, 255, 255, 0.75);
+  border-left: 2px solid rgba(255, 230, 150, 0.95);
 }
 
 .preview-player .preview-loop-region[data-end="1"] {
-  border-right: 1px solid rgba(255, 255, 255, 0.75);
+  border-right: 2px solid rgba(255, 230, 150, 0.95);
 }
 
 .preview-player .preview-beat-loop button:disabled,

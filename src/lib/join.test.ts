@@ -17,6 +17,7 @@ import {
   mixOverlapMs,
   mixPlayheadMs,
   incomingLoopHold,
+  joinViewClock,
   nearestDownbeatMs,
   outgoingStartMs,
   overlapFromDrag,
@@ -509,6 +510,19 @@ test("playing resync uses one plan's paired starts, not a running origin with a 
 test("incoming loop EXIT clears the Sync hold so PLL can close without a file jump", () => {
   assert.equal(incomingLoopHold(true), "loop");
   assert.equal(incomingLoopHold(false), null);
+});
+
+test("a looping deck follows file time even when Sync is on", () => {
+  assert.equal(joinViewClock({ sync: true, looping: true, fileMs: 40_100, mixMs: 45_000 }), 40_100);
+  assert.equal(joinViewClock({ sync: false, looping: true, fileMs: 40_100, mixMs: 45_000 }), 40_100);
+});
+
+test("a synced deck without a loop follows the mix clock", () => {
+  assert.equal(joinViewClock({ sync: true, looping: false, fileMs: 40_100, mixMs: 45_000 }), 45_000);
+});
+
+test("without Sync the view stays on the file", () => {
+  assert.equal(joinViewClock({ sync: false, looping: false, fileMs: 40_100, mixMs: 45_000 }), 40_100);
 });
 
 test("sync zoom windows follow one mix clock so both playheads stay on JOIN_PLAYHEAD", () => {
