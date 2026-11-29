@@ -555,12 +555,10 @@ export function WaveformDeck({
 }) {
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const overviewRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const cueRowRef = useRef<HTMLDivElement>(null);
   const elapsedRef = useRef<HTMLSpanElement>(null);
   const playheadRef = useRef<HTMLSpanElement>(null);
-  const overviewPlayRef = useRef<HTMLSpanElement>(null);
   const [bands, setBands] = useState<WaveformBands | null>(null);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
@@ -660,7 +658,6 @@ export function WaveformDeck({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const overview = overviewRef.current;
     const stage = stageRef.current;
     if (!canvas || !stage) return;
     const paint = () => {
@@ -675,20 +672,10 @@ export function WaveformDeck({
           drawBeatMarks(canvas, compareRef.current, spanRef.current, start, spanView, false, true, true);
         }
       }
-      if (overview && grid) {
-        drawBands(overview, bands, 0, 1, false);
-        if (showGrid) {
-          drawBeatMarks(overview, drawRef.current.marks, spanRef.current, 0, 1, drawRef.current.fromFile, false);
-          if (compareRef.current.length) {
-            drawBeatMarks(overview, compareRef.current, spanRef.current, 0, 1, false, false, true);
-          }
-        }
-      }
     };
     paint();
     const observer = new ResizeObserver(paint);
     observer.observe(stage);
-    if (overview?.parentElement) observer.observe(overview.parentElement);
     return () => observer.disconnect();
   }, [bands, zoom, viewStart, beats, bpm, duration, fallback, light, showGrid, compareBeats]);
 
@@ -748,9 +735,6 @@ export function WaveformDeck({
       const winNow = waveformWindow(zoomRef.current, viewRef.current, padRef.current);
       const left = durationSpan <= 0 ? 0 : ((seconds / durationSpan - winNow.start) / winNow.span) * 100;
       if (playheadRef.current) playheadRef.current.style.left = `${left}%`;
-      if (overviewPlayRef.current) {
-        overviewPlayRef.current.style.left = durationSpan > 0 ? `${(seconds / durationSpan) * 100}%` : "0%";
-      }
       if (elapsedRef.current) elapsedRef.current.textContent = formatTime(seconds);
     }
     function follow(seconds: number) {
@@ -870,11 +854,10 @@ export function WaveformDeck({
     return ((seconds / span - win.start) / win.span) * 100;
   }
 
-  function phraseBox(phrase: AnlzPhrase, zoomed: boolean): { left: string; width: string } | null {
+  function phraseBox(phrase: AnlzPhrase): { left: string; width: string } | null {
     if (span <= 0) return null;
     const start = phrase.timeMs / 1000 / span;
     const end = phrase.endMs / 1000 / span;
-    if (!zoomed) return { left: `${start * 100}%`, width: `${Math.max(0.3, (end - start) * 100)}%` };
     const left = (start - win.start) / win.span;
     const right = (end - win.start) / win.span;
     if (right <= 0 || left >= 1) return null;
@@ -903,21 +886,6 @@ export function WaveformDeck({
     viewRef.current = nextStart;
     setZoom(nextZoom);
     setViewStart(nextStart);
-  }
-
-  function seekOverview(clientX: number) {
-    const rect = overviewRef.current?.parentElement?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || span <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    onSeek(ratio * span);
-    if (zoomRef.current > 1) {
-      const windowSpan = 1 / zoomRef.current;
-      const pad = padRef.current;
-      const centered = Math.min(Math.max(-pad, ratio - windowSpan / 2), Math.max(-pad, 1 - windowSpan));
-      const start = fitLead(centered, windowSpan, ratio, -pad, firstRef.current);
-      viewRef.current = start;
-      setViewStart(start);
-    }
   }
 
   function forgetStructureNote() {
@@ -1102,10 +1070,6 @@ export function WaveformDeck({
   const editable = fromFile && gridEditable;
   const tempo = fromFile ? gridBpm(gridMarks) : null;
   const bpmText = tempo == null ? "—" : tempo.toFixed(1);
-  const windowLeft = Math.max(0, win.start) * 100;
-  const windowWidth = (Math.min(1, win.start + win.span) - Math.max(0, win.start)) * 100;
-  const overviewPlay = span > 0 ? (currentTime / span) * 100 : 0;
-
   return (
     <div className="preview-wave">
       <div className={["preview-wave-tools", gridOpen ? "is-grid-open" : ""].filter(Boolean).join(" ")}>
@@ -1383,7 +1347,7 @@ export function WaveformDeck({
           />
         ) : null}
         {phrases?.map((phrase) => {
-          const box = phraseBox(phrase, true);
+          const box = phraseBox(phrase);
           if (!box) return null;
           return (
             <i
@@ -1447,60 +1411,6 @@ export function WaveformDeck({
             </em>
           </button>
         ))}
-      </div>
-      <div
-        className="preview-wave-overview"
-        onPointerDown={(event) => {
-          seekOverview(event.clientX);
-        }}
-      >
-        <canvas ref={overviewRef} aria-hidden="true" />
-        {phrases?.map((phrase) => {
-          const box = phraseBox(phrase, false);
-          if (!box) return null;
-          return (
-            <i
-              key={`over-${phrase.beat}`}
-              className="preview-phrase"
-              title={t(PHRASE_KEY[phrase.name])}
-              style={{ ...box, background: PHRASE_COLOR[phrase.name] }}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                onPlay(phrase.timeMs / 1000);
-              }}
-            />
-          );
-        })}
-        {zoom > 1.05 ? (
-          <span className="preview-wave-window" style={{ left: `${windowLeft}%`, width: `${windowWidth}%` }} />
-        ) : null}
-        <span ref={overviewPlayRef} className="preview-playhead" style={{ left: `${overviewPlay}%` }} />
-        {[...shown]
-          .filter((cue) => Number.isFinite(cue.timeMs))
-          .sort((a, b) => a.timeMs - b.timeMs || a.slot - b.slot)
-          .map((cue) => {
-            const ratio = span > 0 ? Math.min(1, Math.max(0, cue.timeMs / 1000 / span)) : 0;
-            const letter = cueLetter(cue.slot);
-            return (
-              <button
-                key={`overview-${cue.slot}`}
-                type="button"
-                className={litSlots?.includes(cue.slot) ? "preview-overview-cue is-structure" : "preview-overview-cue"}
-                style={{ ...cueTone(cue.slot), "--cue-ratio": String(ratio) } as CSSProperties}
-                title={cue.name || t("crates.player.cueName", { letter })}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onPlay(cue.timeMs / 1000);
-                }}
-              >
-                <i />
-                <em>
-                  <span>{letter}</span>
-                </em>
-              </button>
-            );
-          })}
       </div>
       </div>
       {pitchOpen ? (
