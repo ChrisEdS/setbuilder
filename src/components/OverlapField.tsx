@@ -104,7 +104,6 @@ export function OverlapField({
         className={className}
         value={editing ?? currentLabel}
         aria-label={ariaLabel}
-        aria-expanded={showMenu}
         aria-controls={showMenu ? listId : undefined}
         aria-autocomplete="list"
         title={title}
