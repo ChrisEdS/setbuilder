@@ -3,6 +3,7 @@ import test from "node:test";
 import type { AnlzBeat } from "./anlz-cues";
 import type { AnlzPhrase } from "./anlz-cues";
 import {
+  applyIncomingOffset,
   cueStartMs,
   driftCorrection,
   equalPowerGains,
@@ -13,12 +14,15 @@ import {
   joinPlayMs,
   mixBarsLeft,
   mixClock,
+  mixOverlapMs,
   mixPlayheadMs,
   incomingLoopHold,
+  joinViewClock,
   nearestDownbeatMs,
   outgoingStartMs,
   overlapFromDrag,
   overlapFromVisibleDrag,
+  pairedIncomingStartMs,
   phaseAlignedStartMs,
   phraseAlignedStartMs,
   phraseAt,
@@ -27,8 +31,10 @@ import {
   resyncIncomingMs,
   sharedJoinView,
   slipStartMs,
+  JOIN_DRIFT_MS,
   JOIN_PLAYHEAD,
   JOIN_SEEK_MS,
+  JOIN_ZOOM_MAX,
   syncedIncomingRate,
   syncRate,
 } from "./join.ts";
@@ -175,6 +181,13 @@ test("both starts sit on one playhead even when a track has no lead-in", () => {
   assert.ok(closer.endMs - closer.startMs < inn.endMs - inn.startMs);
 });
 
+test("join zoom can close in as far as the player", () => {
+  const eight = sharedJoinView(10_000, 1, 30_000, 8);
+  const tight = sharedJoinView(10_000, 1, 30_000, 32);
+  assert.equal(JOIN_ZOOM_MAX, 128);
+  assert.ok((tight.endMs - tight.startMs) * 3.9 < eight.endMs - eight.startMs);
+});
+
 test("dragging the overlap end lengthens the mix", () => {
   assert.equal(overlapFromEndDrag(30_000, 10, 100, 8_000, 180_000), 30_000 + 10 * (8_000 / 100));
   assert.equal(overlapFromEndDrag(1_000, 500, 100, 8_000, 5_000), 5_000);
@@ -196,7 +209,7 @@ test("a chosen cue starts that side and stays on the cue", () => {
     outgoingDurationMs: 180_000,
     overlapMs: 30_000,
     incomingCueMs: 12_000,
-    outgoingAnchorMs: 40_000,
+    outgoingAnchorMs: 40_100,
     incomingLocked: true,
     outgoingBpm: 120,
     incomingBpm: 120,
@@ -205,17 +218,81 @@ test("a chosen cue starts that side and stays on the cue", () => {
     outgoingBeats: [downbeat(0), downbeat(2_000)],
     incomingBeats: [downbeat(0), downbeat(2_000)],
   });
-  assert.equal(plan.outStartMs, 40_000);
+  assert.equal(plan.outStartMs, 40_100);
   assert.equal(plan.inStartMs, 12_000);
   assert.equal(plan.phase, false);
+});
+
+test("incoming offset survives a replan and sits on the locked cue", () => {
+  const base = {
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 12_000,
+    outgoingAnchorMs: 40_000,
+    incomingLocked: true as const,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: [downbeat(0), downbeat(2_000)],
+    incomingBeats: [downbeat(0), downbeat(2_000)],
+  };
+  const first = joinPlan({ ...base, incomingOffsetMs: 7 });
+  const again = joinPlan({ ...base, incomingOffsetMs: 7 });
+  assert.equal(first.inStartMs, 12_007);
+  assert.equal(again.inStartMs, 12_007);
+  assert.equal(applyIncomingOffset(12_000, -20_000), 0);
+  assert.equal(resyncIncomingMs(first, first.outStartMs + 1_000), 13_007);
+});
+
+test("sync off keeps the incoming file tempo", () => {
+  const plan = joinPlan({
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 12_000,
+    outgoingBpm: 128,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: false,
+    outgoingBeats: [downbeat(0), downbeat(1_875)],
+    incomingBeats: [downbeat(0), downbeat(2_000)],
+  });
+  assert.equal(plan.inRate, 1);
+  assert.equal(plan.phase, false);
+  assert.equal(plan.inStartMs, 12_000);
+});
+
+test("mix overlap follows a later drag, not the play-start snapshot", () => {
+  assert.equal(mixOverlapMs(30_000, 31_000), 31_000);
+  assert.equal(mixOverlapMs(32_000, 30_000), 32_000);
+  assert.equal(mixOverlapMs(0, 0), 0);
+});
+
+test("playing resync keeps the running outgoing origin", () => {
+  const next = joinPlan({
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 12_000,
+    outgoingAnchorMs: 40_000,
+    incomingLocked: true,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: null,
+    incomingBeats: null,
+  });
+  const runningOutStart = 50_000;
+  const paired = pairedIncomingStartMs(next, runningOutStart);
+  assert.equal(paired, next.inStartMs + (runningOutStart - next.outStartMs));
+  assert.equal(resyncIncomingMs({ ...next, outStartMs: runningOutStart, inStartMs: paired }, 55_000), resyncIncomingMs(next, 55_000));
 });
 
 test("a nudge bends the incoming tempo and a small drift only eases it", () => {
   assert.equal(syncedIncomingRate(1, 0, 0), 1);
   assert.ok(syncedIncomingRate(1, 0, 1) > 1);
   assert.ok(syncedIncomingRate(1, 0, -1) < 1);
-  assert.ok(syncedIncomingRate(1, 10, 0) > 1);
-  assert.ok(syncedIncomingRate(1, 10, 0) < 1.04);
+  assert.equal(syncedIncomingRate(1, JOIN_DRIFT_MS, 0), 1);
   assert.ok(syncedIncomingRate(1, 40, 0) > 1);
   assert.ok(syncedIncomingRate(1, 40, 0) <= 1.04);
 });
@@ -433,6 +510,19 @@ test("playing resync uses one plan's paired starts, not a running origin with a 
 test("incoming loop EXIT clears the Sync hold so PLL can close without a file jump", () => {
   assert.equal(incomingLoopHold(true), "loop");
   assert.equal(incomingLoopHold(false), null);
+});
+
+test("a looping deck follows file time even when Sync is on", () => {
+  assert.equal(joinViewClock({ sync: true, looping: true, fileMs: 40_100, mixMs: 45_000 }), 40_100);
+  assert.equal(joinViewClock({ sync: false, looping: true, fileMs: 40_100, mixMs: 45_000 }), 40_100);
+});
+
+test("a synced deck without a loop follows the mix clock", () => {
+  assert.equal(joinViewClock({ sync: true, looping: false, fileMs: 40_100, mixMs: 45_000 }), 45_000);
+});
+
+test("without Sync the view stays on the file", () => {
+  assert.equal(joinViewClock({ sync: false, looping: false, fileMs: 40_100, mixMs: 45_000 }), 40_100);
 });
 
 test("sync zoom windows follow one mix clock so both playheads stay on JOIN_PLAYHEAD", () => {

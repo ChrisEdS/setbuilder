@@ -5,6 +5,7 @@ import { mixPlayheadMs } from "./join.ts";
 import {
   barMsAtBpm,
   beatLoopWindow,
+  beatMsAtBpm,
   fileTempoBpm,
   loopRegionBox,
   resizeBeatLoop,
@@ -12,9 +13,11 @@ import {
   wrapBeatLoop,
 } from "./beat-loop.ts";
 
-const downbeat = (timeMs: number): AnlzBeat => ({ timeMs, beat: 1 });
+const fourFour = (count: number, stepMs = 500): AnlzBeat[] =>
+  Array.from({ length: count }, (_, index) => ({ timeMs: index * stepMs, beat: (index % 4) + 1 }));
 
-test("one bar is four beats of the file tempo", () => {
+test("one beat is one beat of the file tempo", () => {
+  assert.equal(beatMsAtBpm(120), 500);
   assert.equal(barMsAtBpm(120), 2_000);
   const loop = beatLoopWindow({
     playheadMs: 2_500,
@@ -23,10 +26,10 @@ test("one bar is four beats of the file tempo", () => {
     playedBpm: 120,
     playbackRate: 1,
   });
-  assert.deepEqual(loop, { bars: 1, startMs: 2_000, endMs: 4_000 });
+  assert.deepEqual(loop, { bars: 1, startMs: 2_500, endMs: 3_000 });
 });
 
-test("four bars at 120 BPM are eight seconds from the downbeat", () => {
+test("four beats at 120 BPM are two seconds from the current beat", () => {
   const loop = beatLoopWindow({
     playheadMs: 2_500,
     bars: 4,
@@ -34,11 +37,11 @@ test("four bars at 120 BPM are eight seconds from the downbeat", () => {
     playedBpm: 120,
     playbackRate: 1,
   });
-  assert.equal(loop?.startMs, 2_000);
-  assert.equal(loop?.endMs, 10_000);
+  assert.equal(loop?.startMs, 2_500);
+  assert.equal(loop?.endMs, 4_500);
 });
 
-test("played BPM and playback rate recover the file bar, so pitch is counted once", () => {
+test("played BPM and playback rate recover the file beat, so pitch is counted once", () => {
   assert.equal(fileTempoBpm(132, 1.1), 120);
   const loop = beatLoopWindow({
     playheadMs: 2_500,
@@ -47,12 +50,12 @@ test("played BPM and playback rate recover the file bar, so pitch is counted onc
     playedBpm: 132,
     playbackRate: 1.1,
   });
-  assert.equal(loop?.startMs, 2_000);
-  assert.equal(loop?.endMs, 10_000);
+  assert.equal(loop?.startMs, 2_500);
+  assert.equal(loop?.endMs, 4_500);
 });
 
-test("a beatgrid downbeat at the playhead starts the current bar", () => {
-  const beats = [0, 2_000, 4_000, 6_000, 8_000].map(downbeat);
+test("a beatgrid beat at the playhead starts the current beat", () => {
+  const beats = fourFour(20);
   const onBeat = beatLoopWindow({
     playheadMs: 4_000,
     bars: 1,
@@ -61,23 +64,20 @@ test("a beatgrid downbeat at the playhead starts the current bar", () => {
     playbackRate: 1,
   });
   assert.equal(onBeat?.startMs, 4_000);
-  assert.equal(onBeat?.endMs, 6_000);
+  assert.equal(onBeat?.endMs, 4_500);
   const inside = beatLoopWindow({
-    playheadMs: 4_500,
+    playheadMs: 4_200,
     bars: 2,
     beats,
     playedBpm: 120,
     playbackRate: 1,
   });
   assert.equal(inside?.startMs, 4_000);
-  assert.equal(inside?.endMs, 8_000);
+  assert.equal(inside?.endMs, 5_000);
 });
 
-test("length 1 on a 4/4 grid is one bar, not the next beat", () => {
-  const beats: AnlzBeat[] = [];
-  for (let index = 0; index < 24; index += 1) {
-    beats.push({ timeMs: index * 500, beat: (index % 4) + 1 });
-  }
+test("length 1 on a 4/4 grid is one beat, and 4 is one bar", () => {
+  const beats = fourFour(24);
   const one = beatLoopWindow({
     playheadMs: 4_200,
     bars: 1,
@@ -86,7 +86,7 @@ test("length 1 on a 4/4 grid is one bar, not the next beat", () => {
     playbackRate: 1,
   });
   assert.equal(one?.startMs, 4_000);
-  assert.equal(one?.endMs, 6_000);
+  assert.equal(one?.endMs, 4_500);
   const four = beatLoopWindow({
     playheadMs: 4_200,
     bars: 4,
@@ -95,7 +95,7 @@ test("length 1 on a 4/4 grid is one bar, not the next beat", () => {
     playbackRate: 1,
   });
   assert.equal(four?.startMs, 4_000);
-  assert.equal(four?.endMs, 12_000);
+  assert.equal(four?.endMs, 6_000);
   assert.equal((four?.endMs ?? 0) - (four?.startMs ?? 0), 4 * ((one?.endMs ?? 0) - (one?.startMs ?? 0)));
 });
 
@@ -107,8 +107,12 @@ test("the 1-bar band is one quarter of the 4-bar band in the same window", () =>
   assert.ok(Math.abs(one.width * 4 - four.width) < 1e-9);
 });
 
-test("variable grid bars use the stored downbeats, then the last bar length", () => {
-  const beats = [0, 2_000, 3_800].map(downbeat);
+test("variable grid beats use the stored times, then the last beat length", () => {
+  const beats: AnlzBeat[] = [
+    { timeMs: 0, beat: 1 },
+    { timeMs: 500, beat: 2 },
+    { timeMs: 900, beat: 3 },
+  ];
   const two = beatLoopWindow({
     playheadMs: 100,
     bars: 2,
@@ -117,15 +121,18 @@ test("variable grid bars use the stored downbeats, then the last bar length", ()
     playbackRate: 1,
   });
   assert.equal(two?.startMs, 0);
-  assert.equal(two?.endMs, 3_800);
+  assert.equal(two?.endMs, 900);
   const four = beatLoopWindow({
     playheadMs: 100,
     bars: 4,
-    beats: [0, 2_000].map(downbeat),
+    beats: [
+      { timeMs: 0, beat: 1 },
+      { timeMs: 500, beat: 2 },
+    ],
     playedBpm: 120,
     playbackRate: 1,
   });
-  assert.equal(four?.endMs, 8_000);
+  assert.equal(four?.endMs, 2_000);
 });
 
 test("resize keeps the loop start and moves the end", () => {
@@ -139,7 +146,7 @@ test("resize keeps the loop start and moves the end", () => {
   assert.ok(loop);
   const next = resizeBeatLoop(loop, 1, { beats: null, playedBpm: 120, playbackRate: 1 });
   assert.equal(next?.startMs, loop.startMs);
-  assert.equal(next?.endMs, 4_000);
+  assert.equal(next?.endMs, 3_000);
   assert.equal(next?.bars, 1);
 });
 
