@@ -168,6 +168,41 @@ function LibraryRowCover({ artworkPath }: { artworkPath?: string }) {
   );
 }
 
+/** Where a library track lands in the performance. `at` is 1-based: 1 is the start. */
+export type LibraryAddPlace = { auto: true } | { afterId: string | null } | { at: number };
+
+type PlaceMode = "auto" | "after" | "at" | "end";
+
+function readStoredPlace(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return sessionStorage.getItem("setbuilder-add-after");
+  } catch {
+    return null;
+  }
+}
+
+function storedPlaceMode(raw: string | null): PlaceMode {
+  if (raw === "end") return "end";
+  if (raw?.startsWith("at:")) return "at";
+  if (raw && raw !== "auto") return "after";
+  return "auto";
+}
+
+function trackPlaceLabel(track: SetTrack, index: number): string {
+  const meta = [track.keyCamelot, track.bpm].filter(Boolean).join(" · ");
+  const base = `${index + 1}. ${track.name}`;
+  return meta ? `${base} (${meta})` : base;
+}
+
+function rememberPlace(value: string) {
+  try {
+    sessionStorage.setItem("setbuilder-add-after", value);
+  } catch {
+    // Private mode can reject session storage. The choice still applies this visit.
+  }
+}
+
 export function LibraryBrowser({
   draft,
   rows,
@@ -177,32 +212,133 @@ export function LibraryBrowser({
 }: {
   draft: SetDraft;
   rows: LibraryRow[];
-  /** afterId is the set song the new track follows. auto uses the fit algorithm. Without one, it goes on the end. */
-  onAddTrack?: (track: SetTrack, place?: { afterId: string | null } | { auto: true }) => void;
+  /** auto fits by key and BPM. afterId follows that set song (null = end). at is a 1-based performance slot. */
+  onAddTrack?: (track: SetTrack, place?: LibraryAddPlace) => void;
   onPlayTrack?: (track: SetTrack) => void;
   playingId?: string | null;
 }) {
   const { t } = useI18n();
+  const placeListId = useId();
   const [fitTo, setFitTo] = useState("");
-  const [addAfterChoice, setAddAfterChoice] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    return sessionStorage.getItem("setbuilder-add-after");
+  const [placeMode, setPlaceMode] = useState<PlaceMode>(() => storedPlaceMode(readStoredPlace()));
+  const [afterChoice, setAfterChoice] = useState<string | null>(() => {
+    const raw = readStoredPlace();
+    if (!raw || raw === "auto" || raw === "end" || raw.startsWith("at:")) return null;
+    return raw.startsWith("after:") ? raw.slice("after:".length) : raw;
   });
+  const [afterDraft, setAfterDraft] = useState<string | null>(null);
+  const [atChoice, setAtChoice] = useState(() => {
+    const raw = readStoredPlace();
+    if (!raw?.startsWith("at:")) return 1;
+    const n = Number(raw.slice(3));
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+  });
+  /** Empty number field: keep the last slot, do not snap the input back to 1. */
+  const [atDraft, setAtDraft] = useState<string | null>(null);
+  const [addPhase, setAddPhase] = useState<SetPhaseId>("open");
+  const [addRole, setAddRole] = useState<TrackRole>("groove");
   const setSongs = performanceTracks(draft.tracks);
   const songInSet = (id: string | null | undefined) =>
     Boolean(id && setSongs.some((track) => track.id === id));
-  const addAfterId =
-    addAfterChoice === "end"
-      ? ""
-      : addAfterChoice === "auto" || addAfterChoice == null
-        ? "auto"
-        : songInSet(addAfterChoice)
-          ? addAfterChoice
-          : "auto";
-  function chooseAddAfter(value: string) {
-    const stored = value === "" ? "end" : value;
-    setAddAfterChoice(stored);
-    sessionStorage.setItem("setbuilder-add-after", stored);
+  const afterId = songInSet(afterChoice) ? afterChoice : null;
+  const slotMax = Math.max(1, setSongs.length + 1);
+  const slotAt = Math.min(Math.max(1, atChoice), slotMax);
+  const afterTrack = setSongs.find((track) => track.id === afterId) ?? null;
+  const afterIndex = afterTrack ? setSongs.findIndex((track) => track.id === afterTrack.id) : -1;
+  const afterShown =
+    afterDraft ?? (afterTrack && afterIndex >= 0 ? trackPlaceLabel(afterTrack, afterIndex) : "");
+
+  function choosePlaceMode(mode: PlaceMode) {
+    setPlaceMode(mode);
+    if (mode === "at") setAtDraft(null);
+    if (mode === "auto") rememberPlace("auto");
+    else if (mode === "end") rememberPlace("end");
+    else if (mode === "at") rememberPlace(`at:${slotAt}`);
+    else rememberPlace(afterId ? `after:${afterId}` : "after:");
+  }
+
+  function chooseSlot(raw: string) {
+    if (raw.trim() === "") {
+      setAtDraft("");
+      return;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(Math.max(1, Math.floor(value)), slotMax);
+    setAtDraft(null);
+    setAtChoice(next);
+    rememberPlace(`at:${next}`);
+  }
+
+  function onAfterInput(value: string) {
+    if (!value.trim()) {
+      setAfterDraft("");
+      setAfterChoice(null);
+      rememberPlace("after:");
+      return;
+    }
+    const match = setSongs.findIndex((track, index) => trackPlaceLabel(track, index) === value);
+    if (match >= 0) {
+      const id = setSongs[match].id;
+      setAfterChoice(id);
+      setAfterDraft(null);
+      rememberPlace(`after:${id}`);
+      return;
+    }
+    setAfterDraft(value);
+  }
+
+  function slotLine(beforeIndex: number | null, edge: "start" | "end" | "mid"): string {
+    if (!setSongs.length) return t("library.add.atEnd");
+    if (edge === "start") {
+      return t("library.add.slotStart", { name: trackPlaceLabel(setSongs[0], 0) });
+    }
+    if (edge === "end") {
+      const last = setSongs.length - 1;
+      return t("library.add.slotEnd", { name: trackPlaceLabel(setSongs[last], last) });
+    }
+    const before = beforeIndex != null ? setSongs[beforeIndex] : null;
+    const after = beforeIndex != null ? setSongs[beforeIndex + 1] : null;
+    if (before && after && beforeIndex != null) {
+      return t("library.add.slotBetween", {
+        before: trackPlaceLabel(before, beforeIndex),
+        after: trackPlaceLabel(after, beforeIndex + 1),
+      });
+    }
+    if (before && beforeIndex != null) {
+      return t("library.add.slotEnd", { name: trackPlaceLabel(before, beforeIndex) });
+    }
+    return t("library.add.afterTrack");
+  }
+
+  const slotHint =
+    addRole === "safety"
+      ? placeMode === "after" && afterTrack && afterIndex >= 0
+        ? t("library.add.afterOnly", { name: trackPlaceLabel(afterTrack, afterIndex) })
+        : ""
+      : placeMode === "after" && afterTrack && afterIndex >= 0
+        ? slotLine(afterIndex, afterIndex >= setSongs.length - 1 ? "end" : "mid")
+        : placeMode === "at" && atDraft !== ""
+          ? slotAt <= 1
+            ? slotLine(null, "start")
+            : slotAt > setSongs.length
+              ? slotLine(null, "end")
+              : slotLine(slotAt - 2, "mid")
+          : "";
+  const atEmpty = placeMode === "at" && addRole !== "safety" && atDraft === "";
+  const placeBlocked =
+    (placeMode === "after" && (afterDraft != null || !afterId)) || atEmpty;
+
+  function addPlace(): LibraryAddPlace | null {
+    if (placeMode === "auto") return { auto: true };
+    if (placeMode === "end") return { afterId: null };
+    if (placeMode === "at") {
+      if (addRole === "safety") return { afterId: null };
+      if (atDraft === "") return null;
+      return { at: slotAt };
+    }
+    if (afterDraft == null && afterId) return { afterId };
+    return null;
   }
   const [fitPageState, setFitPageState] = useState<{
     page: number;
@@ -211,8 +347,6 @@ export function LibraryBrowser({
     filterKey: string;
     rows: LibraryRow[];
   }>({ page: 0, fitTo: "", query: "", filterKey: "", rows });
-  const [addPhase, setAddPhase] = useState<SetPhaseId>("open");
-  const [addRole, setAddRole] = useState<TrackRole>("groove");
   const [query, setQuery] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestIndex, setSuggestIndex] = useState(0);
@@ -636,7 +770,11 @@ export function LibraryBrowser({
               {t("library.add.role")}
               <select
                 value={addRole}
-                onChange={(event) => setAddRole(event.target.value as TrackRole)}
+                onChange={(event) => {
+                  const role = event.target.value as TrackRole;
+                  setAddRole(role);
+                  if (role === "safety" && placeMode === "at") choosePlaceMode("end");
+                }}
               >
                 {TRACK_ROLES.map((role) => (
                   <option key={role.id} value={role.id}>
@@ -645,25 +783,62 @@ export function LibraryBrowser({
                 ))}
               </select>
             </label>
-            <label>
-              {t("library.add.afterSong")}
+            <label className="library-add-place">
+              {t("library.add.where")}
               <select
-                value={addAfterId}
-                aria-label={t("library.add.afterSong")}
-                onChange={(event) => chooseAddAfter(event.target.value)}
+                value={placeMode}
+                aria-label={t("library.add.where")}
+                title={t("library.add.whereTip")}
+                onChange={(event) => choosePlaceMode(event.target.value as PlaceMode)}
               >
                 <option value="auto">{t("library.add.auto")}</option>
-                <option value="">{t("library.add.atEnd")}</option>
-                {setSongs.map((track, index) => (
-                  <option key={track.id} value={track.id}>
-                    {index + 1}. {track.name}
-                    {track.keyCamelot || track.bpm
-                      ? ` (${[track.keyCamelot, track.bpm].filter(Boolean).join(" · ")})`
-                      : ""}
-                  </option>
-                ))}
+                <option value="after">{t("library.add.afterTrack")}</option>
+                <option
+                  value="at"
+                  disabled={addRole === "safety"}
+                  title={addRole === "safety" ? t("library.add.atDisabledAlt") : undefined}
+                >
+                  {t("library.add.atPosition")}
+                </option>
+                <option value="end">{t("library.add.atEnd")}</option>
               </select>
             </label>
+            {placeMode === "after" ? (
+              <label className="library-add-anchor">
+                <span className="library-add-slot" title={slotHint || t("library.add.afterTrack")}>
+                  {slotHint || t("library.add.afterTrack")}
+                </span>
+                <input
+                  type="text"
+                  value={afterShown}
+                  list={placeListId}
+                  placeholder={t("library.add.searchTrack")}
+                  aria-label={t("library.add.afterSong")}
+                  onChange={(event) => onAfterInput(event.target.value)}
+                />
+                <datalist id={placeListId}>
+                  {setSongs.map((track, index) => (
+                    <option key={track.id} value={trackPlaceLabel(track, index)} />
+                  ))}
+                </datalist>
+              </label>
+            ) : null}
+            {placeMode === "at" && addRole !== "safety" ? (
+              <label className="library-add-position">
+                <span className="library-add-slot" title={slotHint || t("library.add.position")}>
+                  {slotHint || t("library.add.position")}
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={slotMax}
+                  step={1}
+                  value={atDraft ?? String(slotAt)}
+                  aria-label={t("library.add.positionAria", { max: String(slotMax) })}
+                  onChange={(event) => chooseSlot(event.target.value)}
+                />
+              </label>
+            ) : null}
             </div>
           </div>
           ) : null}
@@ -729,12 +904,21 @@ export function LibraryBrowser({
                   <button
                     type="button"
                     className="btn ghost lib-add"
-                    disabled={already}
-                    onClick={() =>
-                      onAddTrack(libraryTrackToSetTrack(row, addPhase, addRole, t),
-                        addAfterId === "auto" ? { auto: true } : { afterId: addAfterId || null },
-                      )
+                    disabled={already || placeBlocked}
+                    title={
+                      already
+                        ? undefined
+                        : atEmpty
+                          ? t("library.add.needPosition")
+                          : placeBlocked
+                            ? t("library.add.needTrack")
+                            : undefined
                     }
+                    onClick={() => {
+                      const place = addPlace();
+                      if (!place) return;
+                      onAddTrack(libraryTrackToSetTrack(row, addPhase, addRole, t), place);
+                    }}
                   >
                     {already ? t("library.row.inSet") : t("library.row.add")}
                   </button>

@@ -97,6 +97,21 @@ export type WaveformBands = {
   high: Float32Array;
 };
 
+const waveformLoudestCache = new WeakMap<Float32Array, number>();
+
+/** Peak across all three bands, cached on the low buffer so draws do not rescan. */
+export function waveformLoudest(bands: WaveformBands): number {
+  const cached = waveformLoudestCache.get(bands.low);
+  if (cached != null) return cached;
+  let loudest = 0.2;
+  const count = bands.low.length;
+  for (let index = 0; index < count; index += 1) {
+    loudest = Math.max(loudest, bands.low[index] ?? 0, bands.mid[index] ?? 0, bands.high[index] ?? 0);
+  }
+  waveformLoudestCache.set(bands.low, loudest);
+  return loudest;
+}
+
 /**
  * One pass over the decoded samples. A slow filter keeps the kick and bass,
  * a faster one keeps the body, and what is left is the top. Each band is 0–1.

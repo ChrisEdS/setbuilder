@@ -1682,12 +1682,47 @@ export function fillWithBestMatches(
 }
 
 /**
- * Puts tracks from one trim back at the role, phase and index they had just
- * before it. Notes, and any later reorder of the other tracks, stay as they
- * are on the current draft. A second trim replaces the snapshot; this applies
- * only the one it is given.
+ * Index in `ordered` where one restored track belongs.
+ * Rows still in Alternatives (`pending`) are holes: they do not occupy a slot,
+ * wherever they currently sit in the array. Rows already back in the
+ * performance do occupy their slots, so a later index is not shortened by
+ * tracks that have already returned.
  */
-export function undoTrimToSlot(draft: SetDraft, restore: readonly TrimRestore[]): SetDraft {
+function restoreSpliceIndex(
+  ordered: readonly { id: string }[],
+  originalIndex: number,
+  pendingIds: ReadonlySet<string>,
+  pending: readonly TrimRestore[],
+): number {
+  const skipped = pending.reduce(
+    (count, item) => (item.index < originalIndex ? count + 1 : count),
+    0,
+  );
+  const target = Math.max(0, originalIndex - skipped);
+  let seen = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    if (seen === target) return i;
+    if (!pendingIds.has(ordered[i].id)) seen += 1;
+  }
+  return ordered.length;
+}
+
+/**
+ * Puts the given tracks back at the role, phase and index they had just
+ * before the trim. Notes and any later reorder of the other tracks stay as
+ * they are. A second trim replaces the snapshot; this applies only the rows
+ * it is given.
+ *
+ * Pass snapshot rows that stay in Alternatives as `stillOut` when restoring
+ * a subset. Each returned track is inserted among the tracks that currently
+ * hold a slot. When `stillOut` is empty, every restored track lands at its
+ * original index.
+ */
+export function undoTrimToSlot(
+  draft: SetDraft,
+  restore: readonly TrimRestore[],
+  stillOut: readonly TrimRestore[] = [],
+): SetDraft {
   const present = new Set(draft.tracks.map((track) => track.id));
   const moves = restore.filter((item) => present.has(item.id));
   if (!moves.length) return draft;
@@ -1700,11 +1735,21 @@ export function undoTrimToSlot(draft: SetDraft, restore: readonly TrimRestore[])
   });
 
   const moving = new Set(moves.map((item) => item.id));
+  const pending: TrimRestore[] = [];
+  const pendingIds = new Set<string>();
+  for (const item of stillOut) {
+    if (pendingIds.has(item.id) || moving.has(item.id)) continue;
+    const track = draft.tracks.find((row) => row.id === item.id);
+    if (track?.role !== "safety") continue;
+    pendingIds.add(item.id);
+    pending.push(item);
+  }
+
   const ordered = patched.filter((track) => !moving.has(track.id));
   for (const move of [...moves].sort((a, b) => a.index - b.index)) {
     const track = patched.find((item) => item.id === move.id);
     if (!track) continue;
-    ordered.splice(Math.max(0, Math.min(move.index, ordered.length)), 0, track);
+    ordered.splice(restoreSpliceIndex(ordered, move.index, pendingIds, pending), 0, track);
   }
 
   return { ...draft, tracks: ordered };

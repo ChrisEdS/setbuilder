@@ -41,9 +41,120 @@ test("energy sort uses Camelot key as tie-breaker before BPM", () => {
   ]);
 });
 
-test("tempo sort puts missing BPM last", () => {
+test("tempo build keeps the first track and puts missing BPM last", () => {
   const group = [t("b", { bpm: "128" }), t("none", { bpm: "" }), t("a", { bpm: "122" })];
-  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), ["a", "b", "none"]);
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), ["b", "a", "none"]);
+});
+
+test("tempo build steps from the first track's BPM", () => {
+  // 132 is the right second track only when 130 is the seed.
+  // Dropping track 0, or treating its BPM as 0, puts 100 next.
+  const group = [
+    t("opener", { bpm: "130" }),
+    t("low", { bpm: "100" }),
+    t("step", { bpm: "132" }),
+  ];
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), [
+    "opener",
+    "step",
+    "low",
+  ]);
+});
+
+test("tempo build prefers a rise over a nearer drop", () => {
+  const group = [
+    t("opener", { bpm: "130" }),
+    t("down", { bpm: "128" }),
+    t("up", { bpm: "140" }),
+  ];
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), [
+    "opener",
+    "up",
+    "down",
+  ]);
+  assert.deepEqual(orderByTempo(group, false).map((x) => x.id), [
+    "opener",
+    "down",
+    "up",
+  ]);
+});
+
+test("tempo build breaks an equal step by lower energy", () => {
+  const group = [
+    t("opener", { bpm: "120", energyLevel: 6 }),
+    t("hi", { bpm: "124", energyLevel: 8 }),
+    t("lo", { bpm: "124", energyLevel: 3 }),
+  ];
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), [
+    "opener",
+    "lo",
+    "hi",
+  ]);
+});
+
+test("tempo build does not treat a missing energy as zero on a BPM tie", () => {
+  const group = [
+    t("opener", { bpm: "120", energyLevel: 6 }),
+    t("blank", { bpm: "124", energyLevel: undefined }),
+    t("known", { bpm: "124", energyLevel: 3 }),
+  ];
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), [
+    "opener",
+    "known",
+    "blank",
+  ]);
+});
+
+test("tempo build does not treat a missing opener BPM as zero", () => {
+  const group = [
+    t("opener", { bpm: "" }),
+    t("fast", { bpm: "150" }),
+    t("slow", { bpm: "100" }),
+  ];
+  assert.deepEqual(orderByTempo(group, true).map((x) => x.id), [
+    "opener",
+    "slow",
+    "fast",
+  ]);
+});
+
+test("energy tie-break does not treat a missing BPM as zero", () => {
+  const group = [
+    t("missing", { energyLevel: 5, bpm: "", keyCamelot: "8A" }),
+    t("slow", { energyLevel: 5, bpm: "100", keyCamelot: "8A" }),
+    t("fast", { energyLevel: 5, bpm: "140", keyCamelot: "8A" }),
+  ];
+  assert.deepEqual(orderByEnergy(group, true).map((x) => x.id), [
+    "slow",
+    "fast",
+    "missing",
+  ]);
+});
+
+test("gentle energy does not treat a missing opener BPM as zero", () => {
+  const group = [
+    t("start", { energyLevel: 5, bpm: "" }),
+    t("step", { energyLevel: 6, bpm: "174" }),
+    t("flat", { energyLevel: 5, bpm: "" }),
+  ];
+  assert.deepEqual(orderByGentleEnergy(group, true).map((x) => x.id), [
+    "start",
+    "step",
+    "flat",
+  ]);
+});
+
+test("gentle energy does not let a blank BPM beat a same-energy neighbour", () => {
+  const group = [
+    t("start", { energyLevel: 5, bpm: "120" }),
+    t("blank", { energyLevel: 5, bpm: "" }),
+    t("near", { energyLevel: 5, bpm: "128" }),
+  ];
+  assert.deepEqual(orderByGentleEnergy(group, true).map((x) => x.id), [
+    "start",
+    "near",
+    "blank",
+  ]);
 });
 
 test("Camelot journey prefers clockwise adjacent over stacking the same key", () => {
@@ -175,6 +286,48 @@ test("reorderDraft pulls a fitting alternative into the phase and keeps the cue"
   assert.equal(alternativesPulledIntoPerformance(draft, next), 1);
 });
 
+test("reorderDraft tempo steps from the first track and keeps the closer", () => {
+  const row = (id: string, bpm: string) =>
+    ({
+      id,
+      name: id,
+      artists: ["X"],
+      album: "",
+      durationMs: 1,
+      uri: "",
+      externalUrl: "",
+      imageUrl: null,
+      phase: "peak" as const,
+      role: "groove" as const,
+      transition: "unset" as const,
+      bpm,
+      keyCamelot: "8A",
+      energyLevel: 5,
+      note: "",
+      why: "",
+      safetyAlt: "",
+    });
+  const draft = {
+    ...DEFAULT_SET,
+    openerId: null,
+    closerId: null,
+    tracks: [
+      row("opener", "130"),
+      row("low", "100"),
+      row("step", "132"),
+      row("closer", "180"),
+    ],
+  };
+  const next = reorderDraft(draft, "tempo");
+  const ids = next.tracks
+    .filter((item) => item.role !== "safety")
+    .map((item) => item.id);
+  // 132 follows 130. Ignoring the opener puts 100 there. Ends stay put.
+  assert.deepEqual(ids, ["opener", "step", "low", "closer"]);
+  assert.equal(next.openerId, null);
+  assert.equal(next.closerId, null);
+});
+
 test("reorderDraft energy keeps positional opener and closer without pins", () => {
   const track = (
     id: string,
@@ -249,8 +402,9 @@ test("switching sort techniques can change order; repeating one does not", () =>
     ...DEFAULT_SET,
     tracks: [
       track("a", "peak", { keyCamelot: "8A", bpm: "120", energyLevel: 9 }),
-      track("b", "peak", { keyCamelot: "3A", bpm: "128", energyLevel: 4 }),
-      track("c", "peak", { keyCamelot: "9A", bpm: "124", energyLevel: 6 }),
+      track("b", "peak", { keyCamelot: "3A", bpm: "140", energyLevel: 4 }),
+      track("c", "peak", { keyCamelot: "9A", bpm: "130", energyLevel: 6 }),
+      track("f", "peak", { keyCamelot: "4A", bpm: "100", energyLevel: 5 }),
       track("d", "open", { keyCamelot: "8A", bpm: "118", energyLevel: 3 }),
       track("e", "open", { keyCamelot: "10A", bpm: "122", energyLevel: 5 }),
     ],

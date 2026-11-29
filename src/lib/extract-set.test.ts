@@ -251,6 +251,114 @@ test("undo trim restores moved tracks and keeps later notes and reorders", () =>
   assert.equal(undoTrimToSlot(fitted.draft, []), fitted.draft);
 });
 
+test("bringing one trim row back skips alternatives that are still out", () => {
+  // Performance compacted in front, demoted tracks parked at the end.
+  // Positions 2, 4 and 8 (indexes 1, 3, 7) are the ones Fit to slot moved.
+  const performance = [0, 2, 4, 5, 6].map((i) => mk(i, "lift", 5));
+  const alts = [1, 3, 7].map((i) => ({ ...mk(i, "peak", 8), role: "safety" as const }));
+  const draft: any = { ...DEFAULT_SET, tracks: [...performance, ...alts] };
+  const restore = [
+    { id: "t1", role: "groove" as const, phase: "lift" as const, index: 1, place: 1, why: "was 1" },
+    { id: "t3", role: "groove" as const, phase: "lift" as const, index: 3, place: 3, why: "was 3" },
+    { id: "t7", role: "groove" as const, phase: "release" as const, index: 7, place: 7, why: "was 7" },
+  ];
+  const perfIds = (set: { tracks: { id: string; role: string }[] }) =>
+    set.tracks.filter((track) => track.role !== "safety").map((track) => track.id);
+
+  const highFirst = undoTrimToSlot(draft, [restore[2]], [restore[0], restore[1]]);
+  assert.deepEqual(perfIds(highFirst), ["t0", "t2", "t4", "t5", "t6", "t7"]);
+  assert.equal(highFirst.tracks.find((track: { id: string }) => track.id === "t7")?.why, "was 7");
+  assert.equal(highFirst.tracks.find((track: { id: string }) => track.id === "t1")?.role, "safety");
+  assert.equal(highFirst.tracks.find((track: { id: string }) => track.id === "t3")?.role, "safety");
+
+  const midWhileEndsOut = undoTrimToSlot(draft, [restore[1]], [restore[0], restore[2]]);
+  assert.deepEqual(perfIds(midWhileEndsOut), ["t0", "t2", "t3", "t4", "t5", "t6"]);
+
+  // Positions 2 and 4 are already back, so position 8 uses its full index.
+  const earlyBack = undoTrimToSlot(draft, [restore[0], restore[1]]);
+  const highLast = undoTrimToSlot(earlyBack, [restore[2]]);
+  assert.deepEqual(
+    highLast.tracks.map((track: { id: string }) => track.id),
+    ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"],
+  );
+
+  let step = draft;
+  let pending = [...restore];
+  for (const item of [...restore].sort((a, b) => b.index - a.index)) {
+    const rest = pending.filter((row) => row.id !== item.id);
+    step = undoTrimToSlot(step, [item], rest);
+    pending = rest;
+  }
+  assert.deepEqual(
+    step.tracks.map((track: { id: string }) => track.id),
+    undoTrimToSlot(draft, restore).tracks.map((track: { id: string }) => track.id),
+  );
+});
+
+test("bringing one trim row back keeps interleaved alternatives in their holes", () => {
+  const tracks = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({
+    ...mk(i, "lift", 5),
+    role: i === 1 || i === 3 || i === 7 ? ("safety" as const) : ("groove" as const),
+  }));
+  const draft: any = { ...DEFAULT_SET, tracks };
+  const restore = [1, 3, 7].map((index) => ({
+    id: `t${index}`,
+    role: "groove" as const,
+    phase: "lift" as const,
+    index,
+    place: index,
+    why: "",
+  }));
+  const back = undoTrimToSlot(draft, [restore[2]], [restore[0], restore[1]]);
+  assert.deepEqual(
+    back.tracks.map((track: { id: string }) => track.id),
+    ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"],
+  );
+  assert.equal(back.tracks[7]?.role, "groove");
+  assert.equal(back.tracks[1]?.role, "safety");
+  assert.equal(back.tracks[3]?.role, "safety");
+});
+
+test("single fit restores in reverse order match bringing every track back", () => {
+  const energies = [3, 5, 4, 5, 6, 5, 6, 7, 8, 6, 7, 9, 5, 9, 8, 4, 5, 4, 6];
+  const phases = [
+    "open", "open", "open", "lift", "lift", "lift", "rise", "rise", "rise", "rise",
+    "peak", "peak", "peak", "peak", "peak", "peak", "release", "release", "release",
+  ];
+  const tracks = energies.map((energy, index) => mk(index, phases[index], energy));
+  const draft: any = { ...DEFAULT_SET, durationMinutes: 60, tracks };
+  const fitted = fitToSlot(draft);
+  assert.ok(fitted.restore.length > 1);
+
+  const highest = [...fitted.restore].sort((a, b) => b.index - a.index)[0];
+  const others = fitted.restore.filter((row) => row.id !== highest.id);
+  const once = undoTrimToSlot(fitted.draft, [highest], others);
+  const moved = new Set(fitted.restore.map((row) => row.id));
+  const expected = tracks.filter((track, index) => index < highest.index && !moved.has(track.id)).length;
+  const perf = once.tracks.filter((track: { role: string }) => track.role !== "safety");
+  assert.equal(perf.findIndex((track: { id: string }) => track.id === highest.id), expected);
+  for (const other of others) {
+    assert.equal(once.tracks.find((track: { id: string }) => track.id === other.id)?.role, "safety");
+  }
+
+  let step = fitted.draft;
+  let pending = [...fitted.restore];
+  for (const item of [...fitted.restore].sort((a, b) => b.index - a.index)) {
+    const rest = pending.filter((row) => row.id !== item.id);
+    step = undoTrimToSlot(step, [item], rest);
+    pending = rest;
+  }
+  const all = undoTrimToSlot(fitted.draft, fitted.restore);
+  assert.deepEqual(
+    step.tracks.map((track: { id: string }) => track.id),
+    all.tracks.map((track: { id: string }) => track.id),
+  );
+  for (const move of fitted.restore) {
+    assert.equal(step.tracks[move.index]?.id, move.id);
+    assert.equal(step.tracks[move.index]?.role, move.role);
+  }
+});
+
 test("roles name the phase pivot with labels, and drop legacy machine notes", () => {
   const tracks = [mk(0, "open", 4), mk(1, "lift", 5), mk(2, "lift", 5)];
   tracks[2].note = "lift/groove · Übergang: long-blend · Nachbar-Key (±1)";

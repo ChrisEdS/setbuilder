@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
+import {
+  beatLoopWindow,
+  loopRegionBox,
+  resizeBeatLoop,
+  stepBeatLoop,
+  wrapBeatLoop,
+  type BeatLoop,
+  type BeatLoopBars,
+} from "@/lib/beat-loop";
 import { useI18n } from "@/lib/i18n/react";
 import {
   beatsFromBpm,
@@ -28,12 +38,13 @@ import {
   snapGrid,
 } from "@/lib/beatgrid-edit";
 import type { MessageKey } from "@/lib/i18n/core";
-import { formatPitchPercent, nudgePitchPosition, pitchPercent, playedBpm, togglePitchRange, type PitchRange } from "@/lib/pitch";
+import { formatPitchPercent, nudgePitchPosition, parseBpmInput, pitchPercent, pitchRate, playedBpm, positionForPlayedBpm, togglePitchRange, type PitchRange } from "@/lib/pitch";
 import { CUE_SLOT_COUNT, cueColor, cueLetter, type TrackCue } from "@/lib/set";
 import { loadWaveformBands, readAudioSource } from "@/lib/waveform-load";
 import {
   fitLead,
   trackLead,
+  waveformLoudest,
   waveformWindow,
   zoomWindow,
   WAVE_ZOOM_MAX,
@@ -154,11 +165,7 @@ function drawBands(
   }
   if (!bands || bands.low.length === 0) return;
   const count = bands.low.length;
-  let loudest = 0.2;
-  for (let index = 0; index < count; index += 1) {
-    loudest = Math.max(loudest, bands.low[index] ?? 0, bands.mid[index] ?? 0, bands.high[index] ?? 0);
-  }
-  const gain = Math.min(3, 0.92 / loudest);
+  const gain = Math.min(3, 0.92 / waveformLoudest(bands));
   const from = viewStart * count;
   const covered = Math.max(viewSpan * count, 1 / width);
   const waveH = height - laneH;
@@ -263,6 +270,86 @@ function drawBeatMarks(
   ctx.restore();
 }
 
+function PitchBpmField({
+  fileBpm,
+  played,
+  range,
+  onPosition,
+}: {
+  fileBpm: number;
+  played: number;
+  range: PitchRange;
+  onPosition: (position: number) => void;
+}) {
+  const { t } = useI18n();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftPlayed, setDraftPlayed] = useState(played);
+  const cancelRef = useRef(false);
+  if (played !== draftPlayed) {
+    setDraftPlayed(played);
+    if (draft !== null) setDraft(null);
+  }
+
+  function commit(raw: string) {
+    const target = parseBpmInput(raw);
+    setDraft(null);
+    if (target == null || target === played) {
+      if (inputRef.current) inputRef.current.value = played.toFixed(1);
+      return;
+    }
+    const next = positionForPlayedBpm(fileBpm, target, range);
+    if (next == null) {
+      if (inputRef.current) inputRef.current.value = played.toFixed(1);
+      return;
+    }
+    onPosition(next);
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      className="preview-pitch-bpm"
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
+      aria-label={t("crates.player.pitchBpm")}
+      value={draft ?? played.toFixed(1)}
+      onFocus={(event) => {
+        cancelRef.current = false;
+        event.currentTarget.select();
+      }}
+      onChange={(event) => {
+        setDraftPlayed(played);
+        setDraft(event.currentTarget.value);
+      }}
+      onBlur={() => {
+        if (cancelRef.current) {
+          cancelRef.current = false;
+          setDraft(null);
+          return;
+        }
+        commit(inputRef.current?.value ?? "");
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit(inputRef.current?.value ?? "");
+          inputRef.current?.blur();
+          return;
+        }
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelRef.current = true;
+        setDraft(null);
+        inputRef.current?.blur();
+      }}
+    />
+  );
+}
+
 function PitchColumn({
   bpm,
   position,
@@ -325,7 +412,11 @@ function PitchColumn({
           }}
         />
       </div>
-      {played == null ? <span className="preview-pitch-bpm" /> : <span className="preview-pitch-bpm">{played.toFixed(1)}</span>}
+      {played == null ? (
+        <span className="preview-pitch-bpm" />
+      ) : (
+        <PitchBpmField fileBpm={Number(bpm)} played={played} range={range} onPosition={onPosition} />
+      )}
       <div className="preview-pitch-switches">
         <Tip text={t("crates.player.pitchRangeTip")}>
           <button
@@ -354,6 +445,7 @@ function PitchColumn({
 
 export function WaveformDeck({
   src,
+  deckName,
   currentTime,
   duration,
   playing,
@@ -370,7 +462,6 @@ export function WaveformDeck({
   showGrid,
   onShowGrid,
   light,
-  onLight,
   pitchPosition,
   pitchRange,
   masterTempo,
@@ -401,6 +492,7 @@ export function WaveformDeck({
   notice,
 }: {
   src: string;
+  deckName: string;
   currentTime: number;
   duration: number;
   playing: boolean;
@@ -421,7 +513,6 @@ export function WaveformDeck({
   showGrid: boolean;
   onShowGrid: (on: boolean) => void;
   light: boolean;
-  onLight: (on: boolean) => void;
   /** -1 slow, 0 center, 1 fast. The throw stays when the range changes. */
   pitchPosition: number;
   pitchRange: PitchRange;
@@ -467,11 +558,18 @@ export function WaveformDeck({
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
   const [waveSrc, setWaveSrc] = useState(src);
+  const [beatLoop, setBeatLoop] = useState<BeatLoop | null>(null);
+  const [beatTrack, setBeatTrack] = useState(cueSession);
   if (src !== waveSrc) {
     setWaveSrc(src);
     setBands(null);
     setZoom(1);
     setViewStart(0);
+    setBeatLoop(null);
+  }
+  if (cueSession !== beatTrack) {
+    setBeatTrack(cueSession);
+    setBeatLoop(null);
   }
   const [drag, setDrag] = useState<{ slot: number; timeMs: number } | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -483,6 +581,12 @@ export function WaveformDeck({
   const [undoSession, setUndoSession] = useState(cueSession);
   const [gridOpen, setGridOpen] = useState(false);
   const [canResetGrid, setCanResetGrid] = useState(false);
+  const [cuesOpen, setCuesOpen] = useState(false);
+  const [cuesLight, setCuesLight] = useState(light);
+  if (light !== cuesLight) {
+    setCuesLight(light);
+    if (light) setCuesOpen(false);
+  }
   if (cueSession !== undoSession) {
     setUndoSession(cueSession);
     setCueUndo(null);
@@ -513,12 +617,12 @@ export function WaveformDeck({
   });
   const drawRef = useRef<{ marks: readonly AnlzBeat[]; fromFile: boolean }>({ marks: [], fromFile: false });
   const compareRef = useRef<readonly AnlzBeat[]>([]);
-  compareRef.current = compareBeats ?? [];
   const span = duration > 0 ? duration : 0;
   const spanRef = useRef(span);
   const timeRef = useRef(currentTime);
+  const beatLoopRef = useRef<BeatLoop | null>(null);
+  const beatPendingRef = useRef<number | null>(null);
   const fromFile = Boolean(beats && beats.length > 0);
-  gridRef.current.editable = fromFile && gridEditable;
   const gridMarks = useMemo(() => (fromFile && beats ? beats : []), [fromFile, beats]);
   const drawn = useMemo(
     () => (fromFile && beats ? beats : fallback ? beatsFromBpm(Number.parseFloat(bpm), span * 1000) : []),
@@ -534,7 +638,8 @@ export function WaveformDeck({
     firstRef.current = span > 0 ? lead.first / span : 0;
     gridRef.current = { marks: gridMarks, fromFile, quantize, editable: fromFile && gridEditable };
     drawRef.current = { marks: drawn, fromFile };
-  }, [span, currentTime, playing, zoom, viewStart, gridMarks, fromFile, quantize, drawn, bpm, gridEditable]);
+    compareRef.current = compareBeats ?? [];
+  }, [span, currentTime, playing, zoom, viewStart, gridMarks, fromFile, quantize, drawn, bpm, gridEditable, compareBeats]);
 
   function playCue(seconds: number) {
     if (playTimer.current) window.clearTimeout(playTimer.current);
@@ -627,6 +732,11 @@ export function WaveformDeck({
   const firstRatio = span > 0 ? lead.first / span : 0;
 
   useLayoutEffect(() => {
+    beatLoopRef.current = beatLoop;
+    if (!beatLoop) beatPendingRef.current = null;
+  }, [beatLoop]);
+
+  useLayoutEffect(() => {
     function paintClock(seconds: number) {
       const durationSpan = spanRef.current;
       const winNow = waveformWindow(zoomRef.current, viewRef.current, padRef.current);
@@ -662,7 +772,14 @@ export function WaveformDeck({
     const tick = () => {
       if (stopped) return;
       const node = mediaRef.current;
-      const time = node && Number.isFinite(node.currentTime) ? node.currentTime : timeRef.current;
+      const loop = beatLoopRef.current;
+      let time = node && Number.isFinite(node.currentTime) ? node.currentTime : timeRef.current;
+      if (node && loop && !node.ended && Number.isFinite(node.currentTime)) {
+        const pull = stepBeatLoop(node.currentTime * 1000, loop, beatPendingRef.current);
+        if (pull.seekMs != null) node.currentTime = pull.seekMs / 1000;
+        beatPendingRef.current = pull.pending;
+        time = pull.fileMs / 1000;
+      }
       timeRef.current = time;
       paintClock(time);
       follow(time);
@@ -673,7 +790,7 @@ export function WaveformDeck({
       stopped = true;
       cancelAnimationFrame(frame);
     };
-  }, [playing, currentTime, viewStart, zoom, span, padRatio, light, mediaRef]);
+  }, [playing, currentTime, zoom, span, padRatio, light, mediaRef, playing ? -1 : viewStart]);
 
   useEffect(() => {
     function typing(target: EventTarget | null): boolean {
@@ -909,7 +1026,7 @@ export function WaveformDeck({
     window.requestAnimationFrame(() => {
       const row = cueRowRef.current;
       const scroller = row?.closest(".preview-body");
-      if (!row || !(scroller instanceof HTMLElement)) return;
+      if (!row || !(scroller instanceof HTMLElement) || row.offsetParent === null) return;
       const rowBox = row.getBoundingClientRect();
       const box = scroller.getBoundingClientRect();
       if (rowBox.bottom > box.bottom + 1) scroller.scrollTop += rowBox.bottom - box.bottom;
@@ -941,11 +1058,40 @@ export function WaveformDeck({
     setStructureNote(null);
   }
 
-  function toggleLight() {
-    onLight(!light);
+  function pickBeatLoop(bars: BeatLoopBars) {
+    const current = beatLoopRef.current;
+    if (current?.bars === bars) {
+      const node = mediaRef.current;
+      const here = Number.isFinite(timeRef.current) ? timeRef.current : 0;
+      beatLoopRef.current = null;
+      beatPendingRef.current = null;
+      if (node && Number.isFinite(here)) node.currentTime = here;
+      setBeatLoop(null);
+      onSeek(here);
+      return;
+    }
+    const percent = pitchPercent(pitchPosition, pitchRange);
+    const played = playedBpm(Number(bpm), percent) ?? 0;
+    const rate = pitchRate(percent);
+    const grid = fromFile && beats ? beats : null;
+    const seconds = Number.isFinite(timeRef.current) ? timeRef.current : 0;
+    const clock = { beats: grid, playedBpm: played, playbackRate: rate };
+    const next = current
+      ? resizeBeatLoop(current, bars, clock)
+      : beatLoopWindow({ playheadMs: seconds * 1000, bars, ...clock });
+    if (!next) return;
+    beatLoopRef.current = next;
+    beatPendingRef.current = null;
+    setBeatLoop(next);
+    const wrapped = wrapBeatLoop(seconds * 1000, next);
+    if (wrapped != null) onSeek(wrapped / 1000);
   }
 
   const playhead = place(currentTime);
+  const loopBox =
+    beatLoop && span > 0
+      ? loopRegionBox(beatLoop, win.start * span * 1000, (win.start + win.span) * span * 1000)
+      : null;
   const zoomLabel = zoom < 1.2 ? "1×" : `${Math.round(zoom)}×`;
   const editable = fromFile && gridEditable;
   const tempo = fromFile ? gridBpm(gridMarks) : null;
@@ -957,208 +1103,181 @@ export function WaveformDeck({
   return (
     <div className="preview-wave">
       <div className="preview-wave-tools">
-        <div className="preview-clock">
+        <div className="preview-clock preview-tool-group">
           <span ref={elapsedRef} className="preview-clock-now">{formatTime(currentTime)}</span>
           <span className="preview-clock-total">{formatTime(span)}</span>
         </div>
-        <div className="preview-tool-group">
-          <Tip text={t("crates.player.lightTip")}>
-            <button type="button" aria-pressed={light} aria-label={t("crates.player.light")} onClick={toggleLight}>
-              {t("crates.player.light")}
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN}>
-            <button type="button" aria-label={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(0.5)}>
-              −
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN}>
-            <button
-              type="button"
-              aria-label={t("crates.player.zoomReset")}
-              disabled={zoom <= WAVE_ZOOM_MIN}
-              onClick={() => {
-                zoomRef.current = 1;
-                viewRef.current = 0;
-                setZoom(1);
-                setViewStart(0);
-              }}
-            >
-              {zoomLabel}
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.zoomIn")} disabled={zoom >= WAVE_ZOOM_MAX}>
-            <button type="button" aria-label={t("crates.player.zoomIn")} disabled={zoom >= WAVE_ZOOM_MAX} onClick={() => changeZoom(2)}>
-              +
-            </button>
-          </Tip>
-        </div>
-        <div className="preview-tool-group">
-          <Tip text={t("crates.player.structureTip")} disabled={!phrasesReady}>
-            <button type="button" className={litSlots?.length ? "is-structure" : undefined} aria-label={t("crates.player.structure")} disabled={!phrasesReady} onClick={placeStructure}>
-              {t("crates.player.structure")}
-            </button>
-          </Tip>
-          {cueUndo ? (
-            <Tip text={t("crates.player.structureUndoTip")}>
-              <button type="button" aria-label={t("crates.player.structureUndo")} onClick={undoStructure}>
-                {t("crates.player.structureUndo")}
+        <div className="preview-tool-cluster">
+          <div className="preview-tool-group preview-step">
+            <Tip text={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN}>
+              <button type="button" aria-label={t("crates.player.zoomOut")} disabled={zoom <= WAVE_ZOOM_MIN} onClick={() => changeZoom(0.5)}>
+                −
               </button>
             </Tip>
-          ) : null}
-        </div>
-        {light ? null : (
+            <Tip text={t("crates.player.zoomReset")} disabled={zoom <= WAVE_ZOOM_MIN}>
+              <button
+                type="button"
+                aria-label={t("crates.player.zoomReset")}
+                disabled={zoom <= WAVE_ZOOM_MIN}
+                onClick={() => {
+                  zoomRef.current = 1;
+                  viewRef.current = 0;
+                  setZoom(1);
+                  setViewStart(0);
+                }}
+              >
+                {zoomLabel}
+              </button>
+            </Tip>
+            <Tip text={t("crates.player.zoomIn")} disabled={zoom >= WAVE_ZOOM_MAX}>
+              <button type="button" aria-label={t("crates.player.zoomIn")} disabled={zoom >= WAVE_ZOOM_MAX} onClick={() => changeZoom(2)}>
+                +
+              </button>
+            </Tip>
+          </div>
+          <div className="preview-tool-group">
+            <BeatLoopRow deck={deckName} active={beatLoop?.bars ?? null} onPick={pickBeatLoop} />
+          </div>
           <div className="preview-tool-group">
             <Tip text={t("crates.player.quantize")}>
               <button type="button" aria-pressed={quantize} aria-label={t("crates.player.quantize")} onClick={() => onQuantize(!quantize)}>
                 Q
               </button>
             </Tip>
-            <Tip text={t("crates.player.pitchToggle")}>
-              <button
-                type="button"
-                aria-pressed={pitchOpen}
-                aria-label={t("crates.player.pitch")}
-                className={Math.round(pitchPercent(pitchPosition, pitchRange) * 10) !== 0 ? "is-shifted" : undefined}
-                onClick={() => onPitchOpen(!pitchOpen)}
-              >
-                {pitchOpen || Math.round(pitchPercent(pitchPosition, pitchRange) * 10) === 0
-                  ? t("crates.player.pitch")
-                  : formatPitchPercent(pitchPercent(pitchPosition, pitchRange))}
+            <Tip text={t("crates.player.structureTip")} disabled={!phrasesReady}>
+              <button type="button" className={litSlots?.length ? "is-structure" : undefined} aria-label={t("crates.player.structure")} disabled={!phrasesReady} onClick={placeStructure}>
+                {t("crates.player.structure")}
               </button>
             </Tip>
-            <Tip text={t("crates.player.gridPanelTip")}>
-              <button
-                type="button"
-                aria-pressed={gridOpen}
-                aria-label={t("crates.player.gridPanel")}
-                onClick={() => {
-                  const next = !gridOpen;
-                  setGridOpen(next);
-                  if (next && !showGrid) onShowGrid(true);
-                }}
-              >
-                {t("crates.player.gridPanel")}
-              </button>
-            </Tip>
+            {cueUndo ? (
+              <Tip text={t("crates.player.structureUndoTip")}>
+                <button type="button" aria-label={t("crates.player.structureUndo")} onClick={undoStructure}>
+                  {t("crates.player.structureUndo")}
+                </button>
+              </Tip>
+            ) : null}
           </div>
-        )}
-      </div>
-      {!light && gridOpen ? (
-        <div className="preview-grid-panel" role="group" aria-label={t("crates.player.gridPanel")}>
-          {fromFile ? (
-            <span className="preview-grid-bpm">{t("crates.player.gridBpm", { bpm: bpmText })}</span>
-          ) : null}
-          <Tip text={t("crates.player.gridAnalyzeTip")} disabled={!canAnalyzeGrid}>
+        </div>
+        <div className="preview-tool-group preview-tool-edge">
+          <Tip text={t("crates.player.pitchToggle")}>
             <button
               type="button"
-              className="preview-grid-analyze"
-              aria-label={t("crates.player.gridAnalyze")}
-              disabled={!canAnalyzeGrid}
-              onClick={onAnalyzeGrid}
+              aria-pressed={pitchOpen}
+              aria-label={t("crates.player.pitch")}
+              className={Math.round(pitchPercent(pitchPosition, pitchRange) * 10) !== 0 ? "is-shifted" : undefined}
+              onClick={() => onPitchOpen(!pitchOpen)}
             >
-              {t("crates.player.gridAnalyze")}
+              {pitchOpen || Math.round(pitchPercent(pitchPosition, pitchRange) * 10) === 0
+                ? t("crates.player.pitch")
+                : formatPitchPercent(pitchPercent(pitchPosition, pitchRange))}
             </button>
           </Tip>
-          {canKeepGrid ? (
-            <Tip text={t("crates.player.gridKeepTip")}>
+          <Tip text={t("crates.player.gridPanelTip")}>
+            <button
+              type="button"
+              aria-pressed={gridOpen}
+              aria-label={t("crates.player.gridPanel")}
+              onClick={() => {
+                const next = !gridOpen;
+                setGridOpen(next);
+                if (next && !showGrid) onShowGrid(true);
+              }}
+            >
+              {t("crates.player.gridPanel")}
+            </button>
+          </Tip>
+          {light ? (
+            <Tip className="preview-cues" text={t("crates.player.cuesTip")}>
+              <button type="button" aria-pressed={cuesOpen} aria-label={t("crates.player.cues")} onClick={() => setCuesOpen((open) => !open)}>
+                {t("crates.player.cues")}
+              </button>
+            </Tip>
+          ) : null}
+        </div>
+        {gridOpen ? (
+          <div className="preview-grid-editor" role="group" aria-label={t("crates.player.gridPanel")}>
+            <div className="preview-grid-nudge">
+              {(
+                [
+                  ["«", -GRID_SLIDE_COARSE_MS, "crates.player.gridSlideCoarseEarlier"],
+                  ["‹", -GRID_SLIDE_FINE_MS, "crates.player.gridSlideFineEarlier"],
+                  ["›", GRID_SLIDE_FINE_MS, "crates.player.gridSlideFineLater"],
+                  ["»", GRID_SLIDE_COARSE_MS, "crates.player.gridSlideCoarseLater"],
+                ] as const
+              ).map(([glyph, delta, key]) => (
+                <Tip key={key} text={t(key)} disabled={!editable}>
+                  <button
+                    type="button"
+                    aria-label={t(key)}
+                    disabled={!editable}
+                    onPointerDown={(event) => beginHold(delta, event)}
+                    onPointerUp={stopHold}
+                    onPointerCancel={stopHold}
+                  >
+                    {glyph}
+                  </button>
+                </Tip>
+              ))}
+            </div>
+            {fromFile ? (
+              <span className="preview-grid-bpm">{t("crates.player.gridBpm", { bpm: bpmText })}</span>
+            ) : null}
+            <Tip text={t("crates.player.gridAnalyzeTip")} disabled={!canAnalyzeGrid}>
               <button
                 type="button"
                 className="preview-grid-analyze"
-                aria-label={t("crates.player.gridKeep")}
-                onClick={onKeepGrid}
+                aria-label={t("crates.player.gridAnalyze")}
+                disabled={!canAnalyzeGrid}
+                onClick={onAnalyzeGrid}
               >
-                {t("crates.player.gridKeep")}
+                {t("crates.player.gridAnalyze")}
               </button>
             </Tip>
-          ) : null}
-          {compareNote ? <p className="preview-grid-compare">{compareNote}</p> : null}
-          <div className="preview-grid-nudge">
-            {(
-              [
-                ["«", -GRID_SLIDE_COARSE_MS, "crates.player.gridSlideCoarseEarlier"],
-                ["‹", -GRID_SLIDE_FINE_MS, "crates.player.gridSlideFineEarlier"],
-                ["›", GRID_SLIDE_FINE_MS, "crates.player.gridSlideFineLater"],
-                ["»", GRID_SLIDE_COARSE_MS, "crates.player.gridSlideCoarseLater"],
-              ] as const
-            ).map(([glyph, delta, key]) => (
-              <Tip key={key} text={t(key)} disabled={!editable}>
+            {canKeepGrid ? (
+              <Tip text={t("crates.player.gridKeepTip")}>
                 <button
                   type="button"
-                  aria-label={t(key)}
-                  disabled={!editable}
-                  onPointerDown={(event) => beginHold(delta, event)}
-                  onPointerUp={stopHold}
-                  onPointerCancel={stopHold}
+                  className="preview-grid-analyze"
+                  aria-label={t("crates.player.gridKeep")}
+                  onClick={onKeepGrid}
                 >
-                  {glyph}
+                  {t("crates.player.gridKeep")}
                 </button>
               </Tip>
-            ))}
+            ) : null}
+            <Tip text={t("crates.player.gridFlagTip")} disabled={!editable}>
+              <button type="button" aria-label={t("crates.player.gridFlag")} disabled={!editable} onClick={applyFlag}>
+                ⚑
+              </button>
+            </Tip>
+            <Tip text={t("crates.player.gridSnapTip")} disabled={!editable}>
+              <button type="button" aria-label={t("crates.player.gridSnap")} disabled={!editable} onClick={applySnap}>
+                ↦
+              </button>
+            </Tip>
+            <Tip text={t("crates.player.gridHalfTip")} disabled={!editable}>
+              <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridHalf")} disabled={!editable} onClick={() => applyTempo(0.5)}>
+                ½
+              </button>
+            </Tip>
+            <Tip text={t("crates.player.gridDoubleTip")} disabled={!editable}>
+              <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridDouble")} disabled={!editable} onClick={() => applyTempo(2)}>
+                2×
+              </button>
+            </Tip>
+            <Tip text={t("crates.player.gridResetTip")} disabled={!canResetGrid && !canUndoGrid}>
+              <button type="button" aria-label={t("crates.player.gridReset")} disabled={!canResetGrid && !canUndoGrid} onClick={resetGrid}>
+                ↺
+              </button>
+            </Tip>
           </div>
-          <Tip text={t("crates.player.gridFlagTip")} disabled={!editable}>
-            <button type="button" aria-label={t("crates.player.gridFlag")} disabled={!editable} onClick={applyFlag}>
-              ⚑
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.gridSnapTip")} disabled={!editable}>
-            <button type="button" aria-label={t("crates.player.gridSnap")} disabled={!editable} onClick={applySnap}>
-              ↦
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.gridHalfTip")} disabled={!editable}>
-            <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridHalf")} disabled={!editable} onClick={() => applyTempo(0.5)}>
-              ½
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.gridDoubleTip")} disabled={!editable}>
-            <button type="button" className="preview-grid-tempo" aria-label={t("crates.player.gridDouble")} disabled={!editable} onClick={() => applyTempo(2)}>
-              2×
-            </button>
-          </Tip>
-          <Tip text={t("crates.player.gridResetTip")} disabled={!canResetGrid && !canUndoGrid}>
-            <button type="button" aria-label={t("crates.player.gridReset")} disabled={!canResetGrid && !canUndoGrid} onClick={resetGrid}>
-              ↺
-            </button>
-          </Tip>
-        </div>
-      ) : null}
-      <div className={!light && pitchOpen ? "preview-wave-stack is-pitch-open" : undefined}>
-      <div className={!light && pitchOpen ? "preview-wave-main" : undefined}>
-      {light ? null : (
-      <div
-        className="preview-wave-overview"
-        onPointerDown={(event) => {
-          seekOverview(event.clientX);
-        }}
-      >
-        <canvas ref={overviewRef} aria-hidden="true" />
-        {phrases?.map((phrase) => {
-          const box = phraseBox(phrase, false);
-          if (!box) return null;
-          return (
-            <i
-              key={`over-${phrase.beat}`}
-              className="preview-phrase"
-              title={t(PHRASE_KEY[phrase.name])}
-              style={{ ...box, background: PHRASE_COLOR[phrase.name] }}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                onPlay(phrase.timeMs / 1000);
-              }}
-            />
-          );
-        })}
-        {zoom > 1.05 ? (
-          <span className="preview-wave-window" style={{ left: `${windowLeft}%`, width: `${windowWidth}%` }} />
         ) : null}
-        <span ref={overviewPlayRef} className="preview-playhead" style={{ left: `${overviewPlay}%` }} />
       </div>
-      )}
+      <div className={pitchOpen ? "preview-wave-stack is-pitch-open" : undefined}>
       <div className={["preview-wave-row", light ? "is-light" : ""].filter(Boolean).join(" ")}>
       <div
         ref={stageRef}
-        className={["preview-wave-stage", zoom > 1 ? "is-zoomed" : "", light ? "is-light" : "", !light && gridOpen ? "is-grid" : ""].filter(Boolean).join(" ")}
+        className={["preview-wave-stage", zoom > 1 ? "is-zoomed" : "", light ? "is-light" : "", gridOpen ? "is-grid" : ""].filter(Boolean).join(" ")}
         style={{ "--wave-lane": light ? "0%" : `${WAVE_LANE * 100}%` } as CSSProperties}
         title={t("crates.player.zoomWheel")}
         onPointerDown={(event) => {
@@ -1224,9 +1343,16 @@ export function WaveformDeck({
         }}
       >
         <canvas ref={canvasRef} aria-label={t("crates.player.seek")} />
-        {light
-          ? null
-          : phrases?.map((phrase) => {
+        {loopBox ? (
+          <span
+            className="preview-loop-region"
+            data-start={loopBox.start ? "1" : "0"}
+            data-end={loopBox.end ? "1" : "0"}
+            style={{ left: `${loopBox.left * 100}%`, width: `${loopBox.width * 100}%` }}
+            aria-hidden="true"
+          />
+        ) : null}
+        {phrases?.map((phrase) => {
           const box = phraseBox(phrase, true);
           if (!box) return null;
           return (
@@ -1292,9 +1418,75 @@ export function WaveformDeck({
           </button>
         ))}
       </div>
+      <div
+        className="preview-wave-overview"
+        onPointerDown={(event) => {
+          seekOverview(event.clientX);
+        }}
+      >
+        <canvas ref={overviewRef} aria-hidden="true" />
+        {phrases?.map((phrase) => {
+          const box = phraseBox(phrase, false);
+          if (!box) return null;
+          return (
+            <i
+              key={`over-${phrase.beat}`}
+              className="preview-phrase"
+              title={t(PHRASE_KEY[phrase.name])}
+              style={{ ...box, background: PHRASE_COLOR[phrase.name] }}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPlay(phrase.timeMs / 1000);
+              }}
+            />
+          );
+        })}
+        {zoom > 1.05 ? (
+          <span className="preview-wave-window" style={{ left: `${windowLeft}%`, width: `${windowWidth}%` }} />
+        ) : null}
+        <span ref={overviewPlayRef} className="preview-playhead" style={{ left: `${overviewPlay}%` }} />
+        {[...shown]
+          .filter((cue) => Number.isFinite(cue.timeMs))
+          .sort((a, b) => a.timeMs - b.timeMs || a.slot - b.slot)
+          .map((cue) => {
+            const ratio = span > 0 ? Math.min(1, Math.max(0, cue.timeMs / 1000 / span)) : 0;
+            const letter = cueLetter(cue.slot);
+            return (
+              <button
+                key={`overview-${cue.slot}`}
+                type="button"
+                className={litSlots?.includes(cue.slot) ? "preview-overview-cue is-structure" : "preview-overview-cue"}
+                style={{ ...cueTone(cue.slot), "--cue-ratio": String(ratio) } as CSSProperties}
+                title={cue.name || t("crates.player.cueName", { letter })}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onPlay(cue.timeMs / 1000);
+                }}
+              >
+                <i />
+                <em>
+                  <span>{letter}</span>
+                </em>
+              </button>
+            );
+          })}
       </div>
-      {light ? null : (
-      <div className="preview-cue-block">
+      </div>
+      {pitchOpen ? (
+        <PitchColumn
+          bpm={bpm}
+          position={pitchPosition}
+          range={pitchRange}
+          masterTempo={masterTempo}
+          canMasterTempo={canMasterTempo}
+          onPosition={onPitchPosition}
+          onRange={onPitchRange}
+          onMasterTempo={onMasterTempo}
+        />
+      ) : null}
+      </div>
+      <div className={["preview-cue-block", light && !cuesOpen ? "is-collapsed" : ""].filter(Boolean).join(" ")}>
       <div ref={cueRowRef} className="preview-cue-row" role="group" aria-label={t("crates.player.cueName", { letter: "A–H" })}>
         {Array.from({ length: CUE_SLOT_COUNT }, (_, slot) => {
           const cue = cues.find((item) => item.slot === slot);
@@ -1361,25 +1553,11 @@ export function WaveformDeck({
         })}
       </div>
       </div>
-      )}
-      </div>
-      {!light && pitchOpen ? (
-        <PitchColumn
-          bpm={bpm}
-          position={pitchPosition}
-          range={pitchRange}
-          masterTempo={masterTempo}
-          canMasterTempo={canMasterTempo}
-          onPosition={onPitchPosition}
-          onRange={onPitchRange}
-          onMasterTempo={onMasterTempo}
-        />
-      ) : null}
-      </div>
+      {gridOpen && compareNote ? <p className="preview-grid-compare">{compareNote}</p> : null}
       {structureNote ? <p className="preview-cue-note">{structureNote}</p> : null}
       {gridReadingNote ? <p className="preview-cue-note">{gridReadingNote}</p> : null}
-      {!light && gridNote ? <p className="preview-cue-note">{gridNote}</p> : null}
-      {!light && phraseNote ? <p className="preview-cue-note">{phraseNote}</p> : null}
+      {gridNote ? <p className="preview-cue-note">{gridNote}</p> : null}
+      {phraseNote ? <p className="preview-cue-note">{phraseNote}</p> : null}
       {notice ? <p className="preview-cue-note">{notice}</p> : null}
     </div>
   );

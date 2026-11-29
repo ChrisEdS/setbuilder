@@ -224,19 +224,60 @@ export function orderByEnergy<T extends Sortable>(tracks: T[], rise = true): T[]
     const modeB = camelotMode(b.keyCamelot) ?? "";
     if (modeA !== modeB) return modeA.localeCompare(modeB);
 
-    const bpm = (parseBpm(a.bpm) ?? 0) - (parseBpm(b.bpm) ?? 0);
+    const bpmA = parseBpm(a.bpm);
+    const bpmB = parseBpm(b.bpm);
+    const bpmMissing = cmpMissing(bpmA, bpmB);
+    if (bpmMissing != null) return bpmMissing;
+    const bpm = (bpmA as number) - (bpmB as number);
     return rise ? bpm : -bpm;
   });
 }
 
+/**
+ * BPM ramp from the current first track. That track stays — it is the phase
+ * opener — and the next track is the smallest step that still follows the
+ * phase (up, or down in Release). A full sort of the other tempos would
+ * forget this track once the set pins it back at the front. Missing BPM stays
+ * at the end and is never treated as 0. Equal tempo prefers lower energy.
+ */
 export function orderByTempo<T extends Sortable>(tracks: T[], rise = true): T[] {
-  return [...tracks].sort((a, b) => {
-    const missing = cmpMissing(parseBpm(a.bpm), parseBpm(b.bpm));
-    if (missing != null) return missing;
-    const delta = (parseBpm(a.bpm) as number) - (parseBpm(b.bpm) as number);
-    if (delta !== 0) return rise ? delta : -delta;
-    return (energyValue(a) ?? 0) - (energyValue(b) ?? 0);
-  });
+  if (tracks.length <= 1) return tracks;
+  const remaining = [...tracks];
+  const ordered: T[] = [remaining.shift()!];
+
+  while (remaining.length) {
+    const prevBpm = parseBpm(ordered[ordered.length - 1].bpm);
+    let bestIdx = 0;
+    let bestCost = Number.POSITIVE_INFINITY;
+    let bestEnergy = Number.POSITIVE_INFINITY;
+
+    remaining.forEach((candidate, index) => {
+      const nextBpm = parseBpm(candidate.bpm);
+      let cost: number;
+      if (nextBpm == null) {
+        cost = 1_000_000;
+      } else if (prevBpm == null) {
+        cost = rise ? nextBpm : -nextBpm;
+      } else {
+        const forward = rise ? nextBpm - prevBpm : prevBpm - nextBpm;
+        if (forward > 0) cost = forward;
+        else if (forward === 0) cost = 10_000;
+        else cost = 20_000 + Math.abs(nextBpm - prevBpm);
+      }
+      // Missing tempos keep their relative order. Known ties prefer lower energy;
+      // a blank energy is not 0 — it sorts after known values, like a missing BPM.
+      const energy =
+        nextBpm == null ? index : (energyValue(candidate) ?? Number.POSITIVE_INFINITY);
+      if (cost < bestCost || (cost === bestCost && energy < bestEnergy)) {
+        bestCost = cost;
+        bestEnergy = energy;
+        bestIdx = index;
+      }
+    });
+
+    ordered.push(remaining.splice(bestIdx, 1)[0]);
+  }
+  return ordered;
 }
 
 /**
@@ -271,10 +312,14 @@ export function orderByGentleEnergy<T extends Sortable>(
         else if (abs === 2) cost = (step > 0) === rise ? 6 : 8;
         else cost = 20 + abs * 3;
       }
-      const bpmDelta =
-        Math.abs((parseBpm(candidate.bpm) ?? 0) - (parseBpm(prev.bpm) ?? 0)) *
-        0.02;
-      cost += bpmDelta;
+      const prevBpm = parseBpm(prev.bpm);
+      const nextBpm = parseBpm(candidate.bpm);
+      if (prevBpm != null && nextBpm != null) {
+        cost += Math.abs(nextBpm - prevBpm) * 0.02;
+      } else if (prevBpm != null || nextBpm != null) {
+        // Missing BPM must not beat a same-energy neighbour with a known tempo.
+        cost += 0.5;
+      }
       // Prefer mixable keys when energy cost ties.
       const relation = harmonicRelation(prev.keyCamelot, candidate.keyCamelot);
       if (relation === "clash") cost += 2.5;
