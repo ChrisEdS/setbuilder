@@ -1335,6 +1335,37 @@
   gap: 0.35rem;
 }
 
+.set-shell .track-details .track-id3-fold {
+  margin-top: 0.35rem;
+}
+
+.set-shell .track-details .track-id3-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.set-shell .track-details .track-id3-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.set-shell .track-details .track-id3-fold > summary::after {
+  content: " ▾";
+  font-size: 0.7em;
+}
+
+.set-shell .track-details .track-id3-fold:not([open]) > summary::after {
+  content: " ▸";
+}
+
+.set-shell .track-details .track-id3-fold[open] > summary {
+  margin-bottom: 0.35rem;
+}
+
 .set-shell .track-details .track-id3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1359,6 +1390,81 @@
   padding: 0 0.5rem !important;
   font-size: var(--ui-font-body) !important;
   line-height: calc(1.25em + 0.4rem) !important;
+}
+
+.set-shell .track-details .track-id3-fold .manual-comment input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: calc(1.25em + 0.4rem + 2px) !important;
+  padding: 0 0.5rem !important;
+  font-size: var(--ui-font-body) !important;
+}
+
+.set-shell .track-details .id3-crate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.25rem;
+  margin-top: 0.45rem;
+}
+
+.set-shell .track-details .id3-colors,
+.set-shell .track-details .id3-stars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.set-shell .track-details .id3-colors > span,
+.set-shell .track-details .id3-stars > span {
+  color: var(--ui-muted);
+  font-size: var(--ui-font-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-right: 0.2rem;
+}
+
+.set-shell .track-details .id3-color {
+  width: 0.95rem;
+  height: 0.95rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.set-shell .track-details .id3-color.is-none {
+  background:
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 1px),
+      #c44 50%,
+      transparent calc(50% + 1px)
+    ),
+    #2a2a2a;
+}
+
+.set-shell .track-details .id3-color[aria-pressed="true"],
+.set-shell .track-details .id3-star[aria-pressed="true"] {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+.set-shell .track-details .id3-star {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #b3b3b3;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.set-shell .track-details .id3-star[aria-pressed="true"] {
+  color: #f5c518;
 }
 
 .set-shell .track-details .id3-write-row {

@@ -165,6 +165,7 @@ import { openSetPdfExport } from "@/lib/export-pdf";
 import { pickStreamingMatch } from "@/lib/match-link";
 import { autoInsertAfter, swapIntoSlot } from "@/lib/replace-track";
 import { CAMELOT_CODES, camelotMusicalLabel, mixJoin, parseBpm, relationHint, trackDetailsSummary } from "@/lib/harmonic";
+import { REKORDBOX_COLOR_HEX } from "@/lib/rekordbox-pdb";
 import {
   alternativesPulledIntoPerformance,
   distributeRoles,
@@ -488,6 +489,17 @@ function tagWriteStatus(name: string, error: unknown, t: Translate): string {
   if (detail) return t("builder.tags.failedReason", { name, reason: detail });
   return t("builder.tags.failed", { name });
 }
+
+const ID3_COLORS = [
+  { id: 1, key: "library.filter.color.pink" },
+  { id: 2, key: "library.filter.color.red" },
+  { id: 3, key: "library.filter.color.orange" },
+  { id: 4, key: "library.filter.color.yellow" },
+  { id: 5, key: "library.filter.color.green" },
+  { id: 6, key: "library.filter.color.aqua" },
+  { id: 7, key: "library.filter.color.blue" },
+  { id: 8, key: "library.filter.color.purple" },
+] as const;
 
 function historyLibraryRows(sets: RekordboxStickSet[]): LibraryRow[] {
   const rows: LibraryRow[] = [];
@@ -3697,6 +3709,9 @@ export function SetBuilder() {
               artist,
               album: track.album,
               ...(comment.trim() || hasKnownEnergy(track) ? { comment } : {}),
+              ...(typeof track.genre === "string" ? { genre: track.genre } : {}),
+              ...(track.rating != null ? { rating: track.rating } : {}),
+              ...(track.color != null ? { color: track.color } : {}),
               ...(bpm != null ? { bpm } : {}),
               ...(track.keyCamelot.trim()
                 ? {
@@ -6195,6 +6210,13 @@ export function SetBuilder() {
                         )}
                         <span className="td-values">{trackDetailsSummary(track, t)}</span>
                       </summary>
+                    <details
+                      className="track-id3-fold"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <summary title={t("builder.row.mp3TagsTip")}>
+                        {t("builder.row.mp3Tags")}
+                      </summary>
                     <div className="track-id3">
                       <label>
                         <span>{t("builder.row.titleLabel")}</span>
@@ -6230,6 +6252,73 @@ export function SetBuilder() {
                       </label>
                     </div>
                     <label className="manual-comment">
+                      <span>{t("builder.row.genreLabel")}</span>
+                      <input
+                        value={track.genre ?? ""}
+                        onChange={(e) =>
+                          patchTrack(track.id, { genre: e.target.value })
+                        }
+                        aria-label={t("builder.row.genreAria", { name: track.name })}
+                      />
+                    </label>
+                    <div className="id3-crate">
+                      <div
+                        className="id3-colors"
+                        role="radiogroup"
+                        aria-label={t("builder.row.colorAria", { name: track.name })}
+                      >
+                        <span>{t("builder.row.colorLabel")}</span>
+                        <button
+                          type="button"
+                          className="id3-color is-none"
+                          aria-pressed={!track.color}
+                          title={t("library.filter.colorNone")}
+                          onClick={() => patchTrack(track.id, { color: 0 })}
+                        />
+                        {ID3_COLORS.map((color) => (
+                          <button
+                            key={color.id}
+                            type="button"
+                            className="id3-color"
+                            style={{ background: REKORDBOX_COLOR_HEX[color.id] }}
+                            aria-pressed={track.color === color.id}
+                            title={t(color.key)}
+                            onClick={() =>
+                              patchTrack(track.id, {
+                                color: track.color === color.id ? 0 : color.id,
+                              })
+                            }
+                          />
+                        ))}
+                      </div>
+                      <div
+                        className="id3-stars"
+                        role="radiogroup"
+                        aria-label={t("builder.row.starsAria", {
+                          name: track.name,
+                          n: track.rating ?? 0,
+                        })}
+                      >
+                        <span>{t("builder.row.starsLabel")}</span>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            className="id3-star"
+                            aria-pressed={(track.rating ?? 0) >= n}
+                            title={t("builder.row.starsAria", { name: track.name, n })}
+                            onClick={() =>
+                              patchTrack(track.id, {
+                                rating: track.rating === n ? 0 : n,
+                              })
+                            }
+                          >
+                            {(track.rating ?? 0) >= n ? "★" : "☆"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="manual-comment">
                       <span>{t("builder.row.mp3Comment")}</span>
                       <textarea
                         value={mp3CommentValue(track)}
@@ -6244,6 +6333,20 @@ export function SetBuilder() {
                         }
                       />
                     </label>
+                    {track.filePath?.trim() ? (
+                      <div className="id3-write-row">
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          title={t("builder.row.writeTagsTip")}
+                          onClick={() => void writeTrackTags(track)}
+                        >
+                          {t("builder.row.writeTags")}
+                        </button>
+                        <span className="id3-write-hint">{t("builder.row.writeTagsHint")}</span>
+                      </div>
+                    ) : null}
+                    </details>
                     <label className="manual-comment">
                       <span>{t("builder.row.setNote")}</span>
                       <textarea
@@ -6362,19 +6465,6 @@ export function SetBuilder() {
                         </label>
                       </div>
                     </div>
-                    {track.filePath?.trim() ? (
-                      <div className="id3-write-row">
-                        <button
-                          type="button"
-                          className="btn ghost"
-                          title={t("builder.row.writeTagsTip")}
-                          onClick={() => void writeTrackTags(track)}
-                        >
-                          {t("builder.row.writeTags")}
-                        </button>
-                        <span className="id3-write-hint">{t("builder.row.writeTagsHint")}</span>
-                      </div>
-                    ) : null}
                     </details>
                   </div>
                 </li>

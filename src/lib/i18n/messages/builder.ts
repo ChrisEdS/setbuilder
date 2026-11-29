@@ -594,6 +594,15 @@ const de = {
   "builder.row.setNotePlaceholder": "Cue, Vocal rein, Floor-Notiz…",
   "builder.row.setNoteTip":
     "Nur für dieses Set in SETBUILDER. Wird nicht in die MP3-Tags geschrieben — anders als der Kommentar in rekordbox.",
+  "builder.row.mp3Tags": "MP3-Tags",
+  "builder.row.mp3TagsTip":
+    "Felder, die rekordbox beim nächsten Laden oder über „Tags neu laden“ aus der Datei liest.",
+  "builder.row.genreLabel": "Genre",
+  "builder.row.genreAria": "Genre für {name}",
+  "builder.row.colorLabel": "Farbe",
+  "builder.row.colorAria": "Farbe für {name}",
+  "builder.row.starsLabel": "Sterne",
+  "builder.row.starsAria": "{n} Sterne für {name}",
   "builder.row.titleLabel": "Titel",
   "builder.row.titleAria": "Titel für {name}",
   "builder.row.artistLabel": "Interpret",
@@ -606,9 +615,9 @@ const de = {
     "COMM-Frame der MP3. Energy N steht hier, sobald ein Level gesetzt ist — wie Mixed In Key. Die Set/Mix-Notiz bleibt nur im Set.",
   "builder.row.writeTags": "In MP3 schreiben",
   "builder.row.writeTagsTip":
-    "Schreibt Titel, Interpret, Album, Kommentar, Key, BPM und Energy in die MP3 auf dem Stick.",
+    "Schreibt Titel, Interpret, Album, Genre, Kommentar, Farbe, Sterne, Key, BPM und Energy in die MP3. rekordbox übernimmt sie beim nächsten Laden oder über „Tags neu laden“.",
   "builder.row.writeTagsHint":
-    "CDJ und rekordbox lesen die Anzeige oft aus der Stick-Datenbank, nicht live aus den ID3-Tags.",
+    "In rekordbox: Rechtsklick → Tags neu laden. CDJ zeigt weiter die Stick-Datenbank, bis die Datei neu exportiert wird.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM für {name}",
   "builder.row.keyOption": "Key",
@@ -1497,6 +1506,15 @@ const en: Record<keyof typeof de, string> = {
   "builder.row.setNotePlaceholder": "Cue, vocal in, floor note…",
   "builder.row.setNoteTip":
     "Only for this set in SETBUILDER. Not written to MP3 tags — unlike the comment in rekordbox.",
+  "builder.row.mp3Tags": "MP3 tags",
+  "builder.row.mp3TagsTip":
+    "Fields rekordbox reads from the file on the next load or Reload Tags.",
+  "builder.row.genreLabel": "Genre",
+  "builder.row.genreAria": "Genre for {name}",
+  "builder.row.colorLabel": "Color",
+  "builder.row.colorAria": "Color for {name}",
+  "builder.row.starsLabel": "Stars",
+  "builder.row.starsAria": "{n} stars for {name}",
   "builder.row.titleLabel": "Title",
   "builder.row.titleAria": "Title for {name}",
   "builder.row.artistLabel": "Artist",
@@ -1509,9 +1527,9 @@ const en: Record<keyof typeof de, string> = {
     "MP3 COMM frame. Energy N appears here once a level is set — same as Mixed In Key. The set/mix note stays in the set only.",
   "builder.row.writeTags": "Write to MP3",
   "builder.row.writeTagsTip":
-    "Writes title, artist, album, comment, key, BPM and energy into the MP3 on the stick.",
+    "Writes title, artist, album, genre, comment, color, stars, key, BPM and energy into the MP3. rekordbox picks them up on the next load or Reload Tags.",
   "builder.row.writeTagsHint":
-    "CDJs and rekordbox often read the display from the stick database, not live from ID3 tags.",
+    "In rekordbox: right-click → Reload Tags. The CDJ still shows the stick database until the file is exported again.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM for {name}",
   "builder.row.keyOption": "Key",

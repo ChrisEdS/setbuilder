@@ -3,9 +3,24 @@ import {
   parseEnergyField,
   parseEnergyLevel,
 } from "@/lib/energy";
+import { rekordboxColorFromAttribute } from "@/lib/rekordbox-pdb";
 
 const ENERGY_DESCRIPTION = "EnergyLevel";
+const COLOR_DESCRIPTION = "COLOR";
+const POPM_EMAIL = "Windows Media Player 9 Series";
 const GROW_PADDING = 512;
+
+/** rekordbox XML Colour values. Reload Tags / next collection load maps these to the eight crate colors. */
+const REKORDBOX_COLOR_ID3: Record<number, string> = {
+  1: "0xFF007F",
+  2: "0xFF0000",
+  3: "0xFFA500",
+  4: "0xFFFF00",
+  5: "0x00FF00",
+  6: "0x25FDE9",
+  7: "0x0000FF",
+  8: "0x660099",
+};
 
 /** TXXX descriptions Mixed In Key / SETBUILDER / similar tools use for Energy. */
 function isEnergyUserText(description: string): boolean {
@@ -85,6 +100,9 @@ export function readId3Fields(data: Uint8Array): {
   artist: string | null;
   album: string | null;
   comment: string | null;
+  genre: string | null;
+  rating: number | null;
+  color: number | null;
   energyLevel: string | null;
 } {
   const tag = readTag(data);
@@ -92,22 +110,35 @@ export function readId3Fields(data: Uint8Array): {
   let artist: string | null = null;
   let album: string | null = null;
   let comment: string | null = null;
+  let genre: string | null = null;
+  let rating: number | null = null;
+  let color: number | null = null;
   let energyLevel: string | null = null;
   for (const frame of tag.frames) {
     const body = logicalBody(tag.version, frame);
     if (frame.id === "TIT2" && title === null) title = readTextFrame(body);
     if (frame.id === "TPE1" && artist === null) artist = readTextFrame(body);
     if (frame.id === "TALB" && album === null) album = readTextFrame(body);
+    if (frame.id === "TCON" && genre === null) genre = readTextFrame(body);
     if (frame.id === "COMM" && comment === null) {
       const field = readComm(body);
       if (field?.description === "") comment = field.text;
     }
-    if (frame.id === "TXXX" && energyLevel === null) {
+    if (frame.id === "POPM" && rating === null) {
+      const field = readPopm(body);
+      if (field && isOurPopm(field.email)) rating = starsFromPopm(field.rating);
+    }
+    if (frame.id === "TXXX") {
       const field = readTxxx(body);
-      if (field?.description === ENERGY_DESCRIPTION) energyLevel = field.value;
+      if (field?.description === ENERGY_DESCRIPTION && energyLevel === null) {
+        energyLevel = field.value;
+      }
+      if (field && isColorUserText(field.description) && color === null) {
+        color = rekordboxColorFromAttribute(field.value) ?? null;
+      }
     }
   }
-  return { title, artist, album, comment, energyLevel };
+  return { title, artist, album, comment, genre, rating, color, energyLevel };
 }
 
 /**
@@ -217,6 +248,11 @@ export type TagSelection = {
   artist?: string;
   album?: string;
   comment?: string;
+  genre?: string;
+  /** rekordbox stars 0–5. Written as POPM 0/51/102/153/204/255. */
+  rating?: number;
+  /** rekordbox color 0–8. 0 removes TXXX COLOR. */
+  color?: number;
 };
 
 export function writeEnergy(data: Uint8Array, energy: number): Uint8Array {
@@ -232,6 +268,9 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
   const writesArtist = fields.artist != null;
   const writesAlbum = fields.album != null;
   const writesComment = fields.comment != null;
+  const writesGenre = fields.genre != null;
+  const writesRating = fields.rating != null;
+  const writesColor = fields.color != null;
   if (
     !writesEnergy &&
     !writesOpenKey &&
@@ -240,7 +279,10 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
     !writesTitle &&
     !writesArtist &&
     !writesAlbum &&
-    !writesComment
+    !writesComment &&
+    !writesGenre &&
+    !writesRating &&
+    !writesColor
   ) {
     throw new Error("Choose at least one tag to write");
   }
@@ -254,6 +296,20 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
   }
   if (writesBpm && (!Number.isFinite(fields.bpm) || fields.bpm! <= 0)) {
     throw new Error("BPM must be a positive number");
+  }
+  if (
+    writesRating &&
+    (!Number.isInteger(fields.rating) ||
+      fields.rating! < 0 ||
+      fields.rating! > 5)
+  ) {
+    throw new Error("Rating must be an integer from 0 to 5");
+  }
+  if (
+    writesColor &&
+    (!Number.isInteger(fields.color) || fields.color! < 0 || fields.color! > 8)
+  ) {
+    throw new Error("Color must be an integer from 0 to 8");
   }
   const parsed = readTag(data);
   const frames = updateFrames(parsed.version, parsed.frames, fields);
@@ -274,6 +330,9 @@ function updateFrames(
   const writesArtist = fields.artist != null;
   const writesAlbum = fields.album != null;
   const writesComment = fields.comment != null;
+  const writesGenre = fields.genre != null;
+  const writesRating = fields.rating != null;
+  const writesColor = fields.color != null;
   const storeMusicalSeparately = writesOpenKey && writesMusical;
   const tkeyValue = writesOpenKey
     ? fields.openKey!
@@ -288,6 +347,9 @@ function updateFrames(
   let wroteTitle = false;
   let wroteArtist = false;
   let wroteAlbum = false;
+  let wroteGenre = false;
+  let wroteRating = false;
+  let wroteColor = false;
   const next: StoredFrame[] = [];
 
   for (const frame of frames) {
@@ -336,6 +398,21 @@ function updateFrames(
         "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
       );
     }
+    if (protectedFrame && writesGenre && frame.id === "TCON") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesRating && frame.id === "POPM") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesColor && frame.id === "TXXX") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
 
     const body = logicalBody(version, frame);
     if (frame.id === "TXXX") {
@@ -363,6 +440,14 @@ function updateFrames(
             ),
           );
           wroteMusical = true;
+        }
+        continue;
+      }
+      if (writesColor && field && isColorUserText(field.description)) {
+        const hex = colorTagValue(fields.color!);
+        if (hex && !wroteColor) {
+          next.push(makeFrame(version, "TXXX", buildTxxx(COLOR_DESCRIPTION, hex)));
+          wroteColor = true;
         }
         continue;
       }
@@ -399,6 +484,29 @@ function updateFrames(
         wroteAlbum = true;
       }
       continue;
+    }
+    if (writesGenre && frame.id === "TCON") {
+      if (!wroteGenre) {
+        next.push(makeFrame(version, "TCON", buildText(fields.genre!)));
+        wroteGenre = true;
+      }
+      continue;
+    }
+    if (writesRating && frame.id === "POPM") {
+      const field = readPopm(body);
+      if (field && isOurPopm(field.email)) {
+        if (!wroteRating) {
+          next.push(
+            makeFrame(
+              version,
+              "POPM",
+              buildPopm(POPM_EMAIL, popmFromStars(fields.rating!)),
+            ),
+          );
+          wroteRating = true;
+        }
+        continue;
+      }
     }
     if (writesKey && frame.id === "TKEY") {
       if (!wroteTkey) {
@@ -444,6 +552,24 @@ function updateFrames(
   if (writesAlbum && !wroteAlbum) {
     next.push(makeFrame(version, "TALB", buildText(fields.album!)));
   }
+  if (writesGenre && !wroteGenre) {
+    next.push(makeFrame(version, "TCON", buildText(fields.genre!)));
+  }
+  if (writesRating && !wroteRating) {
+    next.push(
+      makeFrame(
+        version,
+        "POPM",
+        buildPopm(POPM_EMAIL, popmFromStars(fields.rating!)),
+      ),
+    );
+  }
+  if (writesColor && !wroteColor) {
+    const hex = colorTagValue(fields.color!);
+    if (hex) {
+      next.push(makeFrame(version, "TXXX", buildTxxx(COLOR_DESCRIPTION, hex)));
+    }
+  }
   if (writesKey && !wroteTkey)
     next.push(makeFrame(version, "TKEY", buildText(tkeyValue)));
   if (storeMusicalSeparately && !wroteMusical) {
@@ -465,6 +591,53 @@ function musicalKeyCode(label: string): string {
 function formatTempo(bpm: number): string {
   const rounded = Math.round(bpm * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function isColorUserText(description: string): boolean {
+  const folded = description.trim().toLowerCase();
+  return folded === "color" || folded === "colour";
+}
+
+function isOurPopm(email: string): boolean {
+  const folded = email.trim().toLowerCase();
+  return (
+    folded === "" ||
+    folded === "windows media player 9 series" ||
+    folded === "rekordbox"
+  );
+}
+
+function popmFromStars(stars: number): number {
+  const n = Math.min(5, Math.max(0, Math.round(stars)));
+  if (n <= 0) return 0;
+  if (n >= 5) return 255;
+  return n * 51;
+}
+
+function starsFromPopm(rating: number): number {
+  if (!Number.isFinite(rating) || rating <= 0) return 0;
+  if (rating >= 255) return 5;
+  return Math.min(5, Math.max(0, Math.round(rating / 51)));
+}
+
+function colorTagValue(color: number): string | null {
+  return REKORDBOX_COLOR_ID3[color] ?? null;
+}
+
+function readPopm(body: Uint8Array): { email: string; rating: number } | null {
+  let end = 0;
+  while (end < body.length && body[end] !== 0) end += 1;
+  if (end + 1 >= body.length) return null;
+  return { email: latin1(body.subarray(0, end)), rating: body[end + 1] };
+}
+
+function buildPopm(email: string, rating: number): Uint8Array {
+  const mail = latin1Bytes(email);
+  const body = new Uint8Array(mail.length + 1 + 1 + 4);
+  body.set(mail, 0);
+  body[mail.length] = 0;
+  body[mail.length + 1] = rating & 0xff;
+  return body;
 }
 
 function buildText(value: string): Uint8Array {

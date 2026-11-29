@@ -189,6 +189,9 @@ export function sourcePoolFromStickSet(set: RekordboxStickSet): SourcePoolTrack[
     name: track.title,
     artists: [track.artist || "Unknown"],
     album: track.album || "rekordbox",
+    genre: track.genre || "",
+    rating: track.rating,
+    color: track.color,
     durationMs: track.durationMs,
     uri: track.filePath || `rekordbox:${track.id}`,
     externalUrl: "",
@@ -395,13 +398,19 @@ export function rehydrateStickCovers(draft: SetDraft, library: StickTrack[]): Se
         : undefined;
     const bpm = track.bpm || hit.bpm;
     const keyCamelot = track.keyCamelot || hit.keyCamelot;
+    const genre = track.genre || hit.genre || "";
+    const rating = track.rating ?? hit.rating;
+    const color = track.color ?? hit.color;
     if (
       imageUrl === track.imageUrl &&
       (hit.filePath || "") === (track.filePath || "") &&
       energyLevel === track.energyLevel &&
       energySource === track.energySource &&
       bpm === track.bpm &&
-      keyCamelot === track.keyCamelot
+      keyCamelot === track.keyCamelot &&
+      genre === (track.genre || "") &&
+      rating === track.rating &&
+      color === track.color
     ) {
       return track;
     }
@@ -414,6 +423,9 @@ export function rehydrateStickCovers(draft: SetDraft, library: StickTrack[]): Se
       energySource,
       bpm,
       keyCamelot,
+      genre,
+      rating,
+      color,
     };
   });
   return changed ? { ...draft, tracks } : draft;
@@ -666,6 +678,9 @@ export function libraryTrackToSetTrack(
     name: row.title,
     artists: [row.artist || "Unknown"],
     album: stick?.album || "rekordbox",
+    genre: stick?.genre || "",
+    rating: stick?.rating,
+    color: stick?.color,
     durationMs: stick?.durationMs ?? 0,
     uri: stick?.filePath || `rekordbox:${slug}`,
     externalUrl: "",
@@ -699,6 +714,9 @@ function toSetTrack(
     name: track.title,
     artists: [track.artist || "Unknown"],
     album: track.album || "rekordbox",
+    genre: track.genre || "",
+    rating: track.rating,
+    color: track.color,
     durationMs: track.durationMs,
     uri: track.filePath || `rekordbox:${track.id}`,
     externalUrl: "",

@@ -455,6 +455,9 @@ test("writeTags replaces title, artist and album and leaves audio and foreign fr
     artist: "DJ Test",
     album: "Nachtlinie",
     comment: "Intro | Energy 3",
+    genre: null,
+    rating: null,
+    color: null,
     energyLevel: "3",
   });
   assert.equal(latinText(frameBody(output, "TKEY")), "8A");
@@ -481,10 +484,56 @@ test("writeTags leaves key and BPM alone when only the title is written", () => 
   assert.equal(readId3Fields(output).title, "Neu");
   assert.equal(latinText(frameBody(output, "TKEY")), "11B");
   assert.equal(latinText(frameBody(output, "TBPM")), "100");
+  assert.equal(readId3Fields(output).genre, null);
+  assert.equal(readId3Fields(output).rating, null);
+  assert.equal(readId3Fields(output).color, null);
   assert.deepEqual(readEnergyFields(output), {
     energyLevel: "4",
     comment: "Intro | Energy 4",
   });
+});
+
+test("writeTags writes genre, rekordbox stars and color so Reload Tags can pick them up", () => {
+  const output = writeTags(libraryTag(), {
+    genre: "Melodic Techno",
+    rating: 4,
+    color: 2,
+  });
+  const fields = readId3Fields(output);
+  assert.equal(fields.genre, "Melodic Techno");
+  assert.equal(fields.rating, 4);
+  assert.equal(fields.color, 2);
+  assert.equal(latinText(frameBody(output, "TCON")), "Melodic Techno");
+  const popm = frameBody(output, "POPM");
+  assert.equal(String.fromCharCode(...popm.subarray(0, popm.indexOf(0))), "Windows Media Player 9 Series");
+  assert.equal(popm[popm.indexOf(0) + 1], 204);
+  const color = readId3(output).frames.find((item) => {
+    if (item.id !== "TXXX") return false;
+    const body = item.body;
+    return String.fromCharCode(...body.subarray(1, body.indexOf(0, 1))) === "COLOR";
+  });
+  assert.ok(color);
+  const colorText = String.fromCharCode(...color!.body.subarray(1));
+  assert.ok(colorText.startsWith("COLOR"));
+  assert.ok(colorText.includes("0xFF0000"));
+  assert.equal(latinText(frameBody(output, "TKEY")), "8A");
+  assert.deepEqual([...readId3(output).audio], audio);
+});
+
+test("writeTags clears rekordbox color and writes zero stars", () => {
+  const tagged = writeTags(libraryTag(), { rating: 5, color: 1 });
+  const output = writeTags(tagged, { rating: 0, color: 0 });
+  assert.equal(readId3Fields(output).rating, 0);
+  assert.equal(readId3Fields(output).color, null);
+  assert.equal(
+    readId3(output).frames.some((item) => {
+      if (item.id !== "TXXX") return false;
+      const body = item.body;
+      const end = body.indexOf(0, 1);
+      return String.fromCharCode(...body.subarray(1, end === -1 ? body.length : end)) === "COLOR";
+    }),
+    false,
+  );
 });
 
 test("artworkFromId3 prefers the front cover APIC frame", () => {

@@ -198,6 +198,15 @@ export function normalizeDraftTrack(value: unknown): SetTrack | null {
     name: raw.name,
     artists: strings(raw.artists),
     album: text(raw.album),
+    genre: typeof raw.genre === "string" ? raw.genre : undefined,
+    rating:
+      typeof raw.rating === "number" && Number.isFinite(raw.rating)
+        ? raw.rating
+        : undefined,
+    color:
+      typeof raw.color === "number" && Number.isFinite(raw.color)
+        ? raw.color
+        : undefined,
     durationMs: finite(raw.durationMs),
     uri: text(raw.uri),
     externalUrl: text(raw.externalUrl),
@@ -266,6 +275,15 @@ function normalizePoolTrack(value: unknown): SourcePoolTrack | null {
     name: raw.name,
     artists: strings(raw.artists),
     album: text(raw.album),
+    genre: typeof raw.genre === "string" ? raw.genre : undefined,
+    rating:
+      typeof raw.rating === "number" && Number.isFinite(raw.rating)
+        ? raw.rating
+        : undefined,
+    color:
+      typeof raw.color === "number" && Number.isFinite(raw.color)
+        ? raw.color
+        : undefined,
     durationMs: finite(raw.durationMs),
     uri: text(raw.uri),
     externalUrl: text(raw.externalUrl),
