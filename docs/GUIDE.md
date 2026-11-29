@@ -2,7 +2,7 @@
 
 [Deutsch](GUIDE.de.md) · **English** · [README](../README.md)
 
-**Version 5.5.1.** Screenshots show the English interface in Chrome. **DE** / **EN** at the top right switches the labels. The German manual follows the same steps.
+**Version 5.5.2.** Screenshots show the English interface in Chrome. **DE** / **EN** at the top right switches the labels. The German manual follows the same steps.
 
 The desktop app (port **4317**) is what you normally install. If you run from the repo with `npm run dev`, use port **4327**.
 
@@ -25,7 +25,7 @@ The desktop app (port **4317**) is what you normally install. If you run from th
 1. Plug in your rekordbox USB stick.
 2. Open **Load stick & prepare** at the top of the screen.
 3. If the stick is recognized, SETBUILDER loads it without a folder dialog. If a dialog appears, choose the stick (the rekordbox export), not a folder that only holds music files.
-4. Wait until the library is ready. You can filter by stars, color, genre, and comment. Playlist names open as a list under the search field.
+4. Wait until the library is ready. **Reading…** drops as soon as playlists and the track list are in; covers and analysis catch up after. You can filter by stars, color, genre, and comment. Playlist names open as a list under the search field.
 5. Watch the status strip on the stick panel — it tells you whether the stick is ready for your player.
    - **Amber** — playlists are ready for CDJ-3000 and XDJ-XZ. Newer players (CDJ-3000X, XDJ-AZ, OPUS-QUAD) may still show an older second library. **Open rekordbox** only launches the app; eject the stick **there**, then **Check again**. If the library is missing and a backup is in SETBUILDER-Backup: **Prepare for player**. Nothing is deleted.
    - **Green** — the stick database is readable, including for newer players.
@@ -45,7 +45,7 @@ Under **Build set**, **Start with a playlist** lists the playlists on the stick.
 2. Pick a playlist and tap **Load as set**.
 3. If the set already has titles, choose **Replace** (overwrite once, with **Undo**), **Merge** (keep the set and add missing titles only), or **Cancel**.
 4. The playlist order becomes your set list. Keys and BPM stay as on the stick.
-5. Energy 1–10: the lightning left of **Load as set** reads tags or measures **that playlist** without loading it as a set. **Write to MP3** stores the level in the file (key, BPM, and audio stay). Green means every file has a level; amber plus a count (`40/55`) means some still lack one. Empty playlists have no lightning. The 1–10 tick meter is per title in the setlist, not on the playlist.
+5. Energy 1–10: the lightning left of **Load as set** reads tags or measures **that playlist** without loading it as a set. **Write to MP3** stores the level in the file (key, BPM, and audio stay). Green means every file has a level; amber plus a count (`40/55`) means some still lack one. Empty playlists have no lightning. The 1–10 tick meter is per title in the setlist, not on the playlist. The **Energy queue** bar collapses by default; expand it to see every job, and **Cancel** stops a waiting or running measure before the next file write.
 
 At the top, the **brief** sets:
 
@@ -74,7 +74,7 @@ The status line under the set shows **playing time** and the slot. **Playing tim
 
 4. Under **When adding**, choose where the next title lands: after a title you pick, at the end, or **Auto** (after the best follow in key, BPM, and energy — first in its phase, then anywhere).
 
-5. **Fit to slot** shortens the set if playing time is over the slot (moved titles go to alternatives) or fills from alternatives and the playlist pool if it is short. Opener, closer, and pins stay put.
+5. **Fit to slot** shortens the set if playing time is over the slot (moved titles go to alternatives) or fills from alternatives and the playlist pool if it is short. Opener, closer, and pins stay put. Titles in that undo list play in the same player as the setlist.
 
 6. Open **How this works** in the app anytime — it matches this manual.
 

@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](GUIDE.md) · [README](../README.de.md)
 
-**Version 5.5.1.** Die Screenshots zeigen die englische Oberfläche in Chrome. **DE** / **EN** oben rechts schaltet die Beschriftungen. Die englische Anleitung folgt denselben Schritten.
+**Version 5.5.2.** Die Screenshots zeigen die englische Oberfläche in Chrome. **DE** / **EN** oben rechts schaltet die Beschriftungen. Die englische Anleitung folgt denselben Schritten.
 
 Die Desktop-App (Port **4317**) ist der normale Weg. Wer aus dem Repo mit `npm run dev` startet, nutzt Port **4327**.
 
@@ -25,7 +25,7 @@ Die Desktop-App (Port **4317**) ist der normale Weg. Wer aus dem Repo mit `npm r
 1. Schließe deinen rekordbox-USB-Stick an.
 2. Öffne oben **Stick laden & vorbereiten**.
 3. Erkennt SETBUILDER den Stick, lädt er ohne Ordner-Dialog. Zeigt sich ein Dialog: den Stick wählen (den rekordbox-Export), nicht einen Ordner, der nur Musikdateien enthält.
-4. Warte, bis die Bibliothek bereit ist. Du kannst nach Sternen, Farbe, Genre und Kommentar filtern. Playlist-Namen öffnen als Liste unter dem Suchfeld.
+4. Warte, bis die Bibliothek bereit ist. **Reading…** endet, sobald Playlists und die Titelliste da sind; Cover und Analyse kommen danach. Du kannst nach Sternen, Farbe, Genre und Kommentar filtern. Playlist-Namen öffnen als Liste unter dem Suchfeld.
 5. Achte auf den Statusstreifen am Stick — er sagt, ob der Stick für deinen Player bereit ist.
    - **Gelb** — Playlists sind bereit für CDJ-3000 und XDJ-XZ. Neuere Player (CDJ-3000X, XDJ-AZ, OPUS-QUAD) können noch eine ältere zweite Bibliothek zeigen. **rekordbox öffnen** startet nur die App; wirf den Stick **dort** aus, dann **Erneut prüfen**. Fehlt die Bibliothek und liegt eine Sicherung in SETBUILDER-Backup: **Für Player vorbereiten**. Nichts wird gelöscht.
    - **Grün** — die Stick-Datenbank ist lesbar, auch für neuere Player.
@@ -45,7 +45,7 @@ Unter **Set bauen** listet **Mit einer Playlist starten** die Playlists auf dem 
 2. Wählst du eine Playlist, tippst du auf **Als Set laden**.
 3. Hat das Set schon Titel: **Ersetzen** (einmal überschreiben, mit **Rückgängig**), **Zusammenführen** (Set behalten, nur fehlende Titel anhängen) oder **Abbrechen**.
 4. Die Playlist-Reihenfolge wird deine Setliste. Key und BPM bleiben wie auf dem Stick.
-5. Energie 1–10: der Blitz links neben **Als Set laden** liest Tags oder misst **diese Playlist**, ohne sie als Set zu laden. **In MP3 schreiben** legt das Level in die Datei (Key, BPM und Audio bleiben). Grün heißt: jede Datei hat ein Level; Amber plus Zahl (`40/55`) heißt, es fehlen noch welche. Leere Playlists haben keinen Blitz. Das 1–10-Meter gilt pro Titel in der Setliste, nicht auf der Playlist.
+5. Energie 1–10: der Blitz links neben **Als Set laden** liest Tags oder misst **diese Playlist**, ohne sie als Set zu laden. **In MP3 schreiben** legt das Level in die Datei (Key, BPM und Audio bleiben). Grün heißt: jede Datei hat ein Level; Amber plus Zahl (`40/55`) heißt, es fehlen noch welche. Leere Playlists haben keinen Blitz. Das 1–10-Meter gilt pro Titel in der Setliste, nicht auf der Playlist. Die **Energy-Warteschlange** ist standardmäßig eine Zeile; aufklappen zeigt jeden Job, **Abbrechen** stoppt wartende und laufende Messungen vor dem nächsten Dateischreiben.
 
 Oben setzt der **Brief**:
 
@@ -74,7 +74,7 @@ Die Statuszeile unter dem Set zeigt **Spielzeit** und Slot. **Spielzeit** ist di
 
 4. Unter **Beim Hinzufügen** wählst du, wo der nächste Titel landet: hinter einem Titel deiner Wahl, am Ende oder **Automatisch** (hinter dem besten Follow in Key, BPM und Energie — zuerst in seiner Phase, dann überall).
 
-5. **Auf Slot setzen** kürzt, wenn die Spielzeit über dem Slot liegt (Titel wandern zu Alternativen), oder füllt aus Alternativen und dem Playlist-Pool, wenn es zu kurz ist. Opener, Closer und Pins bleiben.
+5. **Auf Slot setzen** kürzt, wenn die Spielzeit über dem Slot liegt (Titel wandern zu Alternativen), oder füllt aus Alternativen und dem Playlist-Pool, wenn es zu kurz ist. Opener, Closer und Pins bleiben. Titel in dieser Undo-Liste spielen im selben Player wie die Setliste.
 
 6. **So ist es gedacht** in der App passt zu dieser Anleitung.
 

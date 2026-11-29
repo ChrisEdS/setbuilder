@@ -1,8 +1,10 @@
 import { LocalizedError } from "@/lib/i18n/error";
-import { readRekordboxStick, type RekordboxStickRead } from "@/lib/rekordbox-stick";
+import type { PdbLibrary } from "@/lib/rekordbox-pdb";
+import { readRekordboxStick, stickReadFromPdb, type RekordboxStickRead } from "@/lib/rekordbox-stick";
 import { forgetStickFiles, rememberStickFiles } from "@/lib/stick-audio";
 import { getStickFile, readBlobBuffer } from "@/lib/stick-busy";
 import { findStickDatabase, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
+import { isSafeVolumeName } from "@/lib/stick-volumes";
 import { STICK_IDB_NAME, STICK_IDB_NAME_LEGACY } from "@/lib/storage-keys";
 
 export type PersistableDir = DirLike & {
@@ -201,6 +203,9 @@ export async function resolveStickFile(root: DirLike, filePath: string): Promise
 }
 
 export async function hydrateStickMedia(root: DirLike, paths: string[]): Promise<number> {
+  // Desktop volumes serve audio and artwork by path. Pulling every set file
+  // into a File here would download whole MP3s before the library is Ready.
+  if (isSafeVolumeName(root.name ?? "")) return 0;
   const unique = [...new Set(paths.filter(Boolean))];
   const files: File[] = [];
   for (const path of unique) {
@@ -212,6 +217,52 @@ export async function hydrateStickMedia(root: DirLike, paths: string[]): Promise
 }
 
 const stickReads = new WeakMap<DirLike, Promise<RekordboxStickRead>>();
+
+type LocalPdbRead = { size: number; mtimeMs: number; read: RekordboxStickRead };
+const localPdbReads = new Map<string, LocalPdbRead>();
+
+type DesktopPdbPayload = {
+  library?: PdbLibrary | null;
+  unchanged?: boolean;
+  cached?: boolean;
+  pdbBytes: number;
+  pdbMtimeMs: number;
+  pdbRelative: string;
+};
+
+function isPdbLibrary(value: unknown): value is PdbLibrary {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      Array.isArray((value as PdbLibrary).tracks) &&
+      Array.isArray((value as PdbLibrary).playlists),
+  );
+}
+
+async function fetchDesktopPdbLibrary(
+  name: string,
+  known?: { size: number; mtimeMs: number },
+): Promise<DesktopPdbPayload | null> {
+  if (typeof fetch === "undefined") return null;
+  try {
+    const response = await fetch("/api/desktop/volume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        op: "pdb-library",
+        name,
+        size: known?.size,
+        mtimeMs: known?.mtimeMs,
+      }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as DesktopPdbPayload;
+    if (typeof body.pdbBytes !== "number" || typeof body.pdbMtimeMs !== "number") return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
 
 async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead> {
   const persistable = root as PersistableDir;
@@ -225,8 +276,32 @@ async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead
       "Kein Lesezugriff auf diesen Ordner. Im Dialog erlauben oder die Datei export.pdb wählen.",
     );
   }
+  const volumeName = root.name?.trim() ?? "";
+  if (isSafeVolumeName(volumeName)) {
+    const cached = localPdbReads.get(volumeName);
+    const payload = await fetchDesktopPdbLibrary(
+      volumeName,
+      cached ? { size: cached.size, mtimeMs: cached.mtimeMs } : undefined,
+    );
+    if (payload?.unchanged && cached) return cached.read;
+    if (payload && isPdbLibrary(payload.library)) {
+      const read = stickReadFromPdb(payload.library, `${volumeName}/${payload.pdbRelative}`);
+      localPdbReads.set(volumeName, {
+        size: payload.pdbBytes,
+        mtimeMs: payload.pdbMtimeMs,
+        read,
+      });
+      return read;
+    }
+  }
   const location = await findStickDatabase(root);
-  const buffer = await readBlobBuffer(await getStickFile(location.file));
+  const blob = await getStickFile(location.file);
+  const size = blob.size;
+  const mtimeMs = blob.lastModified ?? 0;
+  const cacheKey = `${volumeName || "stick"}:${size}:${mtimeMs}`;
+  const local = localPdbReads.get(cacheKey);
+  if (local && local.size === size && local.mtimeMs === mtimeMs) return local.read;
+  const buffer = await readBlobBuffer(blob);
   const file = new File([buffer], "export.pdb");
   try {
     Object.defineProperty(file, "webkitRelativePath", {
@@ -236,7 +311,9 @@ async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead
   } catch {
     /* ignore */
   }
-  return readRekordboxStick([file]);
+  const read = await readRekordboxStick([file]);
+  localPdbReads.set(cacheKey, { size, mtimeMs, read });
+  return read;
 }
 
 /** One in-flight read per folder. Launch reads the stick from two places at once. */

@@ -90,7 +90,7 @@ import {
   subscribeStickHandle,
   type PersistableDir,
 } from "@/lib/stick-session";
-import { savedVolumeHandle } from "@/lib/stick-volume-client";
+import { desktopVolumeName, savedVolumeHandle } from "@/lib/stick-volume-client";
 import { probeStickAlive } from "@/lib/stick-alive";
 import {
   getStickFilesEpoch,
@@ -117,6 +117,8 @@ import { analyzeFileEnergy } from "@/lib/openkey/client";
 import {
   enqueueWork,
   getWorkQueueSnapshot,
+  isRunningWorkCancelled,
+  isWorkCancelled,
   yieldToUi,
   type WorkJob,
 } from "@/lib/work-queue";
@@ -921,6 +923,9 @@ export function SetBuilder() {
   // note stays inside the open player; this only starts the walk.
   useEffect(() => {
     if (draft.tracks.length === 0) return;
+    // Wait until export.pdb is applied. Walking USBANLZ on the same stick
+    // while Reading would stall the database read.
+    if (libraryRows.length === 0 && stickSets.length === 0) return;
     let cancelled = false;
     const volume = savedVolumeHandle();
     if (volume) {
@@ -937,7 +942,7 @@ export function SetBuilder() {
     return () => {
       cancelled = true;
     };
-  }, [draft.tracks.length, stickHandleEpoch, stickReady]);
+  }, [draft.tracks.length, stickHandleEpoch, stickReady, libraryRows.length, stickSets.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -967,35 +972,29 @@ export function SetBuilder() {
         // Library + playlists together — otherwise Build stays empty until Choose.
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
         setStickSets(stick.sets);
-        await mergeStickFilesIntoDraft(stick.library, (done, total) => {
-          if (!cancelled && stickJob.current === job && total > 0) {
-            setStatus(t("builder.stick.tags", { done, total }));
-          }
-        });
-        if (cancelled || stickJob.current !== job) {
-          finish(null);
-          return;
-        }
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         setStickReady(true);
-        const targets = readStoredDraft().tracks.filter(
-          (track) => Boolean(track.filePath?.trim()) && !hasKnownEnergy(track),
-        );
-        if (targets.length) {
-          finish(null);
-          // Do not await: energy would hold the work queue and keep the stick pane on Reading.
-          void runEnergyScan(targets, {
-            write: false,
-            writeRoot: null,
-            reuseTags: true,
-            root: handle,
-            active: () => !cancelled && stickJob.current === job,
-            setId: lastLoadedStickSetId.current,
-          });
-        } else {
-          finish(t("builder.stick.ready"));
-        }
+        finish(t("builder.stick.ready"));
+        // Covers / ID3 / energy fill in after Ready. Awaiting them kept the
+        // stick pane on Reading while whole MP3s were pulled off the USB stick.
+        void mergeStickFilesIntoDraft(stick.library)
+          .then(() => {
+            if (cancelled || stickJob.current !== job) return;
+            const targets = readStoredDraft().tracks.filter(
+              (track) => Boolean(track.filePath?.trim()) && !hasKnownEnergy(track),
+            );
+            if (!targets.length) return;
+            void runEnergyScan(targets, {
+              write: false,
+              writeRoot: null,
+              reuseTags: true,
+              root: handle,
+              active: () => !cancelled && stickJob.current === job,
+              setId: lastLoadedStickSetId.current,
+            });
+          })
+          .catch(() => undefined);
       } catch {
         finish(null);
       }
@@ -1027,7 +1026,10 @@ export function SetBuilder() {
   }, [libraryRows.length]);
 
   function queueHeavy(run: () => Promise<void>, job: WorkJob): Promise<void> {
-    return enqueueWork(run, job);
+    return enqueueWork(run, job).catch((error) => {
+      if (isWorkCancelled(error)) return;
+      throw error;
+    });
   }
 
   function beginWork(message: string) {
@@ -1056,7 +1058,8 @@ export function SetBuilder() {
     onProgress?: (done: number, total: number) => void,
   ) {
     const handle = await loadPersistedStickHandle().catch(() => null);
-    if (handle) {
+    const desktop = Boolean(handle && desktopVolumeName(handle));
+    if (handle && !desktop) {
       await hydrateStickMedia(
         handle,
         mediaPathsForDraft(readStoredDraft(), library),
@@ -1065,6 +1068,7 @@ export function SetBuilder() {
     const base = readStoredDraft();
     const covered = library.length ? rehydrateStickCovers(base, library) : base;
     if (covered !== base) setDraft(covered);
+    if (desktop) return;
     const levels = await missingEnergyFromFiles(
       readStoredDraft().tracks,
       handle,
@@ -1093,7 +1097,6 @@ export function SetBuilder() {
       return;
     }
     const job = ++stickJob.current;
-    beginWork(t("builder.stick.reading"));
     void queueHeavy(async () => {
       const current = () => stickJob.current === job;
       try {
@@ -1102,15 +1105,11 @@ export function SetBuilder() {
             setStatus(t("builder.stick.tags", { done: doneCount, total }));
           }
         });
-        if (!current()) {
-          cancelWork();
-          return;
-        }
+        if (!current()) return;
         const targets = readStoredDraft().tracks.filter(
           (track) => Boolean(track.filePath?.trim()) && !hasKnownEnergy(track),
         );
         if (targets.length) {
-          cancelWork();
           await runEnergyScan(targets, {
             write: false,
             writeRoot: null,
@@ -1119,12 +1118,11 @@ export function SetBuilder() {
             active: current,
             setId,
           });
-        } else {
-          endWork(done);
+        } else if (done) {
+          setStatus(done);
         }
       } catch {
-        if (!current()) cancelWork();
-        else endWork(done);
+        if (current() && done) setStatus(done);
       }
     }, {
       operation: "stick-merge",
@@ -3115,7 +3113,10 @@ export function SetBuilder() {
       options.setId !== undefined ? options.setId : lastLoadedStickSetId.current;
     const reasons = new Map<string, number>();
     const total = targets.length;
-    const alive = () => energyJob.current === job && (options.active?.() ?? true);
+    const alive = () =>
+      energyJob.current === job &&
+      !isRunningWorkCancelled() &&
+      (options.active?.() ?? true);
     // Declared before `line`: the first paint reads it immediately.
     const paint = { at: 0 };
 
@@ -3191,6 +3192,7 @@ export function SetBuilder() {
       path: string,
       energy: number,
     ) => {
+      if (!alive()) return;
       if (!options.write) return;
       if (!handle || !options.writeRoot) {
         noteSkip("builder.energy.skipNoFile");
@@ -3202,7 +3204,9 @@ export function SetBuilder() {
       }
       scanPhase = "write";
       reportScan();
+      if (!alive()) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!alive()) return;
       const tagged = writeEnergy(bytes, energy);
       await writeVerifiedStickFileBytes(handle, tagged);
       written += 1;
@@ -3342,7 +3346,7 @@ export function SetBuilder() {
   ) {
     const job = ++energyJob.current;
     setAnalyzingEnergy(true);
-    const alive = () => energyJob.current === job;
+    const alive = () => energyJob.current === job && !isRunningWorkCancelled();
     const scanSetId = setId;
     const total = withPath.length;
     const report = (done: number) => {
@@ -3390,7 +3394,7 @@ export function SetBuilder() {
       );
       setStatus(t("builder.energy.tagsDone", { found: levels.size, total }));
     } finally {
-      if (alive()) {
+      if (energyJob.current === job) {
         setAnalyzingEnergy(false);
         setEnergyScan(null);
       }
@@ -3572,7 +3576,7 @@ export function SetBuilder() {
   ) {
     const job = ++energyJob.current;
     setAnalyzingEnergy(true);
-    const alive = () => energyJob.current === job;
+    const alive = () => energyJob.current === job && !isRunningWorkCancelled();
     const scanSetId = setId;
     const total = known.length;
     const report = (done: number) => {
@@ -3592,12 +3596,14 @@ export function SetBuilder() {
         const level = track.energyLevel;
         try {
           const resolved = await resolveTrackAudio(path, writeRoot);
+          if (!alive()) return;
           if (
             resolved?.handle &&
             level != null &&
             isWritableMp3(resolved.file, path)
           ) {
             const bytes = new Uint8Array(await resolved.file.arrayBuffer());
+            if (!alive()) return;
             await writeVerifiedStickFileBytes(resolved.handle, writeEnergy(bytes, level));
             written += 1;
           } else {
@@ -3615,7 +3621,7 @@ export function SetBuilder() {
       }
       if (alive()) setStatus(t("builder.energy.writeDone", { written, skipped }));
     } finally {
-      if (alive()) {
+      if (energyJob.current === job) {
         setAnalyzingEnergy(false);
         setEnergyScan(null);
       }

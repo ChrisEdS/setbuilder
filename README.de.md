@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](README.md)
 
-**Version 5.5.1**
+**Version 5.5.2**
 
 SETBUILDER hilft dir, aus einem rekordbox-USB-Stick ein DJ-Set zu planen, die Titel im Zusammenspiel zu prüfen, die Übergänge vorzuhören und das fertige Set als Playlist wieder auf denselben Stick zu schreiben. Die App spricht Deutsch und Englisch.
 
@@ -10,7 +10,7 @@ SETBUILDER hilft dir, aus einem rekordbox-USB-Stick ein DJ-Set zu planen, die Ti
 
 ## In vier Schritten
 
-1. **Stick laden** — Playlists und Bibliothek vom rekordbox-Stick einlesen.
+1. **Stick laden** — Playlists und Bibliothek vom rekordbox-Stick einlesen. **Reading…** endet, sobald Playlists und die Titelliste nutzbar sind; Cover und Analyse kommen danach.
 2. **Set bauen** — mit einer Playlist starten, den Slot (die Zeit, die du hast) setzen und die Performance-Titel ordnen.
 3. **Abend formen** — Rollen (Anchor, Bridge, Groove), Bogen-Phasen (Open, Lift, Rise, Peak, Release), Übergänge und Alternativen.
 4. **Auf Stick schreiben** — Set als Playlist auf den Stick speichern, auswerfen, am Player testen.

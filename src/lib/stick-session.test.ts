@@ -1,12 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  hydrateStickMedia,
   isPickerBlocked,
   isPickerCancel,
   pickerFailureKind,
   pickAndRememberStick,
   stickPicker,
 } from "./stick-session.ts";
+
+test("hydrateStickMedia does not open files on a desktop volume name", async () => {
+  let opened = 0;
+  const root = {
+    name: "LE_BACKUP",
+    async getDirectoryHandle() {
+      opened += 1;
+      throw new Error("should not list");
+    },
+    async getFileHandle() {
+      opened += 1;
+      throw new Error("should not stat");
+    },
+  };
+  assert.equal(await hydrateStickMedia(root, ["/Contents/A.mp3", "/Contents/B.mp3"]), 0);
+  assert.equal(opened, 0);
+});
 
 test("stickPicker does not touch window on the server", () => {
   assert.equal(typeof window, "undefined");

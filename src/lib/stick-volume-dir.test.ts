@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { nodeVolumeIo, readUsbAnlzIndex, replaceFileAtomic, volumeDirectory } from "./stick-volume-dir.ts";
+import { listDirEntries, nodeVolumeIo, readUsbAnlzIndex, replaceFileAtomic, volumeDirectory } from "./stick-volume-dir.ts";
 
 function stickDir(): string {
   const root = mkdtempSync(path.join(tmpdir(), "setbuilder-stick-"));
@@ -91,6 +91,47 @@ test("the analysis index reads ANLZ heads inside USBANLZ and skips a link that l
     },
   ]);
   assert.equal(readFileSync(path.join(root, "PIONEER", "rekordbox", "export.pdb"), "utf8"), "old-pdb");
+});
+
+test("listDirEntries uses dirents and does not stat every child", () => {
+  const root = stickDir();
+  const backup = path.join(root, "SETBUILDER-Backup");
+  mkdirSync(backup, { recursive: true });
+  for (let index = 0; index < 40; index += 1) {
+    writeFileSync(path.join(backup, `ANLZ-${String(index).padStart(4, "0")}.DAT`), "x");
+  }
+  let stats = 0;
+  const io = {
+    ...nodeVolumeIo,
+    stat(file: string) {
+      stats += 1;
+      return nodeVolumeIo.stat(file);
+    },
+  };
+  const entries = listDirEntries(backup, io);
+  assert.equal(entries.length, 40);
+  assert.equal(stats, 0);
+});
+
+test("opening a volume file does not read bytes until arrayBuffer", async () => {
+  const root = stickDir();
+  let reads = 0;
+  const io = {
+    ...nodeVolumeIo,
+    async readFile(file: string) {
+      reads += 1;
+      return nodeVolumeIo.readFile(file);
+    },
+  };
+  const dir = volumeDirectory(root, "ChrisleBeat", io);
+  const pioneer = await dir.getDirectoryHandle("PIONEER");
+  const rekordbox = await pioneer.getDirectoryHandle("rekordbox");
+  const handle = await rekordbox.getFileHandle("export.pdb");
+  const file = await handle.getFile();
+  assert.equal(reads, 0);
+  assert.equal(file.size, "old-pdb".length);
+  await file.arrayBuffer();
+  assert.equal(reads, 1);
 });
 
 test("replaceFileAtomic swaps the bytes and leaves no temp file", async () => {

@@ -7022,13 +7022,76 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
   gap: 0.35rem;
 }
 
+.set-shell .banner.status .energy-work-queue-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.set-shell .banner.status .energy-work-queue-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0.15rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .set-shell .banner.status .energy-work-queue-title {
   margin: 0;
+  flex: 0 0 auto;
   font-size: var(--ui-font-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ui-muted);
+}
+
+.set-shell .banner.status .energy-work-queue-compact {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-xs);
+  font-weight: 600;
+  color: inherit;
+}
+
+.set-shell .banner.status .energy-work-queue-chevron {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.38rem;
+  height: 0.38rem;
+  margin-top: -0.12rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  opacity: 0.7;
+}
+
+.set-shell .banner.status .energy-work-queue.is-open .energy-work-queue-chevron {
+  margin-top: 0.12rem;
+  transform: rotate(-135deg);
+}
+
+.set-shell .banner.status .energy-work-queue-cancel.btn {
+  flex: 0 0 auto;
+  min-height: 1.6rem !important;
+  height: 1.6rem !important;
+  padding: 0 0.55rem !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 650 !important;
+  line-height: 1 !important;
+  white-space: nowrap;
 }
 
 .set-shell .banner.status .energy-work-queue ol {
@@ -7040,11 +7103,15 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
   gap: 0.35rem;
 }
 
+.set-shell .banner.status .energy-work-queue:not(.is-open) ol {
+  display: none;
+}
+
 .set-shell .banner.status .energy-work-queue li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.15rem 0.75rem;
-  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.15rem 0.55rem;
+  align-items: center;
 }
 
 .set-shell .banner.status .energy-work-queue-name {
@@ -7059,7 +7126,7 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 }
 
 .set-shell .banner.status .energy-work-queue-action {
-  grid-column: 1 / -1;
+  grid-column: 1 / span 2;
 }
 
 .set-shell .banner.status .energy-work-queue .energy-progress {
