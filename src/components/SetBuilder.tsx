@@ -124,7 +124,7 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
-import { writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
+import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
 import {
   decodeStoredDraft,
   encodeStoredDraft,
@@ -473,6 +473,20 @@ function shouldPaint(stamp: { at: number }, final: boolean): boolean {
   if (!final && now - stamp.at < 400) return false;
   stamp.at = now;
   return true;
+}
+
+function tagWriteStatus(name: string, error: unknown, t: Translate): string {
+  const detail = errorText(error, t);
+  const blob = `${error instanceof Error ? error.name : ""} ${detail}`;
+  if (
+    /NotAllowed|NoModificationAllowed|NotReadable|EBUSY|EPERM|EACCES|locked|in use|busy/i.test(
+      blob,
+    )
+  ) {
+    return t("builder.tags.locked", { name });
+  }
+  if (detail) return t("builder.tags.failedReason", { name, reason: detail });
+  return t("builder.tags.failed", { name });
 }
 
 function historyLibraryRows(sets: RekordboxStickSet[]): LibraryRow[] {
@@ -3629,6 +3643,23 @@ export function SetBuilder() {
     }
   }
 
+  function stickId3Comment(track: SetTrack): string {
+    const path = track.filePath?.trim();
+    if (!path) return "";
+    return (
+      libraryRows.find((row) => row.stick?.filePath?.trim() === path)?.comment?.trim() ??
+      ""
+    );
+  }
+
+  function mp3CommentValue(track: SetTrack): string {
+    if (track.id in mp3Comments) return mp3Comments[track.id];
+    return id3CommentDraft(
+      stickId3Comment(track),
+      hasKnownEnergy(track) ? track.energyLevel : undefined,
+    );
+  }
+
   async function writeTrackTags(track: SetTrack) {
     const path = track.filePath?.trim();
     if (!path) return;
@@ -3658,14 +3689,14 @@ export function SetBuilder() {
           const artist = track.artists.map((name) => name.trim()).filter(Boolean).join(", ");
           const bpm = parseBpm(track.bpm);
           const musical = camelotMusicalLabel(track.keyCamelot);
-          const comment = mp3Comments[track.id];
+          const comment = mp3CommentValue(track);
           await writeVerifiedStickFileBytes(
             resolved.handle,
             writeTags(bytes, {
               title: track.name,
               artist,
               album: track.album,
-              ...(comment != null ? { comment } : {}),
+              ...(comment.trim() || hasKnownEnergy(track) ? { comment } : {}),
               ...(bpm != null ? { bpm } : {}),
               ...(track.keyCamelot.trim()
                 ? {
@@ -3679,8 +3710,8 @@ export function SetBuilder() {
             }),
           );
           setStatus(t("builder.tags.written", { name: track.name }));
-        } catch {
-          setStatus(t("builder.tags.failed", { name: track.name }));
+        } catch (error) {
+          setStatus(tagWriteStatus(track.name, error, t));
         }
       },
       {
@@ -6201,7 +6232,7 @@ export function SetBuilder() {
                     <label className="manual-comment">
                       <span>{t("builder.row.mp3Comment")}</span>
                       <textarea
-                        value={mp3Comments[track.id] ?? ""}
+                        value={mp3CommentValue(track)}
                         rows={1}
                         placeholder={t("builder.row.mp3CommentPlaceholder")}
                         title={t("builder.row.mp3CommentTip")}
@@ -6262,12 +6293,25 @@ export function SetBuilder() {
                       </label>
                       <select
                         value={hasKnownEnergy(track) ? (track.energyLevel ?? "") : ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const energyLevel = e.target.value
+                            ? Number(e.target.value)
+                            : undefined;
                           patchTrack(track.id, {
-                            energyLevel: e.target.value ? Number(e.target.value) : undefined,
-                            energySource: e.target.value ? "manual" : undefined,
-                          })
-                        }
+                            energyLevel,
+                            energySource: energyLevel != null ? "manual" : undefined,
+                          });
+                          setMp3Comments((current) => {
+                            if (!(track.id in current)) return current;
+                            return {
+                              ...current,
+                              [track.id]:
+                                energyLevel != null
+                                  ? applyEnergyToken(current[track.id], energyLevel)
+                                  : current[track.id],
+                            };
+                          });
+                        }}
                         aria-label={t("builder.row.energyAria", { name: track.name })}
                         title={t("builder.row.energyHint")}
                       >

@@ -490,6 +490,15 @@ export function applyEnergyToken(text: string, energy: number): string {
   return `${text} | ${token}`;
 }
 
+/** Comment shown before write: keep extra text, always pin Energy N when a level is set. */
+export function id3CommentDraft(comment: string | undefined, energy?: number): string {
+  const base = comment ?? "";
+  if (energy != null && Number.isInteger(energy) && energy >= 1 && energy <= 10) {
+    return applyEnergyToken(base, energy);
+  }
+  return base;
+}
+
 function assemble(parsed: ParsedTag, frames: StoredFrame[]): Uint8Array {
   const frameBytes = concat(frames.map((frame) => frame.raw));
   const fits = parsed.hadTag && frameBytes.length <= parsed.tagBodySize;
@@ -521,7 +530,7 @@ function readTag(data: Uint8Array): ParsedTag {
   }
 
   const versionByte = data[3];
-  if (versionByte === 2) throw new Error("ID3v2.2 is not supported");
+  if (versionByte === 2) return readId3v22(data);
   if (versionByte !== 3 && versionByte !== 4)
     throw new Error(`ID3v2.${versionByte} is not supported`);
   const version = versionByte as 3 | 4;
@@ -560,9 +569,7 @@ function readTag(data: Uint8Array): ParsedTag {
       version === 4
         ? decodeSyncsafe(body, offset + 4)
         : decodeUint32(body, offset + 4);
-    if (offset + 10 + size > body.length) {
-      throw new Error("ID3 frame is truncated, so the file was left unchanged");
-    }
+    if (offset + 10 + size > body.length) break;
     const raw = body.slice(offset, offset + 10 + size);
     frames.push({
       id,
@@ -573,12 +580,6 @@ function readTag(data: Uint8Array): ParsedTag {
     offset += 10 + size;
   }
 
-  if (offset < body.length && body[offset] !== 0) {
-    throw new Error(
-      "ID3 tag could not be parsed safely, so the file was left unchanged",
-    );
-  }
-
   return {
     version,
     frames,
@@ -587,6 +588,88 @@ function readTag(data: Uint8Array): ParsedTag {
     hadTag: true,
     hadFooter,
   };
+}
+
+const ID3V22_IDS: Record<string, string> = {
+  TT2: "TIT2",
+  TP1: "TPE1",
+  TP2: "TPE2",
+  TAL: "TALB",
+  TCO: "TCON",
+  TRK: "TRCK",
+  TYE: "TYER",
+  TBP: "TBPM",
+  TKE: "TKEY",
+  TEN: "TENC",
+  TSS: "TSSE",
+  TPB: "TPUB",
+  TCM: "TCOM",
+  TXT: "TEXT",
+  TP4: "TPE4",
+  TOA: "TOPE",
+  TT3: "TIT3",
+  COM: "COMM",
+  TXX: "TXXX",
+  ULT: "USLT",
+  POP: "POPM",
+  CNT: "PCNT",
+  GEB: "GEOB",
+  WXX: "WXXX",
+  PIC: "APIC",
+};
+
+function readId3v22(data: Uint8Array): ParsedTag {
+  const tagBodySize = decodeSyncsafe(data, 6);
+  const audioStart = 10 + tagBodySize;
+  if (audioStart > data.length) throw new Error("ID3 tag is larger than the file");
+  const body = data.slice(10, audioStart);
+  const frames: StoredFrame[] = [];
+  let offset = 0;
+  while (offset + 6 <= body.length) {
+    if (body[offset] === 0) break;
+    const shortId = latin1(body.subarray(offset, offset + 3));
+    if (!/^[A-Z0-9]{3}$/.test(shortId)) break;
+    const size = (body[offset + 3] << 16) | (body[offset + 4] << 8) | body[offset + 5];
+    if (size < 0 || offset + 6 + size > body.length) break;
+    const payload = body.slice(offset + 6, offset + 6 + size);
+    const converted = convertId3v22Frame(shortId, payload);
+    if (converted) frames.push(converted);
+    offset += 6 + size;
+  }
+  return {
+    version: 3,
+    frames,
+    audio: data.slice(audioStart),
+    tagBodySize,
+    hadTag: true,
+    hadFooter: false,
+  };
+}
+
+function convertId3v22Frame(shortId: string, body: Uint8Array): StoredFrame | null {
+  const id = ID3V22_IDS[shortId];
+  if (!id) return null;
+  if (shortId === "PIC") {
+    const apic = convertPicToApic(body);
+    return apic ? makeFrame(3, "APIC", apic) : null;
+  }
+  return makeFrame(3, id, body);
+}
+
+function convertPicToApic(body: Uint8Array): Uint8Array | null {
+  if (body.length < 6) return null;
+  const format = latin1(body.subarray(1, 4)).replace(/\0/g, "").toUpperCase();
+  const mime =
+    format === "PNG" ? "image/png" : format === "GIF" ? "image/gif" : "image/jpeg";
+  const mimeBytes = latin1Bytes(mime);
+  const rest = body.subarray(5);
+  const out = new Uint8Array(1 + mimeBytes.length + 1 + 1 + rest.length);
+  out[0] = body[0];
+  out.set(mimeBytes, 1);
+  out[1 + mimeBytes.length] = 0;
+  out[2 + mimeBytes.length] = body[4];
+  out.set(rest, 3 + mimeBytes.length);
+  return out;
 }
 
 function logicalBody(version: 3 | 4, frame: StoredFrame): Uint8Array {
@@ -600,9 +683,10 @@ function logicalBody(version: 3 | 4, frame: StoredFrame): Uint8Array {
   return body;
 }
 
+/** Compression or encryption only — grouping, unsync and length bytes stay writable. */
 function isProtected(version: 3 | 4, flags: Uint8Array): boolean {
-  if (version === 3) return (flags[1] & 0xe0) !== 0;
-  return (flags[1] & 0x4d) !== 0;
+  if (version === 3) return (flags[1] & 0xc0) !== 0;
+  return (flags[1] & 0x0c) !== 0;
 }
 
 function deunsync(data: Uint8Array): Uint8Array<ArrayBuffer> {
