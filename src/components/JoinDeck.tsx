@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { barJump, shiftBeatTimes, type AnlzBeat, type AnlzPhrase, type PhraseName } from "@/lib/anlz-cues";
+import { barJump, type AnlzBeat, type AnlzPhrase, type PhraseName } from "@/lib/anlz-cues";
 import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
 import {
@@ -27,7 +27,6 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   cueStartMs,
   driftCorrection,
-  outgoingStartMs,
   equalPowerGains,
   expectedIncomingMs,
   gridSyncRate,
@@ -38,8 +37,10 @@ import {
   JOIN_ZOOM_MAX,
   mixBarsLeft,
   mixClock,
+  mixOverlapMs,
   mixPlayheadMs,
   overlapFromEndDrag,
+  pairedIncomingStartMs,
   phraseAt,
   quantizeSlipMs,
   resyncIncomingMs,
@@ -113,6 +114,9 @@ type Armed = {
 };
 
 type ZoomedView = { startMs: number; endMs: number };
+
+/** PLL waits this long after a ±ms tweak so the seek can land. */
+const OFFSET_HOLD_MS = 250;
 
 type Gesture =
   | { kind: "edge"; x: number; overlap: number; width: number; span: number; moved: boolean }
@@ -734,6 +738,7 @@ export function JoinDeck({
   const inPhrasesRef = useRef<readonly AnlzPhrase[] | null>(null);
   const wallOverlapRef = useRef(0);
   const heardRef = useRef(0);
+  const offsetHoldUntil = useRef(0);
   const outPlayedRef = useRef<number | null>(null);
   const tRef = useRef(t);
   const [incomingSrc, setIncomingSrc] = useState<string | null>(null);
@@ -758,6 +763,7 @@ export function JoinDeck({
   const [inCueMs, setInCueMs] = useState<number | null>(null);
   const [outCueMs, setOutCueMs] = useState<number | null>(null);
   const [inFree, setInFree] = useState(false);
+  const [incomingOffsetMs, setIncomingOffsetMs] = useState(0);
   const [cross, setCross] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [cueTrack, setCueTrack] = useState(incomingId);
@@ -766,6 +772,7 @@ export function JoinDeck({
     setInCueMs(null);
     setOutCueMs(null);
     setInFree(false);
+    setIncomingOffsetMs(0);
     setZoom(1);
     setLoop(false);
     setInBeat(null);
@@ -794,6 +801,7 @@ export function JoinDeck({
     pitchPercent,
     sync: sync && canSync,
     incomingLocked: inFree,
+    incomingOffsetMs,
     outgoingBeats: outGrid,
     incomingBeats,
     outgoingPhrases: outPhraseList,
@@ -848,6 +856,8 @@ export function JoinDeck({
     inPhrasesRef.current = incomingPhrases;
     wallOverlapRef.current = wallOverlap;
     heardRef.current = heardMs;
+    const running = armed.current;
+    if (running) running.overlapMs = mixOverlapMs(heardMs, overlapMs);
     outPlayedRef.current = playedBpm(outBpm, pitchPercent);
     tRef.current = t;
   });
@@ -1025,30 +1035,32 @@ export function JoinDeck({
           running.endedAt = null;
           running.endedAgoMs = 0;
         }
-        const outPull = ended
-          ? null
-          : stepBeatLoop(out.currentTime * 1000, outBeatRef.current, outPendingRef.current);
-        if (outPull) {
-          if (outPull.seekMs != null) out.currentTime = outPull.seekMs / 1000;
-          outSlipRef.current += outPull.slipMs;
-          outPendingRef.current = outPull.pending;
+        const outPull = stepBeatLoop(out.currentTime * 1000, outBeatRef.current, outPendingRef.current);
+        if (outPull.seekMs != null) {
+          out.currentTime = outPull.seekMs / 1000;
+          if (ended && hearingRef.current && out.paused) void out.play();
+          running.endedAt = null;
+          running.endedAgoMs = 0;
         }
-        let inFileMs = inn.currentTime * 1000;
-        if (!inn.ended) {
-          const inPull = stepBeatLoop(inn.currentTime * 1000, inBeatRef.current, inPendingRef.current);
-          if (inPull.seekMs != null) inn.currentTime = inPull.seekMs / 1000;
-          inPendingRef.current = inPull.pending;
-          inFileMs = inPull.fileMs;
-          inHoldRef.current = incomingLoopHold(Boolean(inBeatRef.current));
+        outSlipRef.current += outPull.slipMs;
+        outPendingRef.current = outPull.pending;
+        const inPull = stepBeatLoop(inn.currentTime * 1000, inBeatRef.current, inPendingRef.current);
+        if (inPull.seekMs != null) {
+          inn.currentTime = inPull.seekMs / 1000;
+          if (inn.ended && hearingRef.current && inn.paused) void inn.play();
         }
-        const outFileMs = outPull ? outPull.fileMs : out.currentTime * 1000;
+        inPendingRef.current = inPull.pending;
+        const inFileMs = inPull.fileMs;
+        inHoldRef.current = incomingLoopHold(Boolean(inBeatRef.current));
+        const outFileMs = outPull.fileMs;
         const outClock = mixPlayheadMs(outFileMs, outSlipRef.current);
+        const loopedOut = outPull.seekMs != null;
         const elapsed = joinElapsedWallMs({
           outgoingNowMs: outClock,
           outStartMs: running.outStartMs,
           outRate: running.outRate,
           outgoingDurationMs: Number.isFinite(out.duration) ? out.duration * 1000 : outgoingDurationMs,
-          ended: ended && running.endedAt != null,
+          ended: ended && !loopedOut && running.endedAt != null,
           endedAgoMs: running.endedAgoMs,
         });
         const span = running.outRate > 0 ? running.overlapMs / running.outRate : running.overlapMs;
@@ -1083,13 +1095,14 @@ export function JoinDeck({
             if (inHoldRef.current === "loop") inHoldRef.current = incomingLoopHold(false);
             const aligned = syncing.current ? resyncIncomingMs(running, outClock) : expected;
             const actual = inn.currentTime * 1000;
-            if (syncing.current && !inn.paused && !inn.ended) {
+            const holdingOffset = performance.now() < offsetHoldUntil.current;
+            if (syncing.current && !holdingOffset && !inn.paused && !inn.ended) {
               const corrected = driftCorrection(actual, aligned);
               if (corrected != null) inn.currentTime = corrected / 1000;
             }
             const drift = aligned - inn.currentTime * 1000;
             if (!inn.ended) {
-              inn.playbackRate = syncedIncomingRate(running.inRate, syncing.current ? drift : 0, 0);
+              inn.playbackRate = syncedIncomingRate(running.inRate, syncing.current && !holdingOffset ? drift : 0, 0);
             }
           }
           if (span > 0 && elapsed >= span) {
@@ -1289,7 +1302,7 @@ export function JoinDeck({
       if ("preservesPitch" in out) out.preservesPitch = masterTempo;
       if ("preservesPitch" in inn) inn.preservesPitch = masterTempo;
       if (!resume) {
-        const playMs = Math.max(heardRef.current, overlapMs);
+        const playMs = mixOverlapMs(heardRef.current, overlapMs);
         if (!(playMs > 0)) return;
         outSlipRef.current = 0;
         outPendingRef.current = null;
@@ -1367,14 +1380,12 @@ export function JoinDeck({
     setInCueMs(nowIn);
   }, [releaseFader]);
 
-  const nudgeIncomingGrid = useCallback((deltaMs: number) => {
+  const nudgeIncomingOffset = useCallback((deltaMs: number) => {
     if (!Number.isFinite(deltaMs) || deltaMs === 0) return;
-    setIncomingBeats((beats) => (!beats?.length ? beats : (shiftBeatTimes(beats, deltaMs) ?? beats)));
+    setIncomingOffsetMs((ms) => ms + deltaMs);
+    offsetHoldUntil.current = performance.now() + OFFSET_HOLD_MS;
     const running = armed.current;
-    if (!running) return;
-    running.inStartMs += deltaMs;
-    const planned = planRef.current;
-    if (planned) planned.inStartMs += deltaMs;
+    if (running) running.inStartMs += deltaMs;
     const inn = inRef.current;
     if (!inn || inn.ended) return;
     inn.currentTime = Math.max(0, inn.currentTime + deltaMs / 1000);
@@ -1447,12 +1458,11 @@ export function JoinDeck({
 
   function jumpCue(side: "out" | "in", timeMs: number) {
     if (side === "out") {
-      const nextOut = outCueMs === timeMs ? null : timeMs;
-      setOutCueMs(nextOut);
-      seekSide("out", nextOut ?? outgoingStartMs(outgoingDurationMs, overlapMs));
+      setOutCueMs(timeMs);
+      seekSide("out", timeMs);
       return;
     }
-    setInFree(false);
+    setInFree(true);
     setInCueMs(timeMs);
     seekSide("in", timeMs);
   }
@@ -1554,7 +1564,7 @@ export function JoinDeck({
     return () => node.removeEventListener("wheel", onWheel);
   }, []);
 
-  function resync() {
+  function applySyncOn() {
     if (!canSync) return;
     const next = joinPlan({
       outgoingDurationMs,
@@ -1565,17 +1575,17 @@ export function JoinDeck({
       incomingBpm: inBpm,
       pitchPercent,
       sync: true,
-      incomingLocked: false,
+      incomingLocked: inFree,
+      incomingOffsetMs,
       outgoingBeats: outGrid,
       incomingBeats,
       outgoingPhrases: outPhraseList,
       incomingPhrases,
     });
     setSync(true);
-    setInFree(false);
     planRef.current = next;
     syncing.current = true;
-    const playMs = Math.max(0, next.outViewEndMs - next.outStartMs);
+    const playMs = mixOverlapMs(next.outViewEndMs - next.outStartMs, overlapMs);
     const out = outRef.current;
     const inn = inRef.current;
     if (out) {
@@ -1600,7 +1610,7 @@ export function JoinDeck({
       inHoldRef.current = incomingLoopHold(Boolean(inBeatRef.current));
       armed.current = {
         ...running,
-        inStartMs: resyncIncomingMs(next, running.outStartMs),
+        inStartMs: pairedIncomingStartMs(next, running.outStartMs),
         outRate: next.outRate,
         inRate: next.inRate,
         overlapMs: playMs,
@@ -1614,6 +1624,21 @@ export function JoinDeck({
     outPendingRef.current = null;
     inPendingRef.current = null;
     inHoldRef.current = null;
+  }
+
+  function dropSync() {
+    setSync(false);
+    syncing.current = false;
+    const running = armed.current;
+    if (running) running.inRate = 1;
+    const inn = inRef.current;
+    if (inn && !inn.ended) inn.playbackRate = 1;
+  }
+
+  function onSyncClick() {
+    if (!canSync) return;
+    if (sync) dropSync();
+    else applySyncOn();
   }
 
   const syncTip = !sync
@@ -1665,15 +1690,20 @@ export function JoinDeck({
       inPendingRef.current = null;
       inHoldRef.current = incomingLoopHold(true);
     }
-    if (!node || !armed.current) return;
+    if (!node) return;
     const pos = node.currentTime * 1000;
     const wrapped = wrapBeatLoop(pos, next);
     if (wrapped == null) return;
-    if (side === "out") outSlipRef.current += pos - wrapped;
+    if (side === "out" && armed.current) outSlipRef.current += pos - wrapped;
     node.currentTime = wrapped / 1000;
+    if (armed.current && hearingRef.current && node.paused) void node.play();
   }
   const outPhraseNow = phraseAt(outPhraseList, plan.outStartMs);
   const inPhraseNow = phraseAt(incomingPhrases, plan.inStartMs);
+  const outLoopReady = (outPlayed ?? 0) > 0 || Boolean(outGrid?.length);
+  const inLoopReady = (inPlayed ?? 0) > 0 || Boolean(incomingBeats?.length);
+  const outCueAt = outCueMs ?? plan.outStartMs;
+  const inCueAt = inCueMs ?? plan.inStartMs;
 
   return (
     <div className="preview-join-deck">
@@ -1695,7 +1725,12 @@ export function JoinDeck({
           >
             {outgoingName}
           </button>
-          <BeatLoopRow deck={outgoingName} active={outBeat?.bars ?? null} onPick={(bars) => armBeatLoop("out", bars)} />
+          <BeatLoopRow
+            deck={outgoingName}
+            active={outBeat?.bars ?? null}
+            ready={outLoopReady}
+            onPick={(bars) => armBeatLoop("out", bars)}
+          />
         </div>
         <div className="preview-join-body">
           <div className="preview-join-wave" ref={outWaveRef}>
@@ -1711,7 +1746,7 @@ export function JoinDeck({
             <WaveCues
               cues={shownOutCues}
               view={outView}
-              activeMs={plan.outStartMs}
+              activeMs={outCueAt}
               onJump={(timeMs) => jumpCue("out", timeMs)}
               label={(letter) => t("crates.player.joinCue", { letter })}
               tip={t("crates.player.joinCueTip")}
@@ -1764,7 +1799,7 @@ export function JoinDeck({
             <OverviewCues
               cues={shownOutCues}
               durationMs={outgoingDurationMs}
-              activeMs={plan.outStartMs}
+              activeMs={outCueAt}
               onJump={(timeMs) => jumpCue("out", timeMs)}
               label={(letter) => t("crates.player.joinCue", { letter })}
               tip={t("crates.player.joinCueTip")}
@@ -1787,7 +1822,12 @@ export function JoinDeck({
           >
             {incomingName}
           </button>
-          <BeatLoopRow deck={incomingName} active={inBeat?.bars ?? null} onPick={(bars) => armBeatLoop("in", bars)} />
+          <BeatLoopRow
+            deck={incomingName}
+            active={inBeat?.bars ?? null}
+            ready={inLoopReady}
+            onPick={(bars) => armBeatLoop("in", bars)}
+          />
         </div>
         <div className="preview-join-body">
           <div className="preview-join-wave" ref={inWaveRef}>
@@ -1803,7 +1843,7 @@ export function JoinDeck({
             <WaveCues
               cues={shownInCues}
               view={inView}
-              activeMs={plan.inStartMs}
+              activeMs={inCueAt}
               onJump={(timeMs) => jumpCue("in", timeMs)}
               label={(letter) => t("crates.player.joinCue", { letter })}
               tip={t("crates.player.joinCueTip")}
@@ -1843,7 +1883,7 @@ export function JoinDeck({
             <OverviewCues
               cues={shownInCues}
               durationMs={incomingDurationMs}
-              activeMs={plan.inStartMs}
+              activeMs={inCueAt}
               onJump={(timeMs) => jumpCue("in", timeMs)}
               label={(letter) => t("crates.player.joinCue", { letter })}
               tip={t("crates.player.joinCueTip")}
@@ -1861,13 +1901,14 @@ export function JoinDeck({
           aria-pressed={sync && canSync}
           disabled={!canSync}
           title={syncTip}
-          onClick={resync}
+          onClick={onSyncClick}
         >
           {t("crates.player.joinSync")}
         </button>
         <Tip text={t("crates.player.joinLoopTip")}>
           <button
             type="button"
+            className="preview-join-mix-loop"
             aria-pressed={loop}
             onClick={() => {
               setLoop((on) => {
@@ -1947,23 +1988,23 @@ export function JoinDeck({
         <div className="preview-join-mix-tail">
         <div className="preview-join-mix-group">
         <span className="preview-join-grid">
-          <Tip text={t("crates.player.joinGridBackTip")} disabled={!incomingBeats?.length}>
+          <Tip text={t("crates.player.joinGridBackTip")} disabled={!(incomingDurationMs > 0)}>
             <button
               type="button"
               aria-label={t("crates.player.joinGridBack")}
-              disabled={!incomingBeats?.length}
-              onClick={(event) => nudgeIncomingGrid(event.shiftKey ? -10 : -1)}
+              disabled={!(incomingDurationMs > 0)}
+              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? -10 : -1)}
             >
               −
             </button>
           </Tip>
           <em>ms</em>
-          <Tip text={t("crates.player.joinGridFwdTip")} disabled={!incomingBeats?.length}>
+          <Tip text={t("crates.player.joinGridFwdTip")} disabled={!(incomingDurationMs > 0)}>
             <button
               type="button"
               aria-label={t("crates.player.joinGridFwd")}
-              disabled={!incomingBeats?.length}
-              onClick={(event) => nudgeIncomingGrid(event.shiftKey ? 10 : 1)}
+              disabled={!(incomingDurationMs > 0)}
+              onClick={(event) => nudgeIncomingOffset(event.shiftKey ? 10 : 1)}
             >
               +
             </button>

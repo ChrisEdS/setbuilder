@@ -7,10 +7,10 @@ export const JOIN_CONTEXT_MS = 8_000;
 /** The mix start sits here on both strips, even when a file has no audio before it. */
 export const JOIN_PLAYHEAD = 0.3;
 
-/** Closer than this turns one wheel flick into a handful of beats. */
-export const JOIN_ZOOM_MAX = 8;
+/** Same ceiling as the player, so a bar can fill the join wave. */
+export const JOIN_ZOOM_MAX = 128;
 
-/** Incoming clock is trimmed around this offset. A seek waits for JOIN_SEEK_MS. */
+/** PLL deadzone. A seek waits for JOIN_SEEK_MS. */
 export const JOIN_DRIFT_MS = 20;
 
 /** Seek the incoming file only when it has slipped this far. */
@@ -351,6 +351,31 @@ export function resyncIncomingMs(
 }
 
 /**
+ * Incoming origin that stays paired to a running outgoing start after a new plan.
+ * Keeps the mix clock from jumping when Sync or offset changes mid-play.
+ */
+export function pairedIncomingStartMs(
+  plan: Pick<JoinPlan, "outStartMs" | "inStartMs" | "outRate" | "inRate">,
+  runningOutStartMs: number,
+): number {
+  return resyncIncomingMs(plan, runningOutStartMs);
+}
+
+/** Heard mix length: the plan window, at least the configured overlap. */
+export function mixOverlapMs(heardMs: number, overlapMs: number): number {
+  const heard = Number.isFinite(heardMs) && heardMs > 0 ? heardMs : 0;
+  const overlap = Number.isFinite(overlapMs) && overlapMs > 0 ? overlapMs : 0;
+  return Math.max(heard, overlap);
+}
+
+/** Manual ±ms on top of the aligned incoming start. Below zero clips to the file start. */
+export function applyIncomingOffset(startMs: number, offsetMs: number): number {
+  const start = Number.isFinite(startMs) ? Math.max(0, startMs) : 0;
+  const offset = Number.isFinite(offsetMs) ? offsetMs : 0;
+  return Math.max(0, start + offset);
+}
+
+/**
  * Incoming Sync hold while a beat loop owns that deck.
  * EXIT returns null so PLL can close the gap without jumping the file forward.
  */
@@ -418,8 +443,9 @@ export function syncedIncomingRate(
   const base = Number.isFinite(rate) && rate > 0 ? rate : 1;
   const bend = nudge === 0 ? 1 : nudge > 0 ? 1 + JOIN_NUDGE : 1 - JOIN_NUDGE;
   let trim = 1;
-  if (Number.isFinite(driftMs)) {
-    trim = Math.min(1.04, Math.max(0.96, 1 + driftMs / 4_000));
+  const drift = Number.isFinite(driftMs) && Math.abs(driftMs) > JOIN_DRIFT_MS ? driftMs : 0;
+  if (drift !== 0) {
+    trim = Math.min(1.04, Math.max(0.96, 1 + drift / 4_000));
   }
   return Math.min(RATE_MAX, Math.max(RATE_MIN, base * bend * trim));
 }
@@ -518,6 +544,8 @@ export function joinPlan(input: {
   outgoingAnchorMs?: number | null;
   /** A chosen incoming cue stays on that time. The default cue may still be phase-aligned. */
   incomingLocked?: boolean;
+  /** Mixxx-style userOffset: added after align, kept by the PLL. */
+  incomingOffsetMs?: number;
   outgoingBpm: number;
   incomingBpm: number;
   pitchPercent: number;
@@ -533,7 +561,7 @@ export function joinPlan(input: {
   const anchor = input.outgoingAnchorMs;
   const anchored = typeof anchor === "number" && Number.isFinite(anchor) && anchor >= 0;
   let outStartMs = anchored ? Math.min(duration, anchor) : outgoingStartMs(duration, overlap);
-  if (input.sync) {
+  if (input.sync && !anchored) {
     const downbeat = nearestDownbeatMs(input.outgoingBeats, outStartMs, input.outgoingBpm);
     if (downbeat != null) outStartMs = Math.min(duration, Math.max(0, downbeat));
   }
@@ -555,6 +583,7 @@ export function joinPlan(input: {
     const downbeat = nearestDownbeatMs(input.incomingBeats, inStartMs, input.incomingBpm);
     if (downbeat != null) inStartMs = Math.max(0, downbeat);
   }
+  inStartMs = applyIncomingOffset(inStartMs, input.incomingOffsetMs ?? 0);
   const matched = input.sync
     ? gridSyncRate(
         input.outgoingBeats,

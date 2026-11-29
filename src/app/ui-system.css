@@ -3291,7 +3291,7 @@
 
 .preview-player .preview-view button {
   width: 100%;
-  height: 1.4rem;
+  height: 1.25rem;
   margin: 0;
   padding: 0 0.6rem;
   border: 0;
@@ -3299,7 +3299,7 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.78);
   font: inherit;
-  font-size: 0.68rem;
+  font-size: var(--ui-font-xs);
   font-weight: 650;
   line-height: 1;
   cursor: pointer;
@@ -3781,14 +3781,14 @@
 
 .preview-player .preview-clock-now {
   color: #fff;
-  font-size: 0.95rem;
+  font-size: var(--ui-font-xs);
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
 .preview-player .preview-clock-total {
   color: #8a8a8a;
-  font-size: 0.72rem;
+  font-size: var(--ui-font-xs);
 }
 
 .preview-player .preview-clock-total::before {
@@ -3804,8 +3804,8 @@
 }
 
 .preview-player .preview-wave-zoom button {
-  height: 1.25rem;
-  min-width: 1.25rem;
+  height: 1.15rem;
+  min-width: 1.15rem;
   margin: 0;
   padding: 0 0.35rem;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -3813,7 +3813,7 @@
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.68rem;
+  font-size: var(--ui-font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: pointer;
@@ -3890,7 +3890,7 @@
 
 .preview-player .preview-wave-tools button {
   flex: 0 0 auto;
-  height: 1.35rem;
+  height: 1.15rem;
   margin: 0;
   padding: 0 0.36rem;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -3898,7 +3898,7 @@
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.68rem;
+  font-size: var(--ui-font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
@@ -4256,7 +4256,7 @@
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.62rem;
+  font-size: var(--ui-font-xs);
   line-height: 1;
   cursor: pointer;
 }
@@ -4265,6 +4265,10 @@
 .preview-player .preview-join-tools button[aria-pressed="true"] {
   background: #fff;
   color: #111;
+}
+
+.preview-player .preview-join-tools .preview-join-mix-loop {
+  letter-spacing: 0.02em;
 }
 
 .preview-player .preview-join-tools button:disabled {
@@ -4309,9 +4313,9 @@
 .preview-player .preview-beat-loop > span {
   margin: 0;
   color: rgba(255, 255, 255, 0.46);
-  font-size: 0.52rem;
-  font-weight: 650;
-  letter-spacing: 0.12em;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   line-height: 1;
   text-align: center;
   text-transform: uppercase;
@@ -4329,7 +4333,7 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.72);
   font: inherit;
-  font-size: 0.68rem;
+  font-size: var(--ui-font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: pointer;
@@ -4554,7 +4558,7 @@
 .preview-player .preview-join-bars,
 .preview-player .preview-join-phrase-now {
   color: rgba(255, 255, 255, 0.72);
-  font-size: 0.68rem;
+  font-size: var(--ui-font-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4574,7 +4578,7 @@
 
 .preview-player .preview-join-grid em {
   color: rgba(255, 255, 255, 0.45);
-  font-size: 0.58rem;
+  font-size: var(--ui-font-xs);
   font-style: normal;
   letter-spacing: 0.04em;
 }
@@ -4764,7 +4768,7 @@
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.62rem;
+  font-size: var(--ui-font-xs);
   text-align: left;
   cursor: pointer;
 }
@@ -4922,7 +4926,7 @@
   position: absolute;
   top: 0;
   z-index: 3;
-  width: 0.85rem;
+  width: 1.15rem;
   height: 100%;
   margin: 0;
   padding: 0;
@@ -4937,8 +4941,7 @@
   overflow: visible;
   cursor: pointer;
   opacity: 1;
-  /* The letter (::after) is the hit target, not the full-height column. */
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .preview-player .preview-join-overview .preview-join-cue::before {
@@ -4961,9 +4964,11 @@
   left: 0;
   z-index: 2;
   width: 100%;
+  min-height: 0.9rem;
+  padding: 0.12rem 0;
   color: #fff;
   background: var(--cue, #f00);
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-weight: 700;
   line-height: 1;
   text-align: center;
@@ -5207,7 +5212,7 @@
   border-radius: 0 0.18rem 0.18rem 0;
   background: var(--cue-color, currentColor);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
-  font-size: 0.64rem;
+  font-size: 0.56rem;
   font-style: normal;
   font-weight: 750;
   line-height: 1;
