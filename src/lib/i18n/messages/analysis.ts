@@ -198,6 +198,9 @@ const de = {
   "analysis.harmonic.explain3":
     "Farben folgen dem Camelot Wheel (1–12). **A** = Moll (kräftiger), **B** = Dur (heller). Keys im Bereich „Stick laden & vorbereiten“ importieren oder in der Setliste setzen, dann „Harmonisch sortieren“.",
   "analysis.harmonic.legendLabel": "Camelot Farben",
+  "analysis.harmonic.filterPlaceholder": "Titel, Artist, Key…",
+  "analysis.harmonic.filterAria": "Tracks in dieser Liste filtern",
+  "analysis.harmonic.filterEmpty": "Kein Treffer in dieser Liste.",
 } as const;
 
 const en: Record<keyof typeof de, string> = {
@@ -391,6 +394,9 @@ const en: Record<keyof typeof de, string> = {
   "analysis.harmonic.explain3":
     "Colors follow the Camelot Wheel (1–12). **A** = minor (stronger), **B** = major (lighter). Import keys in the “Load stick & prepare” section or set them in the setlist, then “Sort harmonically”.",
   "analysis.harmonic.legendLabel": "Camelot colors",
+  "analysis.harmonic.filterPlaceholder": "Title, artist, key…",
+  "analysis.harmonic.filterAria": "Filter tracks in this list",
+  "analysis.harmonic.filterEmpty": "No matches in this list.",
 };
 
 export const analysis = { de, en };

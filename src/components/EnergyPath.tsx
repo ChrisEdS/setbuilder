@@ -19,9 +19,20 @@ import {
 
 type Props = {
   tracks: SetTrack[];
+  /** Same play/pause path as a set-row preview button. */
+  onPlayTrack?: (track: SetTrack) => void;
+  /** Track currently focused in the preview player. */
+  activeId?: string | null;
+  /** Track whose preview audio is actually playing. */
+  playingId?: string | null;
 };
 
-export function EnergyPath({ tracks }: Props) {
+export function EnergyPath({
+  tracks,
+  onPlayTrack,
+  activeId = null,
+  playingId = null,
+}: Props) {
   const { t } = useI18n();
   const performance = performanceTracks(tracks);
   const known = performance.filter((track) => track.energyLevel != null).length;
@@ -165,28 +176,48 @@ export function EnergyPath({ tracks }: Props) {
                     const jump = energyStep(prev?.energyLevel, track.energyLevel) === "jump";
                     const fit = energyFitsPhase(track.energyLevel, phase.id);
                     const level = track.energyLevel;
+                    const playing = playingId === track.id;
+                    const focused = activeId === track.id;
                     return (
                       <li
                         key={track.id}
                         style={{ "--i": barIndex } as CSSProperties}
-                        title={
-                          level != null
-                            ? t("analysis.energyPath.trackEnergy", { name: track.name, level })
-                            : t("analysis.energyPath.trackEnergyUnknown", { name: track.name })
-                        }
                         className={[
                           level == null ? "unknown" : fit ? "fit" : "off",
                           jump ? "jump" : "",
+                          playing ? "is-playing" : "",
+                          !playing && focused ? "is-active" : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
                       >
-                        <span className="energy-value">{level ?? "–"}</span>
-                        <i
-                          style={{ height: `${level != null ? level * 8 : 6}px` }}
-                          aria-hidden
-                        />
-                        <span className="energy-name">{track.name}</span>
+                        <button
+                          type="button"
+                          className="energy-preview"
+                          title={
+                            level != null
+                              ? t("analysis.energyPath.trackEnergy", {
+                                  name: track.name,
+                                  level,
+                                })
+                              : t("analysis.energyPath.trackEnergyUnknown", {
+                                  name: track.name,
+                                })
+                          }
+                          aria-label={
+                            playing
+                              ? t("builder.row.pauseAria", { name: track.name })
+                              : t("builder.row.playAria", { name: track.name })
+                          }
+                          onClick={() => onPlayTrack?.(track)}
+                        >
+                          <span className="energy-value">{level ?? "–"}</span>
+                          <i
+                            style={{ height: `${level != null ? level * 8 : 6}px` }}
+                            aria-hidden
+                          />
+                          <span className="energy-name">{track.name}</span>
+                        </button>
                       </li>
                     );
                   })}

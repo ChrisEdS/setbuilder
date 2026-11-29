@@ -8,9 +8,13 @@ import {
   equalPowerGains,
   expectedIncomingMs,
   gridSyncRate,
+  joinElapsedWallMs,
   joinPlan,
+  joinPlayMs,
   mixBarsLeft,
   mixClock,
+  mixPlayheadMs,
+  incomingLoopHold,
   nearestDownbeatMs,
   outgoingStartMs,
   overlapFromDrag,
@@ -20,6 +24,7 @@ import {
   phraseAt,
   overlapFromEndDrag,
   quantizeSlipMs,
+  resyncIncomingMs,
   sharedJoinView,
   slipStartMs,
   JOIN_PLAYHEAD,
@@ -305,4 +310,151 @@ test("phrase lock sits the incoming intro on the outgoing outro", () => {
   });
   assert.equal(plan.phase, true);
   assert.ok(plan.inStartMs >= 0);
+});
+
+test("the heard join lasts at least the configured overlap", () => {
+  assert.equal(joinPlayMs(31_000, 80_000, 50_000, false), 31_000);
+  assert.equal(joinPlayMs(31_000, 80_000, 48_000, false), 32_000);
+  assert.equal(joinPlayMs(31_000, 80_000, 40_000, true), 31_000);
+  assert.equal(joinPlayMs(120_000, 80_000, 0, false), 120_000);
+  const bars = (offset: number) =>
+    Array.from({ length: 50 }, (_, index) => downbeat(offset + index * 2_000));
+  const plan = joinPlan({
+    outgoingDurationMs: 80_000,
+    overlapMs: 31_000,
+    incomingCueMs: 0,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: bars(0),
+    incomingBeats: bars(79),
+  });
+  assert.equal(plan.outStartMs, 50_000);
+  assert.ok(plan.outViewEndMs - plan.outStartMs >= 31_000);
+  const late = joinPlan({
+    outgoingDurationMs: 80_000,
+    overlapMs: 31_000,
+    incomingCueMs: 0,
+    outgoingAnchorMs: 70_000,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: false,
+    outgoingBeats: null,
+    incomingBeats: null,
+  });
+  assert.equal(late.outStartMs, 70_000);
+  assert.equal(late.outViewEndMs - late.outStartMs, 31_000);
+});
+
+test("the join clock keeps running after the outgoing file ends", () => {
+  assert.equal(
+    joinElapsedWallMs({
+      outgoingNowMs: 10_000,
+      outStartMs: 0,
+      outRate: 1,
+      outgoingDurationMs: 30_000,
+      ended: false,
+      endedAgoMs: 0,
+    }),
+    10_000,
+  );
+  assert.equal(
+    joinElapsedWallMs({
+      outgoingNowMs: 30_000,
+      outStartMs: 0,
+      outRate: 1,
+      outgoingDurationMs: 30_000,
+      ended: true,
+      endedAgoMs: 1_000,
+    }),
+    31_000,
+  );
+});
+
+test("resync seeks the incoming deck onto the outgoing playhead", () => {
+  const plan = joinPlan({
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 12_000,
+    outgoingAnchorMs: 40_000,
+    incomingLocked: true,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: null,
+    incomingBeats: null,
+  });
+  assert.equal(resyncIncomingMs(plan, plan.outStartMs), plan.inStartMs);
+  assert.equal(resyncIncomingMs(plan, plan.outStartMs + 5_000), plan.inStartMs + 5_000);
+});
+
+test("after an outgoing loop wrap, mix clock keeps incoming advancing", () => {
+  const plan = {
+    outStartMs: 50_000,
+    inStartMs: 10_000,
+    outRate: 1,
+    inRate: 1,
+  };
+  const wrappedFileMs = 50_000;
+  const slipMs = 2_000;
+  const mixNow = mixPlayheadMs(wrappedFileMs, slipMs);
+  assert.equal(mixNow, 52_000);
+  assert.equal(resyncIncomingMs(plan, mixNow), 12_000);
+  assert.equal(expectedIncomingMs(plan.inStartMs, mixNow - plan.outStartMs, plan.inRate), 12_000);
+  assert.equal(resyncIncomingMs(plan, wrappedFileMs), 10_000);
+});
+
+test("playing resync uses one plan's paired starts, not a running origin with a new inStart", () => {
+  const next = joinPlan({
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 12_000,
+    outgoingAnchorMs: 40_000,
+    incomingLocked: true,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: null,
+    incomingBeats: null,
+  });
+  const runningOutStart = 50_000;
+  const mixNow = 55_000;
+  const paired = resyncIncomingMs(next, mixNow);
+  const mismatched = resyncIncomingMs({ ...next, outStartMs: runningOutStart }, mixNow);
+  assert.equal(paired, next.inStartMs + (mixNow - next.outStartMs));
+  assert.notEqual(paired, mismatched);
+  assert.equal(resyncIncomingMs(next, runningOutStart), next.inStartMs + (runningOutStart - next.outStartMs));
+});
+
+test("incoming loop EXIT clears the Sync hold so PLL can close without a file jump", () => {
+  assert.equal(incomingLoopHold(true), "loop");
+  assert.equal(incomingLoopHold(false), null);
+});
+
+test("sync zoom windows follow one mix clock so both playheads stay on JOIN_PLAYHEAD", () => {
+  const fraction = (time: number, view: { startMs: number; endMs: number }) =>
+    (time - view.startMs) / (view.endMs - view.startMs);
+  const plan = joinPlan({
+    outgoingDurationMs: 180_000,
+    overlapMs: 30_000,
+    incomingCueMs: 10_000,
+    outgoingAnchorMs: 40_000,
+    outgoingBpm: 120,
+    incomingBpm: 124,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: null,
+    incomingBeats: null,
+  });
+  const outNow = 48_000;
+  const inNow = resyncIncomingMs(plan, outNow);
+  const out = sharedJoinView(outNow, plan.outRate, 30_000, 2);
+  const inn = sharedJoinView(inNow, plan.inRate, 30_000, 2);
+  assert.ok(Math.abs(fraction(outNow, out) - JOIN_PLAYHEAD) < 1e-6);
+  assert.ok(Math.abs(fraction(inNow, inn) - JOIN_PLAYHEAD) < 1e-6);
+  assert.ok(Math.abs(fraction(40_500, out) - JOIN_PLAYHEAD) > 0.2);
 });

@@ -33,7 +33,7 @@ import { FieldNoticeView, type FieldNotice } from "@/components/FieldNotice";
 import { Hint, Tip } from "@/components/Hint";
 import { EnergyPath } from "@/components/EnergyPath";
 import { HarmonicPath } from "@/components/HarmonicPath";
-import { LibraryBrowser, LibraryPanel } from "@/components/LibraryPanel";
+import { LibraryBrowser, LibraryPanel, type LibraryAddPlace } from "@/components/LibraryPanel";
 import { StickSetList, type StickStatusSlice } from "@/components/RekordboxStick";
 import { GigReadyDialog } from "@/components/GigReadyDialog";
 import { PlaylistDeleteDialog } from "@/components/PlaylistDeleteDialog";
@@ -47,7 +47,7 @@ import {
 import { AppUpdateCard } from "@/components/AppUpdateCard";
 import { OverlapField } from "@/components/OverlapField";
 import { PreviewPlayer } from "@/components/PreviewPlayer";
-import { playerNeighbors } from "@/lib/player-queue";
+import { playableQueue, playerNeighbors } from "@/lib/player-queue";
 import {
   getPreviewTransportSnapshot,
   requestPreviewPause,
@@ -202,6 +202,7 @@ import { assessGigReady } from "@/lib/gig-ready";
 import type { StickHealth } from "@/lib/stick-health";
 import type { SetSortTechnique } from "@/lib/sort-set";
 import { looksLikeMusicLink } from "@/lib/music-link";
+import { insertAtPerformanceSlot, reorderAmongVisible } from "@/lib/set-order";
 import {
   DEFAULT_SET,
   PHASES,
@@ -262,6 +263,15 @@ function storedListDensity(): ListDensity {
 function subscribeListDensity(onChange: () => void) {
   window.addEventListener("setbuilder-list-density", onChange);
   return () => window.removeEventListener("setbuilder-list-density", onChange);
+}
+
+/** Title, artist, key, and BPM. Same idea as the key-path card filter. */
+function setlistMatch(track: SetTrack, needle: string): boolean {
+  const bpm = (track.bpm ?? "").trim();
+  return [track.name, track.artists.join(" "), track.keyCamelot, bpm, bpm ? `${bpm} bpm` : ""]
+    .join(" ")
+    .toLocaleLowerCase()
+    .includes(needle);
 }
 
 function MixJoinLine({
@@ -723,6 +733,7 @@ export function SetBuilder() {
   const [overId, setOverId] = useState<string | null>(null);
   const dragIdRef = useRef<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<TrackRole | "all">("all");
+  const [listQuery, setListQuery] = useState("");
   // Notes from ConnectionSetup: the two known ones are kept as a kind and shown in the current language.
   const [settingsNote, setSettingsNote] = useState<
     "ready" | "missing" | { raw: string } | null
@@ -1498,6 +1509,11 @@ export function SetBuilder() {
     if (roleFilter === "all") return mainTracks;
     return draft.tracks.filter((track) => track.role === roleFilter);
   }, [draft.tracks, mainTracks, roleFilter]);
+  const listNeedle = listQuery.trim().toLocaleLowerCase();
+  const shownTimeline = useMemo(() => {
+    if (!listNeedle) return visibleTimeline;
+    return visibleTimeline.filter((track) => setlistMatch(track, listNeedle));
+  }, [visibleTimeline, listNeedle]);
 
   const resolvedPlaylistPool = useMemo(
     () => playlistPoolForDraft(draft, stickSets),
@@ -1911,7 +1927,7 @@ export function SetBuilder() {
     );
   }
 
-  function addLibraryTrack(incoming: SetTrack, place?: { afterId: string | null } | { auto: true }) {
+  function addLibraryTrack(incoming: SetTrack, place?: LibraryAddPlace) {
     // An Alternative whose energy contradicts the chosen phase goes to the phase it fits.
     const track =
       incoming.role === "safety"
@@ -1927,8 +1943,15 @@ export function SetBuilder() {
       setStatus(t("builder.status.alreadyInNamed", { name: track.name }));
       return;
     }
-    const auto = place != null && "auto" in place && place.auto;
-    const requestedId = place != null && "afterId" in place ? place.afterId : null;
+    const slotAt =
+      incoming.role === "safety"
+        ? null
+        : place != null && "at" in place
+          ? place.at
+          : null;
+    const auto = slotAt == null && place != null && "auto" in place && place.auto;
+    const requestedId =
+      slotAt == null && place != null && "afterId" in place ? place.afterId : null;
     const autoPlace = auto ? autoInsertAfter(draft.tracks, track) : null;
     const placed = autoPlace ? { ...track, phase: autoPlace.phase } : track;
     const anchorId = auto
@@ -1946,24 +1969,43 @@ export function SetBuilder() {
     }
     const at = anchorId ? draft.tracks.findIndex((item) => item.id === anchorId) : -1;
     const nextTracks =
-      at >= 0
-        ? [...draft.tracks.slice(0, at + 1), ...fresh, ...draft.tracks.slice(at + 1)]
-        : [...draft.tracks, ...fresh];
+      slotAt != null
+        ? insertAtPerformanceSlot(draft.tracks, fresh, slotAt)
+        : at >= 0
+          ? [...draft.tracks.slice(0, at + 1), ...fresh, ...draft.tracks.slice(at + 1)]
+          : [...draft.tracks, ...fresh];
     const placeNo =
-      performanceTracks(nextTracks).findIndex((item) => item.id === fresh[0]?.id) + 1;
+      placed.role === "safety"
+        ? 0
+        : performanceTracks(nextTracks).findIndex((item) => item.id === fresh[0]?.id) + 1;
     setDraft((current) => {
       const again = uniqueIncomingDraftTracks(
         current.tracks.map((item) => item.id),
         [placed],
       );
       if (!again.length) return current;
+      if (slotAt != null) {
+        return { ...current, tracks: insertAtPerformanceSlot(current.tracks, again, slotAt) };
+      }
       const here = anchorId ? current.tracks.findIndex((item) => item.id === anchorId) : -1;
       if (here < 0) return { ...current, tracks: [...current.tracks, ...again] };
       const tracks = current.tracks.slice();
       tracks.splice(here + 1, 0, ...again);
       return { ...current, tracks };
     });
-    const anchor = at >= 0 ? draft.tracks[at] : null;
+    const performance = performanceTracks(draft.tracks);
+    const slotAnchor =
+      slotAt == null || slotAt <= 1
+        ? null
+        : performance[Math.min(slotAt, performance.length + 1) - 2] ?? null;
+    const anchor =
+      placed.role === "safety"
+        ? null
+        : slotAt != null
+          ? slotAnchor
+          : at >= 0
+            ? draft.tracks[at]
+            : null;
     setStatus(
       anchor
         ? t("builder.status.addedAfter", {
@@ -1975,20 +2017,11 @@ export function SetBuilder() {
           })
         : t("builder.status.added", {
             name: placed.name,
-            place: String(placeNo),
+            place: placed.role === "safety" ? "—" : String(placeNo),
             phase: phaseLabel(t, placed.phase),
             role: roleLabel(t, placed.role),
           }),
     );
-  }
-
-  function setPhaseNote(phase: SetPhaseId, value: string) {
-    setDraft((current) => {
-      const next = { ...current.phaseNote };
-      if (value.trim()) next[phase] = value;
-      else delete next[phase];
-      return { ...current, phaseNote: Object.keys(next).length ? next : undefined };
-    });
   }
 
   function fillPlanB(picks: { row: LibraryRow; phase: SetPhaseId }[]) {
@@ -2129,25 +2162,39 @@ export function SetBuilder() {
     );
   }
 
-  /** Arrow buttons swap with the neighbour the list shows, not with a hidden Alternative. */
+  /** Arrow buttons swap with the neighbour the list shows, not with a hidden row. */
   function moveTrack(id: string, direction: -1 | 1) {
-    const index = visibleTimeline.findIndex((track) => track.id === id);
-    const neighbour = index < 0 ? undefined : visibleTimeline[index + direction];
+    const index = shownTimeline.findIndex((track) => track.id === id);
+    const neighbour = index < 0 ? undefined : shownTimeline[index + direction];
     if (!neighbour) return;
     reorderTrack(id, neighbour.id);
   }
 
-  function reorderTrack(activeId: string, overId: string) {
+  function reorderTrack(
+    activeId: string,
+    overId: string,
+    amongIds?: readonly string[],
+  ) {
     if (!activeId || activeId === overId) return;
+    const visibleIds = amongIds ?? shownTimeline.map((track) => track.id);
     setDraft((current) => {
-      const from = current.tracks.findIndex((track) => track.id === activeId);
-      const to = current.tracks.findIndex((track) => track.id === overId);
-      if (from < 0 || to < 0) return current;
-      const tracks = [...current.tracks];
-      const [item] = tracks.splice(from, 1);
-      tracks.splice(to, 0, item);
+      const tracks = reorderAmongVisible(current.tracks, visibleIds, activeId, overId);
+      if (tracks.every((track, index) => track === current.tracks[index])) return current;
       // Pins stay at the ends after a manual drag / arrow move.
       return applySetAnchors({ ...current, tracks });
+    });
+  }
+
+  function setPhaseNote(phase: SetPhaseId, value: string) {
+    setDraft((current) => {
+      const notes = { ...current.phaseNote };
+      if (!value.trim()) {
+        delete notes[phase];
+        const empty = Object.keys(notes).length === 0;
+        return { ...current, phaseNote: empty ? undefined : notes };
+      }
+      notes[phase] = value;
+      return { ...current, phaseNote: notes };
     });
   }
 
@@ -3688,6 +3735,18 @@ export function SetBuilder() {
     setStatus(t("builder.trim.undoDone"));
   }
 
+  function undoTrimOne(id: string) {
+    const snapshot = trimUndo;
+    if (!snapshot?.length) return;
+    const item = snapshot.find((row) => row.id === id && row.role !== "safety");
+    if (!item) return;
+    const rest = snapshot.filter((row) => row.id !== id);
+    const stillOut = rest.filter((row) => row.role !== "safety");
+    setDraft((current) => undoTrimToSlot(current, [item], stillOut));
+    setTrimUndo(rest.length ? rest : null);
+    if (!rest.length) setStatus(t("builder.trim.undoDone"));
+  }
+
   function assignRoles() {
     setDraft((current) => {
       setStatus(t("builder.status.roles"));
@@ -4958,16 +5017,29 @@ export function SetBuilder() {
                     .findIndex((track) => track.id === item.id);
                   return idx >= 0 ? idx + 1 : 0;
                 };
-                const row = (item: (typeof items)[number]) => (
-                  <li key={item.id}>
-                    <span className="set-undo-track">{trackName(item.id)}</span>
-                    <span className="set-undo-place">
-                      {t(isFill ? "builder.trim.fillUndoPlace" : "builder.trim.undoPlace", {
-                        position: placeOf(item),
-                      })}
-                    </span>
-                  </li>
-                );
+                const row = (item: (typeof items)[number]) => {
+                  const name = trackName(item.id);
+                  return (
+                    <li key={item.id}>
+                      <span className="set-undo-track">{name}</span>
+                      <span className="set-undo-place">
+                        {t(isFill ? "builder.trim.fillUndoPlace" : "builder.trim.undoPlace", {
+                          position: placeOf(item),
+                        })}
+                      </span>
+                      {isFill ? null : (
+                        <button
+                          type="button"
+                          className="btn ghost set-undo-one"
+                          aria-label={t("builder.trim.undoOneAria", { name })}
+                          onClick={() => undoTrimOne(item.id)}
+                        >
+                          {t("builder.trim.undoOne")}
+                        </button>
+                      )}
+                    </li>
+                  );
+                };
                 return (
                   <>
                     <div className="set-undo-head">
@@ -5144,18 +5216,18 @@ export function SetBuilder() {
                     markControls="set-row-icons-guide"
                   />
                 </div>
-                {visibleTimeline.length > 0 ? (
+                {shownTimeline.length > 0 ? (
                   <Tip text={t("builder.list.detailsTitle")} className="list-details-tip" end>
                     <button
                       type="button"
                       className="list-setting list-details-toggle"
                       aria-pressed={
-                        visibleTimeline.length > 0 &&
-                        visibleTimeline.every((track) => openDetails.has(track.id))
+                        shownTimeline.length > 0 &&
+                        shownTimeline.every((track) => openDetails.has(track.id))
                       }
-                      disabled={visibleTimeline.length === 0}
+                      disabled={shownTimeline.length === 0}
                       onClick={() => {
-                        const allOpen = visibleTimeline.every((track) =>
+                        const allOpen = shownTimeline.every((track) =>
                           openDetails.has(track.id),
                         );
                         if (allOpen) {
@@ -5166,7 +5238,7 @@ export function SetBuilder() {
                           }
                           return;
                         }
-                        const ids = visibleTimeline.map((track) => track.id);
+                        const ids = shownTimeline.map((track) => track.id);
                         setOpenDetails(new Set(ids));
                         if (listDensity === "compact") {
                           setExpandedRows((current) => {
@@ -5177,13 +5249,24 @@ export function SetBuilder() {
                         }
                       }}
                     >
-                      {visibleTimeline.length > 0 &&
-                      visibleTimeline.every((track) => openDetails.has(track.id))
+                      {shownTimeline.length > 0 &&
+                      shownTimeline.every((track) => openDetails.has(track.id))
                         ? t("builder.list.detailsClose")
                         : t("builder.list.detailsOpen")}
                     </button>
                   </Tip>
                 ) : null}
+                <div className="crate-list-query">
+                  <input
+                    type="search"
+                    value={listQuery}
+                    onChange={(event) => setListQuery(event.target.value)}
+                    placeholder={t("builder.list.filterQuery")}
+                    aria-label={t("builder.list.filterQueryAria")}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
               </div>
               {visibleTimeline.length === 0 ? (
                 <div className="empty">
@@ -5203,12 +5286,16 @@ export function SetBuilder() {
                     </>
                   )}
                 </div>
+              ) : shownTimeline.length === 0 ? (
+                <p className="crate-list-filter-empty" role="status">
+                  {t("analysis.harmonic.filterEmpty")}
+                </p>
               ) : (
             <ol
               className={"manual-list" + (listDensity === "compact" ? " is-compact" : "")}
               data-density={listDensity}
             >
-              {visibleTimeline.map((track) => {
+              {shownTimeline.map((track) => {
                 const detailsOpen = openDetails.has(track.id);
                 // Compact one-liner until Details expands into Comfortable chrome
                 // (+ Zuklappen). Native <details> summary then matches Comfortable.
@@ -6143,6 +6230,8 @@ export function SetBuilder() {
             }
             onFillPlanB={fillPlanB}
             onOpenLibrary={openLibrary}
+            onPlayLibrary={playLibraryRow}
+            playingLibraryId={previewTransport.playing ? previewTransport.trackId : null}
             onAddAlternative={(row, phase) =>
               addLibraryTrack(libraryTrackToSetTrack(row, phase, "safety", t))
             }
@@ -6242,6 +6331,11 @@ export function SetBuilder() {
             const clickHint = `${t("builder.curve.phaseClick", { label })}${
               overrun ? ` ${overrun}` : ""
             }`;
+            const peek = playableQueue(draft.tracks, draft.excludedIds).filter(
+              (track) => track.phase === phase.id && track.name.trim(),
+            );
+            const peekShown = peek.slice(0, 3);
+            const peekMore = peek.length - peekShown.length;
             return (
               <div key={phase.id} className="phase-slot">
                 <button
@@ -6274,14 +6368,24 @@ export function SetBuilder() {
                     })}
                   </em>
                   {overrun ? <b className="phase-overrun">{overrun}</b> : null}
+                  {peekShown.length > 0 ? (
+                    <ul className="phase-peek">
+                      {peekShown.map((track) => (
+                        <li key={track.id} title={track.name.trim()}>
+                          {track.name.trim()}
+                        </li>
+                      ))}
+                      {peekMore > 0 ? <li className="phase-peek-more">+{peekMore}</li> : null}
+                    </ul>
+                  ) : null}
                 </button>
                 <label className="phase-purpose">
-                  <span className="sr-only">
-                    {t("builder.phase.purpose", { phase: phaseLabel(t, phase.id) })}
-                  </span>
                   <input
                     value={draft.phaseNote?.[phase.id] ?? ""}
                     placeholder={t("builder.phase.purposePlaceholder")}
+                    aria-label={t("builder.phase.purpose", {
+                      phase: phaseLabel(t, phase.id),
+                    })}
                     onChange={(event) => setPhaseNote(phase.id, event.target.value)}
                   />
                 </label>
@@ -6303,7 +6407,14 @@ export function SetBuilder() {
           </p>
         ) : null}
       </section>
-              <EnergyPath tracks={draft.tracks} />
+              <EnergyPath
+                tracks={draft.tracks}
+                onPlayTrack={toggleTrackPreview}
+                activeId={focusTrackId}
+                playingId={
+                  previewTransport.playing ? previewTransport.trackId : null
+                }
+              />
               <HarmonicPath
                 tracks={draft.tracks}
                 onSort={sortSet}

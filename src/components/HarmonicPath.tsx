@@ -24,7 +24,7 @@ import type { SetSortTechnique } from "@/lib/sort-set";
 type Props = {
   tracks: SetTrack[];
   onSort: (technique: SetSortTechnique) => void;
-  onReorder: (fromId: string, toId: string) => void;
+  onReorder: (fromId: string, toId: string, amongIds?: readonly string[]) => void;
   /** Mid-pins in the performance — gates “Perfect · pins only”. */
   pinnedCount?: number;
   /** Rendered inside the set workspace: no own heading. */
@@ -41,6 +41,20 @@ function rich(text: string) {
   return text
     .split("**")
     .map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part));
+}
+
+/** Title, artist, key, BPM, and the relation label shown on this card. */
+function cardFilterText(track: SetTrack, relationText: string): string {
+  return [
+    track.name,
+    track.artists.join(" "),
+    track.keyCamelot,
+    track.bpm,
+    track.bpm ? `${track.bpm} bpm` : "",
+    relationText,
+  ]
+    .join(" ")
+    .toLocaleLowerCase();
 }
 
 export function HarmonicPath({
@@ -61,9 +75,31 @@ export function HarmonicPath({
   const scorePct = stats.avg == null ? null : Math.round(stats.avg * 100);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [listQuery, setListQuery] = useState("");
   const dragIdRef = useRef<string | null>(null);
   const canSort = performance.length >= 2;
   const tipQuiet = dragId != null;
+  const listNeedle = listQuery.trim().toLocaleLowerCase();
+  const cards = performance.map((track, index) => {
+    const relation =
+      index === 0
+        ? "unknown"
+        : harmonicRelation(
+            performance[index - 1].keyCamelot,
+            track.keyCamelot,
+          );
+    const relationText =
+      index === 0
+        ? t("analysis.harmonic.start.short")
+        : `${relationShortLabel(relation, t)} ${relationLabel(relation, t)}`;
+    return { track, index, relation, relationText };
+  });
+  const visibleCards =
+    listNeedle.length === 0
+      ? cards
+      : cards.filter((card) =>
+          cardFilterText(card.track, card.relationText).includes(listNeedle),
+        );
 
   function beginReorderDrag(event: DragEvent, trackId: string) {
     if ((event.target as HTMLElement).closest(".icon-action")) {
@@ -210,15 +246,25 @@ export function HarmonicPath({
           <p>{t("analysis.harmonic.emptyHint")}</p>
         </div>
       ) : (
+        <>
+          <div className="harm-filter">
+            <input
+              type="search"
+              value={listQuery}
+              onChange={(event) => setListQuery(event.target.value)}
+              placeholder={t("analysis.harmonic.filterPlaceholder")}
+              aria-label={t("analysis.harmonic.filterAria")}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          {visibleCards.length === 0 ? (
+            <p className="harm-filter-empty" role="status">
+              {t("analysis.harmonic.filterEmpty")}
+            </p>
+          ) : (
         <ol className="harm-steps">
-          {performance.map((track, index) => {
-            const relation =
-              index === 0
-                ? "unknown"
-                : harmonicRelation(
-                    performance[index - 1].keyCamelot,
-                    track.keyCamelot,
-                  );
+          {visibleCards.map(({ track, index, relation }) => {
             const color = camelotColor(track.keyCamelot);
             return (
               <li
@@ -241,7 +287,13 @@ export function HarmonicPath({
                     event.dataTransfer.getData("text/plain") ||
                     dragIdRef.current ||
                     "";
-                  if (from) onReorder(from, track.id);
+                  if (from) {
+                    onReorder(
+                      from,
+                      track.id,
+                      visibleCards.map((card) => card.track.id),
+                    );
+                  }
                   endReorderDrag();
                 }}
               >
@@ -375,6 +427,8 @@ export function HarmonicPath({
             );
           })}
         </ol>
+          )}
+        </>
       )}
     </section>
   );

@@ -42,6 +42,34 @@ export function positionForPercent(percent: number, range: PitchRange): number {
   return clampPitchPosition(percent / range);
 }
 
+/** A typed BPM. A comma counts as a decimal point. Empty or nonsense is null. */
+export function parseBpmInput(raw: string): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/,/g, ".");
+  if (!/^\d+(\.\d*)?$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Pitch percent that plays `targetBpm` from the file BPM.
+ * Inverse of playedBpm, before its one-decimal round: percent = (target / file − 1) × 100.
+ */
+export function percentForPlayedBpm(fileBpm: number, targetBpm: number): number | null {
+  if (!Number.isFinite(fileBpm) || fileBpm <= 0) return null;
+  if (!Number.isFinite(targetBpm) || targetBpm <= 0) return null;
+  const percent = (targetBpm / fileBpm - 1) * 100;
+  return Number.isFinite(percent) ? percent : null;
+}
+
+/** Fader position for a typed BPM, clamped to the selected ±10 or ±25 range. */
+export function positionForPlayedBpm(fileBpm: number, targetBpm: number, range: PitchRange): number | null {
+  const percent = percentForPlayedBpm(fileBpm, targetBpm);
+  if (percent == null) return null;
+  return positionForPercent(Math.min(range, Math.max(-range, percent)), range);
+}
+
 export function togglePitchRange(range: PitchRange): PitchRange {
   return range === 10 ? 25 : 10;
 }

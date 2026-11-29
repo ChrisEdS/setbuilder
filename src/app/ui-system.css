@@ -642,18 +642,6 @@
   }
 }
 
-.set-shell .phase-purpose {
-  display: block;
-  min-width: 0;
-  margin-top: 0.2rem;
-}
-
-.set-shell .phase-purpose input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
 .set-shell .track-details > summary {
   align-items: baseline;
 }
@@ -694,7 +682,7 @@
 }
 
 .set-shell .library-browser-head:has(.library-refine) .library-add-group {
-  grid-column: 1 / 5;
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: end;
@@ -723,6 +711,38 @@
 
 .set-shell .library-browser-head:has(.library-refine) .library-add-group > label:nth-child(4) {
   grid-column: 4;
+}
+
+.set-shell .library-browser-head:has(.library-refine) .library-add-group > label.library-add-anchor,
+.set-shell .library-browser-head:has(.library-refine) .library-add-group > label.library-add-position {
+  grid-column: 5;
+}
+
+@media (max-width: 900px) {
+  .set-shell .library-browser-head:has(.library-refine) .library-add-bar,
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > span {
+    grid-column: 1 / -1;
+  }
+
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > label:nth-child(2),
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > label:nth-child(3),
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > label:nth-child(4),
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > label.library-add-anchor,
+  .set-shell .library-browser-head:has(.library-refine) .library-add-group > label.library-add-position {
+    grid-column: auto;
+  }
+}
+
+.set-shell .library-browser-head:has(.library-refine) .library-add-slot {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .set-shell .library-refine > .tip {
@@ -880,6 +900,43 @@
   background-repeat: no-repeat !important;
   background-position: right 0.28rem center !important;
   background-size: 0.7rem !important;
+}
+
+.set-shell .library-browser-head:has(.library-refine) .library-add-bar input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 26px !important;
+  min-height: 26px !important;
+  max-height: 26px !important;
+  padding: 0 0.45rem !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+  background: #121212 !important;
+  color: #fff !important;
+  font-size: 0.75rem !important;
+  line-height: 24px !important;
+  box-shadow: none !important;
+}
+
+.set-shell .library-browser-head:has(.library-refine) .library-add-bar input:focus {
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.set-shell .planb-suggest li:has(> .planb-play) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.set-shell .planb-suggest li:has(> .planb-play) > em,
+.set-shell .planb-suggest li:has(> .planb-play) > .btn {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+.set-shell .planb-suggest li > .planb-play {
+  justify-self: center;
 }
 
 .set-shell .set-chrome {
@@ -1666,6 +1723,31 @@
   margin: 0 !important;
 }
 
+/* Role chips (Keep, Opener, and the same pills) sit on their own line
+   under the title. Artist, key, and BPM stay on the title row. */
+.set-shell .manual-row.is-compact .manual-copy:has(> .manual-title-line > .anchor-pill) {
+  align-items: flex-start;
+}
+
+.set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) {
+  display: block !important;
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) > strong {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) > .anchor-pill {
+  margin-top: 0.12rem !important;
+}
+
 .set-shell .manual-row.is-compact .manual-meta {
   display: none !important;
 }
@@ -1931,14 +2013,64 @@
 
 .set-shell .crate-list-head {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "filter tools"
-    "status details";
+    "filter search tools"
+    "status status details";
   align-items: center;
-  column-gap: 1rem;
+  column-gap: 0.75rem;
   row-gap: 0.35rem;
   padding-bottom: 0.12rem !important;
+}
+
+.set-shell .crate-list-head > .crate-list-query {
+  grid-area: search;
+  justify-self: end;
+  width: 16.5rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .set-shell .crate-list-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "filter filter"
+      "search tools"
+      "status details";
+  }
+
+  .set-shell .crate-list-head > .crate-list-query {
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+
+.set-shell .crate-list-head > .crate-list-query input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  padding: 0 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: #121212;
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 24px;
+}
+
+.set-shell .crate-list-head > .crate-list-query input::placeholder {
+  color: #727272;
+  opacity: 1;
+}
+
+.set-shell .crate-list-filter-empty {
+  margin: 0.35rem 0 0.25rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-sm);
+  line-height: 1.4;
 }
 
 .set-shell .crate-list-head > .crate-list-filter {
@@ -1955,30 +2087,36 @@
 
 .set-shell .crate-list-head > .panel-inline-status,
 .set-shell .crate-list-head > .builder-status-tip {
+  display: block;
   grid-area: status;
-  width: max-content;
+  min-width: 0;
+  width: 100%;
   max-width: 100%;
-  justify-self: start;
-  align-self: end;
-  white-space: nowrap !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-wrap: nowrap;
+  justify-self: stretch;
+  align-self: center;
+  white-space: normal !important;
+  overflow: visible;
+  text-overflow: unset;
 }
 
 .set-shell .crate-list-head > .builder-status-tip > .panel-inline-status {
-  width: 100%;
+  display: block;
+  width: fit-content;
   max-width: 100%;
+  min-width: 0;
   margin: 0 !important;
-  white-space: nowrap !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0.28rem 0.95rem !important;
+  white-space: normal !important;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: break-word;
+  line-height: 1.45;
 }
 
 .set-shell .crate-list-head > .list-details-tip {
   grid-area: details;
   justify-self: end;
-  align-self: end;
+  align-self: center;
 }
 
 .set-shell :is(.menu-panel, .replace-menu) {
@@ -2230,6 +2368,28 @@
   font-size: 0.94rem;
 }
 
+.set-shell .set-undo-list li {
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+}
+
+.set-shell .set-undo-list .set-undo-one {
+  min-height: 1.75rem !important;
+  padding: 0 0.7rem !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  color: var(--ui-muted) !important;
+  background: transparent !important;
+  border: 1px solid color-mix(in srgb, var(--ui-muted) 42%, transparent) !important;
+}
+
+.set-shell .set-undo-list .set-undo-one:hover:not(:disabled) {
+  color: #fff !important;
+  background: transparent !important;
+  border-color: color-mix(in srgb, #fff 55%, transparent) !important;
+}
+
 .set-shell .set-undo.set-undo-compact {
   display: flex;
   flex-direction: column;
@@ -2288,6 +2448,10 @@
     justify-self: start;
     text-align: left;
   }
+
+  .set-shell .set-undo-list .set-undo-one {
+    justify-self: start;
+  }
 }
 
 .set-shell .banner.status {
@@ -2332,6 +2496,53 @@
 
 .set-shell :is(.curve-overrun, .curve-overrun-warning, .phase-overrun) {
   color: var(--ui-warning) !important;
+}
+
+.set-shell .phase > .phase-peek {
+  display: grid;
+  gap: 0.12rem;
+  grid-column: 1;
+  min-width: 0;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-shell .phase > .phase-peek li {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted, #b3b3b3);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.set-shell .phase > .phase-peek .phase-peek-more {
+  color: color-mix(in srgb, var(--ui-muted, #b3b3b3) 62%, transparent);
+  font-weight: 600;
+}
+
+.set-shell .phase-slot > .phase-purpose {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+
+.set-shell .phase-slot > .phase-purpose input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-muted, #b3b3b3);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.25;
 }
 
 .set-shell :is(.curve-seg.over i, .phase-slot .curve-seg.over i) {
@@ -2987,10 +3198,8 @@
   pointer-events: auto;
 }
 
-/* A vertical resize locks --player-h. Light still has to follow the
-   shorter wave: drop that lock, and drop anything Light hides so a
-   faded row cannot leave an empty band. The saved height returns
-   when Light is turned off. */
+/* A vertical resize locks --player-h. Light only shortens the zoom wave,
+   so the dock follows that height and the saved height returns when Light is off. */
 .preview-player.is-light .preview-dock {
   height: fit-content;
   min-height: 0;
@@ -3000,20 +3209,11 @@
   flex-grow: 0;
 }
 
-.preview-player.is-light :is(.preview-wave-overview, .preview-cue-row, .preview-grid-panel, .preview-phrase) {
-  display: none;
-  height: 0;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
 .preview-player .preview-body {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   padding-bottom: 0.45rem;
@@ -3025,6 +3225,94 @@
   gap: 0.45rem 0.75rem;
   align-items: start;
   min-width: 0;
+}
+
+.preview-player .preview-view-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.preview-player .preview-view-row > .preview-view {
+  flex: 0 1 auto;
+}
+
+.preview-player .preview-view-row > .tip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: center;
+}
+
+/* Light lives on this row, immediately after Player | Join, and only
+   while Player is selected. Match the switch outer height so the pill
+   shares its center line. */
+.preview-player .preview-view-row .preview-light {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: calc(1.4rem + 2px);
+  margin: 0;
+  padding: 0 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.preview-player .preview-view-row .preview-light[aria-pressed="true"] {
+  background: #fff;
+  color: #111;
+}
+
+.preview-player .preview-view {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(100%, 12.5rem);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.preview-player .preview-view > .tip {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.preview-player .preview-view button {
+  width: 100%;
+  height: 1.4rem;
+  margin: 0;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preview-player .preview-view button[aria-pressed="true"] {
+  background: #fff;
+  color: #111;
+}
+
+.preview-player .preview-view button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .preview-player .preview-chrome {
@@ -3542,28 +3830,69 @@
 
 .preview-player .preview-wave-tools {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem 0.7rem;
+  align-items: flex-start;
+  align-self: stretch;
+  justify-content: flex-start;
+  justify-self: stretch;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
+  row-gap: 0.65rem;
+  /* LOOP caption has its own reserved line in the stepper, not hanging over GRID. */
+  padding-bottom: 0.15rem;
+  overflow: visible;
+}
+
+/* Clock stays on the left. Zoom, loop, Q, and Structure are one cluster,
+   centered in the space beside it, about 0.9rem apart. Tempo, GRID, and
+   Cues sit at the right edge. The open grid editor is the next full line. */
+.preview-player .preview-wave-tools > .preview-tool-cluster {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  justify-content: safe center;
+  min-width: 0;
+  column-gap: 0.9rem;
+  row-gap: 0.9rem;
 }
 
 .preview-player .preview-tool-group {
+  position: relative;
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 0.28rem;
-  min-width: 0;
-  padding-left: 0.65rem;
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  gap: 0.2rem;
+  min-width: max-content;
+  padding: 0;
+  border: 0;
+}
+
+/* LOOP caption sits on a reserved line under the stepper so it cannot
+   paint over the GRID editor on the next row. */
+.preview-player .preview-wave-tools .preview-tool-cluster .preview-beat-loop {
+  position: relative;
+  padding-bottom: 0.72rem;
+}
+
+.preview-player .preview-wave-tools .preview-tool-cluster .preview-beat-loop > span {
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+  pointer-events: none;
 }
 
 .preview-player .preview-wave-tools button {
   flex: 0 0 auto;
   height: 1.35rem;
   margin: 0;
-  padding: 0 0.45rem;
+  padding: 0 0.36rem;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   background: transparent;
@@ -3587,84 +3916,129 @@
   cursor: default;
 }
 
+/* Time stays a group, but its own spacing is wider than the pill gap. */
+.preview-player .preview-wave-tools > .preview-clock {
+  align-items: baseline;
+  gap: 0.4rem;
+  margin-right: 0;
+}
+
 .preview-player .preview-wave-tools > .tip {
   flex: 0 0 auto;
 }
 
-.preview-player .preview-grid-panel {
+/* Right edge: Tempo, GRID, then Cues. 0.2rem inside the group, 0.9rem
+   clear of the centered cluster. */
+.preview-player .preview-wave-tools > .preview-tool-edge {
+  margin-left: 0.9rem;
+  gap: 0.2rem;
+}
+
+/* Zoom stepper, and the join ms nudge beside it, share one outline. */
+.preview-player .preview-wave-tools .preview-step {
+  box-sizing: border-box;
+  height: 1.35rem;
+  padding: 0 0.2rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: transparent;
+  gap: 0.2rem;
+}
+
+.preview-player .preview-wave-tools .preview-step > .tip {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-  width: 100%;
   min-width: 0;
-  padding: 0.32rem 0.45rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 0.55rem;
-  background: #101010;
+  height: 100%;
+}
+
+.preview-player .preview-wave-tools .preview-step button {
+  height: 100%;
+  min-width: 0;
+  padding: 0 0.12rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Open GRID: force the editor onto the next line below the LOOP caption. */
+.preview-player .preview-wave-tools:has(> .preview-grid-editor)::before {
+  content: "";
+  flex: 0 0 100%;
+  order: 1;
+  height: 0.15rem;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* One centered cluster under the strip, in the same pill outline as
+   the zoom stepper. 0.8rem between nudge, BPM/Analyze, and the flag
+   group; 0.2rem inside a group. */
+.preview-player .preview-wave-tools > .preview-grid-editor {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  order: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+  column-gap: 0.2rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: transparent;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .tip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .preview-grid-nudge {
+  margin-inline-end: 0.6rem;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor > .tip:has(.preview-grid-analyze) + .tip:not(:has(.preview-grid-analyze)) {
+  margin-inline-start: 0.6rem;
+}
+
+.preview-player .preview-wave-tools > .preview-grid-editor button {
+  height: 1.15rem;
+  min-width: 1.15rem;
+  padding: 0 0.2rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .preview-player .preview-grid-compare {
-  flex: 1 1 100%;
   margin: 0;
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.75rem;
   line-height: 1.35;
 }
 
-.preview-player .preview-grid-bpm {
+/* Grid editor pills use the strip metrics. The nudge stays in that bar. */
+.preview-player .preview-wave-tools .preview-grid-bpm {
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 0.68rem;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  line-height: 1;
   white-space: nowrap;
 }
 
-.preview-player .preview-grid-nudge {
+.preview-player .preview-wave-tools .preview-grid-nudge {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-}
-
-.preview-player .preview-grid-panel button {
-  box-sizing: border-box;
-  width: 1.7rem;
-  height: 1.35rem;
-  min-width: 1.7rem;
-  margin: 0;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.preview-player .preview-grid-nudge button {
-  width: 1.7rem;
-  padding: 0;
-}
-
-.preview-player .preview-grid-panel button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.preview-player .preview-grid-panel button.preview-grid-analyze,
-.preview-player .preview-grid-panel button.preview-grid-tempo {
-  width: auto;
-  min-width: 1.7rem;
-  padding: 0 0.45rem;
-}
-
-.preview-player .preview-grid-panel button.preview-grid-analyze {
-  min-width: 4.4rem;
-  padding: 0 0.55rem;
+  gap: 0.2rem;
 }
 
 .preview-player .preview-phrase {
@@ -3699,6 +4073,74 @@
   height: 100%;
 }
 
+/* Full-track cue flag on the player overview. The stem sits on the cue;
+   the letter hangs right and slides left only enough to stay in the strip. */
+.preview-player .preview-wave-overview .preview-overview-cue {
+  --overview-cue: 0.92rem;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  left: clamp(0px, calc(var(--cue-ratio) * 100%), calc(100% - var(--overview-cue)));
+  width: var(--overview-cue);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cue-color, #fff);
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+  /* Stem stays painted; only the letter flag is a hit target. */
+  pointer-events: none;
+}
+
+.preview-player .preview-wave-overview .preview-overview-cue i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--cue-color, currentColor);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
+.preview-player .preview-wave-overview .preview-overview-cue em {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: calc(var(--overview-cue) - 2px);
+  height: 0.78rem;
+  border-radius: 0 0.14rem 0.14rem 0;
+  background: var(--cue-color, currentColor);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
+  font-size: 0.56rem;
+  font-style: normal;
+  font-weight: 750;
+  line-height: 1;
+  pointer-events: auto;
+  cursor: inherit;
+}
+
+.preview-player .preview-wave-overview .preview-overview-cue em span {
+  color: #121212;
+}
+
+.preview-player .preview-wave-overview .preview-overview-cue.is-structure i {
+  box-shadow: 0 0 0 1px #fff, 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+
+.preview-player .preview-wave-overview .preview-overview-cue.is-structure em {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+  animation: preview-structure-flash 1.5s ease-out 1;
+}
+
 .preview-player .preview-wave-window {
   position: absolute;
   top: 0;
@@ -3729,15 +4171,14 @@
   cursor: ew-resize;
 }
 
-.preview-player .preview-wave-row {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-
+.preview-player .preview-wave-row,
 .preview-player .preview-wave-row:not(.is-light) {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
   height: auto;
+  min-width: 0;
 }
 
 .preview-player .preview-wave-row:not(.is-light) .preview-wave-stage {
@@ -3751,25 +4192,58 @@
   align-items: stretch;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open .preview-pitch {
-  height: 100%;
-  max-height: none;
+.preview-player .preview-wave-stack.is-pitch-open {
+  align-items: start;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open .preview-pitch-slot {
-  flex: 1 1 auto;
-  height: auto;
-  max-height: none;
-  min-height: 0;
+/* Light: the tempo column may hang past the short wave. Flatten that
+   stack into the seek grid so notes and the stick line stay in the
+   left column, directly under the overview, instead of dropping below
+   a pitch-tall row and leaving an empty band. A saved --player-h does
+   not apply here; the dock height stays fit-content. */
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.4rem;
+  row-gap: 0.35rem;
+  align-items: start;
+  justify-items: stretch;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open .preview-pitch-fader {
-  position: absolute;
-  inset: 0;
-  width: 1.15rem;
-  height: auto;
-  max-height: none;
-  margin: 0 auto;
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) > .preview-wave,
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-wave-stack.is-pitch-open {
+  display: contents;
+}
+
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-wave-tools {
+  grid-column: 1 / -1;
+}
+
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-wave-row {
+  grid-column: 1;
+  grid-row: 2;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-pitch {
+  grid-column: 2;
+  grid-row: 2 / span 6;
+  align-self: start;
+  justify-self: end;
+}
+
+.preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) :is(
+  .preview-cue-block,
+  .preview-grid-compare,
+  .preview-cue-note,
+  .player-fallback
+) {
+  grid-column: 1;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .preview-player .preview-join-hear,
@@ -3793,27 +4267,287 @@
   color: #111;
 }
 
-.preview-player .preview-join-hear:disabled,
 .preview-player .preview-join-tools button:disabled {
   opacity: 0.35;
+  cursor: default;
+}
+
+.preview-player .preview-beat-loop {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.preview-player .preview-wave-tools .preview-beat-loop {
+  flex: 0 0 5.4rem;
+  width: 5.4rem;
+}
+
+.preview-player .preview-beat-loop-step {
+  display: grid;
+  grid-template-columns: 1.15rem minmax(0, 1fr) 1.15rem;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0.35rem;
+}
+
+.preview-player .preview-beat-loop-step > .tip {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-player .preview-beat-loop-step > * + * {
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
+}
+
+.preview-player .preview-beat-loop > span {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.52rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.preview-player .preview-beat-loop button,
+.preview-player .preview-wave-tools .preview-beat-loop button {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 1.15rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preview-player .preview-beat-loop button[aria-pressed="true"],
+.preview-player .preview-wave-tools .preview-beat-loop button[aria-pressed="true"] {
+  background: #fff;
+  color: #111;
+}
+
+.preview-player .preview-beat-loop:has(button[aria-pressed="true"]) > span {
+  color: #fff;
+}
+
+/* Armed loop on the zoom wave. The overview strip is a separate box. */
+.preview-player .preview-loop-region {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.preview-player .preview-join-wave .preview-loop-region {
+  bottom: 1.15rem;
+}
+
+.preview-player .preview-loop-region[data-start="1"] {
+  border-left: 1px solid rgba(255, 255, 255, 0.75);
+}
+
+.preview-player .preview-loop-region[data-end="1"] {
+  border-right: 1px solid rgba(255, 255, 255, 0.75);
+}
+
+.preview-player .preview-beat-loop button:disabled,
+.preview-player .preview-wave-tools .preview-beat-loop button:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.preview-player .preview-join-hear {
+  height: auto;
+  min-height: 1.15rem;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* Unavailable joins say why. A faded "Hear the join" reads as a broken control. */
+.preview-player .preview-join-hear:disabled {
+  opacity: 1;
+  color: #f3f3f3;
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.08);
   cursor: default;
 }
 
 .preview-player .preview-join-deck {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.45rem;
   height: auto;
   min-height: 8.75rem;
   min-width: 0;
 }
 
 .preview-player .preview-join-tools {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.28rem;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 2px;
+  overflow: hidden;
+}
+
+/* One cluster, centered in the row the way the player groups sit beside
+   the clock. Whole groups wrap and stay centered. No leading rule. */
+.preview-player .preview-join-mix-row {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  justify-content: safe center;
+  column-gap: 0.9rem;
+  row-gap: 0.9rem;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.preview-player .preview-join-mix-group {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.2rem;
+  box-sizing: border-box;
+  width: auto;
+  max-width: max-content;
+  min-width: max-content;
+  padding: 0;
+  border: 0;
+}
+
+/* Sync and the ms shift share one pill. Loop and Cue stay the next
+   group. Zoom is its own stepper at the end of the row. */
+.preview-player .preview-join-mix-row {
+  position: relative;
+}
+
+.preview-player .preview-join-mix-row > .preview-join-mix-group:first-child > button {
+  anchor-name: --join-sync;
+  /* Room for the − ms + shift, which is anchored to this pill's right edge. */
+  padding-left: 0.45rem;
+  padding-right: 2.85rem;
+}
+
+.preview-player .preview-join-mix-row > .preview-join-mix-group:first-child > .tip:first-of-type {
+  margin-left: 0.7rem;
+}
+
+.preview-player .preview-join-mix-tail {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  box-sizing: border-box;
+  column-gap: 0;
+  width: auto;
+  max-width: max-content;
+  min-width: max-content;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.preview-player .preview-join-mix-tail > .preview-join-mix-group:has(.preview-join-grid) {
+  anchor-name: --join-nudge;
+  position: absolute;
+  position-anchor: --join-sync;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  right: anchor(right);
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: max-content;
+  min-width: max-content;
+  height: auto;
+  margin: 1px 0.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 0.2rem;
+}
+
+.preview-player .preview-join-mix-tail .preview-join-grid {
+  height: 100%;
+  gap: 0.2rem;
+}
+
+.preview-player .preview-join-mix-tail > .preview-join-mix-group:last-child {
+  box-sizing: border-box;
+  height: 1.15rem;
+  padding: 0 0.2rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: transparent;
+  gap: 0.2rem;
+}
+
+.preview-player .preview-join-mix-tail .tip {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.35rem;
-  flex: 0 0 auto;
+  height: 100%;
+}
+
+.preview-player .preview-join-mix-tail button {
+  height: 100%;
+  min-width: 0;
+  padding: 0 0.12rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.preview-player .preview-join-mix-row:has(> .preview-join-mix-group:first-child > button[aria-pressed="true"]) .preview-join-grid,
+.preview-player .preview-join-mix-row:has(> .preview-join-mix-group:first-child > button[aria-pressed="true"]) .preview-join-grid button {
+  color: #111;
+}
+
+.preview-player .preview-join-mix-row:has(> .preview-join-mix-group:first-child > button[aria-pressed="true"]) .preview-join-grid em {
+  color: rgba(17, 17, 17, 0.55);
+}
+
+.preview-player .preview-join-mix-group:has(.preview-join-cross) {
+  flex: 0 1 14rem;
+  width: 14rem;
+  max-width: min(14rem, 100%);
+  min-width: 0;
+}
+
+.preview-player .preview-join-deck > .player-fallback {
+  order: 3;
 }
 
 .preview-player .preview-join-bpm,
@@ -3835,7 +4569,7 @@
 .preview-player .preview-join-grid {
   display: flex;
   align-items: center;
-  gap: 0.12rem;
+  gap: 0.2rem;
 }
 
 .preview-player .preview-join-grid em {
@@ -3847,7 +4581,7 @@
 
 .preview-player .preview-join-chain {
   position: relative;
-  margin-left: calc(4.5rem + 0.35rem);
+  margin-left: calc(var(--join-rail) + 0.35rem);
   height: 0.85rem;
   min-height: 0.85rem;
 }
@@ -3966,10 +4700,12 @@
 }
 
 .preview-player .preview-join-stage {
+  order: 1;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0;
+  --join-rail: 5.75rem;
   --join-head: 0.3;
 }
 
@@ -3985,16 +4721,31 @@
 }
 
 .preview-player .preview-join-strip {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
   height: auto;
   display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  gap: 0.35rem;
+  grid-template-columns: var(--join-rail) minmax(0, 1fr);
+  column-gap: 0.35rem;
+  row-gap: 0.2rem;
   align-items: stretch;
 }
 
+.preview-player .preview-join-side {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.18rem;
+  min-width: 0;
+  min-height: 0;
+}
+
 .preview-player .preview-join-body {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4003,8 +4754,10 @@
   height: 100%;
 }
 
-.preview-player .preview-join-strip > button {
+.preview-player .preview-join-side > button {
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
   text-overflow: ellipsis;
   white-space: nowrap;
   border: 0;
@@ -4016,15 +4769,17 @@
   cursor: pointer;
 }
 
-.preview-player .preview-join-strip > button[aria-pressed="false"] {
+.preview-player .preview-join-side > button[aria-pressed="false"] {
   opacity: 0.35;
 }
 
-.preview-player .preview-join-wave canvas {
+.preview-player .preview-join-wave > canvas {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: calc(100% - 1.15rem);
   display: block;
   background: #111;
   cursor: grab;
@@ -4033,10 +4788,11 @@
 
 .preview-player .preview-join-wave {
   position: relative;
-  flex: 0 0 4.5rem;
+  flex: 0 0 5.5rem;
   width: 100%;
-  height: 4.5rem;
+  height: 5.5rem;
   min-width: 0;
+  min-height: 5.5rem;
   border-radius: 0.35rem;
   overflow: hidden;
   background: #111;
@@ -4053,7 +4809,7 @@
 .preview-player .preview-join-end {
   position: absolute;
   top: 0;
-  bottom: 0;
+  bottom: 1.15rem;
   z-index: 3;
   width: 0.7rem;
   margin-left: -0.35rem;
@@ -4068,6 +4824,17 @@
   left: 0.28rem;
   width: 2px;
   background: #fff;
+}
+
+.preview-player .preview-join-wave .preview-join-overview {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  height: 1.15rem;
+  border-radius: 0;
 }
 
 .preview-player .preview-join-overview {
@@ -4109,8 +4876,11 @@
 }
 
 .preview-player .preview-join-cross {
-  width: 6.5rem;
-  flex: 0 0 6.5rem;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 14rem;
+  min-width: 0;
+  flex: 1 1 auto;
   height: 0.7rem;
   margin: 0;
   appearance: none;
@@ -4135,6 +4905,7 @@
 }
 
 .preview-player .preview-join-wave .preview-cue-mark {
+  bottom: 1.15rem;
   z-index: 4;
   cursor: pointer;
 }
@@ -4166,6 +4937,8 @@
   overflow: visible;
   cursor: pointer;
   opacity: 1;
+  /* The letter (::after) is the hit target, not the full-height column. */
+  pointer-events: none;
 }
 
 .preview-player .preview-join-overview .preview-join-cue::before {
@@ -4195,6 +4968,8 @@
   line-height: 1;
   text-align: center;
   text-shadow: 0 0 2px #000, 0 1px 0 #000;
+  pointer-events: auto;
+  cursor: inherit;
 }
 
 .preview-player .preview-join-overview .preview-join-cue[aria-pressed="true"] {
@@ -4211,14 +4986,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.18rem;
-  width: max-content;
-  height: 100%;
-  max-height: 100%;
+  justify-content: flex-start;
+  gap: 0.28rem;
+  width: 4rem;
+  height: auto;
+  max-height: none;
   min-width: 0;
-  min-height: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .preview-player .preview-pitch-read {
@@ -4241,37 +5015,60 @@
 .preview-player .preview-pitch-slot {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
-  align-items: center;
+  flex: 0 0 auto;
+  align-items: stretch;
   justify-content: center;
-  width: 100%;
-  height: 4.4rem;
-  max-height: 4.4rem;
-  min-height: 0;
-  overflow: hidden;
+  width: 1.7rem;
+  height: 8rem;
+  min-height: 8rem;
+  max-height: none;
+  overflow: visible;
+}
+
+.preview-player .preview-pitch-slot::before {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  left: 50%;
+  z-index: 0;
+  width: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .preview-player .preview-pitch-zero {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 1.15rem;
+  z-index: 0;
+  width: 0.85rem;
   height: 1px;
-  background: rgba(255, 255, 255, 0.45);
-  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.7);
+  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
 .preview-player .preview-pitch-fader {
-  width: 1.15rem;
-  height: 4.4rem;
-  max-height: 100%;
+  position: relative;
+  z-index: 1;
+  width: 1.7rem;
+  height: 8rem;
+  max-height: none;
   margin: 0;
+  padding: 0;
+  background: transparent;
   accent-color: #fff;
   cursor: ns-resize;
-  writing-mode: vertical-lr;
-  direction: rtl;
   appearance: slider-vertical;
+}
+
+.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-slot,
+.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-fader {
+  height: 4.5rem;
+  min-height: 4.5rem;
 }
 
 .preview-player .preview-pitch-bpm {
@@ -4280,6 +5077,25 @@
   font-size: 0.62rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+.preview-player input.preview-pitch-bpm {
+  box-sizing: content-box;
+  width: 5ch;
+  height: 0.62rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #8a8a8a;
+  font: inherit;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+  cursor: text;
 }
 
 .preview-player .preview-pitch-switches {
@@ -4314,7 +5130,7 @@
 }
 
 .preview-player .preview-wave-stage.is-light {
-  height: 3.75rem;
+  height: 2.25rem;
 }
 
 .preview-player .preview-wave-stage.is-light .preview-cue-mark {
@@ -4362,6 +5178,8 @@
   transform: translateX(-5px);
   cursor: ew-resize;
   overflow: visible;
+  /* Stem draws the full lane; only the letter flag takes the click. */
+  pointer-events: none;
 }
 
 .preview-player .preview-cue-mark i {
@@ -4393,7 +5211,8 @@
   font-style: normal;
   font-weight: 750;
   line-height: 1;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: inherit;
 }
 
 .preview-player .preview-cue-mark em span {
@@ -4424,6 +5243,10 @@
 .preview-player .preview-cue-block {
   width: 100%;
   min-width: 0;
+}
+
+.preview-player .preview-cue-block.is-collapsed {
+  display: none;
 }
 
 .preview-player .preview-cue-row {
@@ -4568,10 +5391,12 @@
   .preview-cue-x,
   .preview-cue-jump,
   .preview-cue-mark,
+  .preview-overview-cue,
   .preview-close,
+  .preview-light,
   .preview-wave-tools button,
+  .preview-beat-loop button,
   .preview-wave-zoom button,
-  .preview-grid-panel button,
   .preview-transitions button
 ):focus-visible {
   outline: 1px solid rgba(255, 255, 255, 0.65) !important;
@@ -6332,4 +7157,68 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Compact filter for the key-path cards already on screen. */
+.set-shell .harmonic-path .harm-filter {
+  margin: 0 0 0.65rem;
+  max-width: 16.5rem;
+}
+
+.set-shell .harmonic-path .harm-filter input {
+  width: 100%;
+  min-width: 0;
+}
+
+.set-shell .harmonic-path .harm-filter input::placeholder {
+  color: #727272;
+  opacity: 1;
+}
+
+.set-shell .harmonic-path .harm-filter-empty {
+  margin: 0.1rem 0 0.25rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-sm);
+  line-height: 1.4;
+}
+
+/* Energy tiles preview the set track. The ring marks the current one; the bar fill stays the energy color. */
+.set-shell .energy-bars .energy-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 4px;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: center;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.set-shell .energy-bars .energy-preview:hover > i {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.set-shell .energy-bars li.is-active > .energy-preview > i {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.set-shell .energy-bars li.is-playing > .energy-preview > i {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
 }

@@ -324,6 +324,89 @@ export function expectedIncomingMs(inStartMs: number, elapsedWallMs: number, inR
 }
 
 /**
+ * Continuous mix playhead: wrapped file time plus accumulated loop slip.
+ * An outgoing beat loop seeks the element back; this clock keeps advancing.
+ */
+export function mixPlayheadMs(fileMs: number, slipMs: number): number {
+  const file = Number.isFinite(fileMs) ? fileMs : 0;
+  const slip = Number.isFinite(slipMs) ? slipMs : 0;
+  return file + slip;
+}
+
+/**
+ * Incoming file time that sits on the outgoing playhead for this plan.
+ * A resync seeks here even when the drift is still inside the nudge window.
+ * `outgoingNowMs` must be the mix clock (file time + loop slip), not a wrapped
+ * `currentTime` after a beat-loop jump.
+ */
+export function resyncIncomingMs(
+  plan: Pick<JoinPlan, "outStartMs" | "inStartMs" | "outRate" | "inRate">,
+  outgoingNowMs: number,
+): number {
+  const outRate = plan.outRate > 0 ? plan.outRate : 1;
+  const inRate = plan.inRate > 0 ? plan.inRate : 1;
+  const now = Number.isFinite(outgoingNowMs) ? outgoingNowMs : plan.outStartMs;
+  const wall = (now - plan.outStartMs) / outRate;
+  return Math.max(0, plan.inStartMs + wall * inRate);
+}
+
+/**
+ * Incoming Sync hold while a beat loop owns that deck.
+ * EXIT returns null so PLL can close the gap without jumping the file forward.
+ */
+export function incomingLoopHold(looping: boolean): "loop" | null {
+  return looping ? "loop" : null;
+}
+
+/**
+ * Wall time since the mix start. Once the outgoing file ends, the clock
+ * keeps running so the join can finish the configured overlap.
+ */
+export function joinElapsedWallMs(input: {
+  outgoingNowMs: number;
+  outStartMs: number;
+  outRate: number;
+  outgoingDurationMs: number;
+  ended: boolean;
+  endedAgoMs: number;
+}): number {
+  const rate = input.outRate > 0 && Number.isFinite(input.outRate) ? input.outRate : 1;
+  const start = Number.isFinite(input.outStartMs) ? input.outStartMs : 0;
+  const duration =
+    Number.isFinite(input.outgoingDurationMs) && input.outgoingDurationMs > 0
+      ? input.outgoingDurationMs
+      : 0;
+  const now = Number.isFinite(input.outgoingNowMs) ? Math.max(0, input.outgoingNowMs) : 0;
+  if (input.ended && duration > 0) {
+    const endElapsed = Math.max(0, duration - start) / rate;
+    const extra = Number.isFinite(input.endedAgoMs) ? Math.max(0, input.endedAgoMs) : 0;
+    return Math.max(0, endElapsed) + extra;
+  }
+  const fileNow = duration > 0 ? Math.min(duration, now) : now;
+  return Math.max(0, (fileNow - start) / rate);
+}
+
+/**
+ * Outgoing file time the join keeps playing.
+ * At least the configured overlap, even when the aligned start leaves a
+ * shorter tail. An unanchored start that lands early keeps the longer tail.
+ * A placed cue stays on the configured length instead of the rest of the file.
+ */
+export function joinPlayMs(
+  configuredOverlapMs: number,
+  outgoingDurationMs: number,
+  outStartMs: number,
+  anchored = false,
+): number {
+  const configured = Math.max(0, Number.isFinite(configuredOverlapMs) ? configuredOverlapMs : 0);
+  if (anchored) return configured;
+  const duration = outgoingDurationMs > 0 ? outgoingDurationMs : 0;
+  const start = Number.isFinite(outStartMs) ? Math.max(0, outStartMs) : 0;
+  const tail = duration > start ? duration - Math.min(duration, start) : 0;
+  return Math.max(configured, tail);
+}
+
+/**
  * Incoming rate while Sync is on. Drift eases the tempo (PLL).
  * A held nudge bends it further. A large drift is left for a seek.
  */
@@ -445,7 +528,8 @@ export function joinPlan(input: {
   incomingPhrases?: readonly AnlzPhrase[] | null;
 }): JoinPlan {
   const duration = input.outgoingDurationMs > 0 ? input.outgoingDurationMs : 0;
-  const overlap = Math.min(duration, Math.max(0, input.overlapMs || 0));
+  const configured = Math.max(0, Number.isFinite(input.overlapMs) ? input.overlapMs : 0);
+  const overlap = Math.min(duration, configured);
   const anchor = input.outgoingAnchorMs;
   const anchored = typeof anchor === "number" && Number.isFinite(anchor) && anchor >= 0;
   let outStartMs = anchored ? Math.min(duration, anchor) : outgoingStartMs(duration, overlap);
@@ -483,7 +567,7 @@ export function joinPlan(input: {
       )
     : null;
   const inRate = matched ?? 1;
-  const heard = Math.min(overlap, Math.max(0, duration - outStartMs));
+  const heard = joinPlayMs(configured, duration, outStartMs, anchored);
   const wantedContext = Math.min(JOIN_CONTEXT_MS, outStartMs);
   const wallOverlap = outRate > 0 ? heard / outRate : heard;
   const wallRoom = inRate > 0 ? inStartMs / inRate : 0;

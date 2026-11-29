@@ -519,7 +519,6 @@ function PreviewDock({
       document.removeEventListener("keydown", close);
     };
   }, [joinMenuId]);
-  if (light && pitchPosition !== 0) setPitchPosition(0);
   const cardRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ id: number; dx: number; dy: number } | null>(null);
   const resizeRef = useRef<{ id: number; startX: number; startW: number } | null>(null);
@@ -566,10 +565,10 @@ function PreviewDock({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const percent = light ? 0 : pitchPercent(pitchPosition, pitchRange);
+    const percent = pitchPercent(pitchPosition, pitchRange);
     audio.playbackRate = pitchRate(percent);
-    if ("preservesPitch" in audio) audio.preservesPitch = !light && canMasterTempo && masterTempo;
-  }, [light, pitchPosition, pitchRange, masterTempo, canMasterTempo, src]);
+    if ("preservesPitch" in audio) audio.preservesPitch = canMasterTempo && masterTempo;
+  }, [pitchPosition, pitchRange, masterTempo, canMasterTempo, src]);
   const [localIssue, setLocalIssue] = useState<LocalIssue>(seed.issue);
   const [playing, setPlaying] = useState(false);
   const hadStickSrc = useRef(Boolean(seed.src && filePath));
@@ -1149,8 +1148,12 @@ function PreviewDock({
   const inPerformance = lane.some((item) => item.id === track.id);
   const inSet = Boolean(actions?.trackIds.includes(track.id));
   const nextPath = next ? trackFilePath(next) : "";
-  const joinBlockKey = light ? "light" : !next ? "next" : !filePath || !nextPath ? "stick" : "";
-  if (joinOpen && joinBlockKey) setJoinOpen(false);
+  // Light is a view, not a missing join. Only a missing neighbor or a missing
+  // stick file makes Hear the join unavailable. Opening it leaves Light.
+  const joinMiss = !next ? "next" : !filePath || !nextPath ? "stick" : "";
+  useEffect(() => {
+    if (joinOpen && joinMiss) setJoinOpen(false);
+  }, [joinOpen, joinMiss]);
   const nextJoin = next
     ? mixJoin(
         { keyCamelot: track.keyCamelot || "", bpm: track.bpm || "" },
@@ -1478,6 +1481,62 @@ function PreviewDock({
         </div>
         </div>
 
+        <div className="preview-view-row">
+        <div className="preview-view" role="group" aria-label={t("crates.player.viewSwitch")}>
+          <button
+            type="button"
+            aria-pressed={!joinOpen}
+            onClick={() => {
+              if (!joinOpen) return;
+              joinOpenRef.current = false;
+              setJoinOpen(false);
+              setPlaying(false);
+            }}
+          >
+            {t("crates.player.viewPlayer")}
+          </button>
+          <Tip
+            disabled={Boolean(joinMiss)}
+            text={
+              joinMiss === "next"
+                ? t("crates.player.joinNeedNext")
+                : joinMiss === "stick"
+                  ? t("crates.player.joinNeedStick")
+                  : t("crates.player.joinHearTip")
+            }
+          >
+            <button
+              type="button"
+              aria-pressed={joinOpen}
+              disabled={Boolean(joinMiss)}
+              onClick={() => {
+                if (joinMiss) return;
+                joinOpenRef.current = true;
+                const audio = audioRef.current;
+                if (audio && !audio.paused) audio.pause();
+                setPlaying(false);
+                setJoinOpen(true);
+              }}
+            >
+              {t("crates.player.viewJoin")}
+            </button>
+          </Tip>
+        </div>
+        {(src || (track.durationMs ?? 0) > 0) && !joinOpen ? (
+          <Tip text={t("crates.player.lightTip")}>
+            <button
+              type="button"
+              className="preview-light"
+              aria-pressed={light}
+              aria-label={t("crates.player.light")}
+              onClick={() => onLight(!light)}
+            >
+              {t("crates.player.light")}
+            </button>
+          </Tip>
+        ) : null}
+        </div>
+
         {src || (track.durationMs ?? 0) > 0 ? (
           <div className="preview-seek">
             {src && !joinOpen ? (
@@ -1537,14 +1596,15 @@ function PreviewDock({
                   blendMs,
                 )}
                 onOverlap={(ms) => rehearsal?.onOverlap(track.id, ms)}
-                pitchPercent={light ? 0 : pitchPercent(pitchPosition, pitchRange)}
-                masterTempo={!light && canMasterTempo && masterTempo}
+                pitchPercent={pitchPercent(pitchPosition, pitchRange)}
+                masterTempo={canMasterTempo && masterTempo}
                 commandRef={joinCommand}
                 onPlaying={setPlaying}
               />
             ) : (
             <WaveformDeck
               src={src ?? ""}
+              deckName={track.name}
               currentTime={currentTime}
               duration={duration || (track.durationMs ?? 0) / 1000}
               playing={playing}
@@ -1572,7 +1632,6 @@ function PreviewDock({
               showGrid={showGrid}
               onShowGrid={setShowGrid}
               light={light}
-              onLight={onLight}
               pitchPosition={pitchPosition}
               pitchRange={pitchRange}
               masterTempo={masterTempo && canMasterTempo}
@@ -1693,56 +1752,21 @@ function PreviewDock({
                       ) : null}
                       {item && actions ? <TrackMarks id={item.id} actions={actions} /> : null}
                     </button>
-                    {role === "now" || (item && actions) ? (
+                    {item && actions ? (
                       <div className="preview-join-card-tools">
-                        {role === "now" ? (
-                          <Tip
-                            text={
-                              joinBlockKey === "light"
-                                ? t("crates.player.joinNeedLight")
-                                : joinBlockKey === "next"
-                                  ? t("crates.player.joinNeedNext")
-                                  : joinBlockKey === "stick"
-                                    ? t("crates.player.joinNeedStick")
-                                    : t("crates.player.joinHearTip")
-                            }
-                          >
-                            <button
-                              type="button"
-                              className="preview-join-hear"
-                              aria-pressed={joinOpen}
-                              disabled={Boolean(joinBlockKey)}
-                              onClick={() => {
-                                if (joinOpen) {
-                                  setJoinOpen(false);
-                                  setPlaying(false);
-                                  return;
-                                }
-                                const audio = audioRef.current;
-                                if (audio && !audio.paused) audio.pause();
-                                setPlaying(false);
-                                setJoinOpen(true);
-                              }}
-                            >
-                              {t("crates.player.joinHear")}
-                            </button>
-                          </Tip>
-                        ) : null}
-                        {item && actions ? (
-                          <TrackActions
-                            compact
-                            id={item.id}
-                            name={item.name}
-                            actions={actions}
-                            open={joinMenuId === item.id}
-                            onOpenChange={(next) => {
-                              setJoinMenuId((current) => {
-                                if (next) return item.id;
-                                return current === item.id ? null : current;
-                              });
-                            }}
-                          />
-                        ) : null}
+                        <TrackActions
+                          compact
+                          id={item.id}
+                          name={item.name}
+                          actions={actions}
+                          open={joinMenuId === item.id}
+                          onOpenChange={(next) => {
+                            setJoinMenuId((current) => {
+                              if (next) return item.id;
+                              return current === item.id ? null : current;
+                            });
+                          }}
+                        />
                       </div>
                     ) : null}
                   </div>

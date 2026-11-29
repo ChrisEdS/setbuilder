@@ -29,6 +29,8 @@ import { useI18n } from "@/lib/i18n/react";
 import { Tip } from "@/components/Hint";
 import { TrackArt } from "@/components/TrackArt";
 import type { LibraryRow } from "@/components/LibraryPanel";
+import { libraryRowTrackId } from "@/lib/rekordbox-stick";
+import { stickFileCount } from "@/lib/stick-audio";
 import {
   CRATE_PREFS_KEY,
   CRATE_PREFS_KEY_LEGACY,
@@ -76,6 +78,9 @@ type Props = {
   onFillPlanB?: (picks: PlanBSuggestion<LibraryRow>[]) => void;
   /** Open the library section so suggestions have something to draw from. */
   onOpenLibrary?: () => void;
+  /** Preview a Plan B suggestion through the same player as a library row. */
+  onPlayLibrary?: (row: LibraryRow) => void;
+  playingLibraryId?: string | null;
   /** Auto-assign Anchor / Bridge / Groove / Alternativen from the set. */
   onAssignRoles?: () => void;
   /** False while the set is too short to score roles. */
@@ -195,6 +200,8 @@ export function RoleCrates({
   onSetPhase,
   onFillPlanB,
   onOpenLibrary,
+  onPlayLibrary,
+  playingLibraryId = null,
   onAssignRoles,
   canAssignRoles = false,
 }: Props) {
@@ -820,6 +827,8 @@ export function RoleCrates({
             onAdd={onAddAlternative}
             onFill={onFillPlanB}
             onOpenLibrary={onOpenLibrary}
+            onPlay={onPlayLibrary}
+            playingId={playingLibraryId}
             onShow={() => revealRole("safety")}
           />
         </div>
@@ -937,6 +946,8 @@ function PlanBStrip({
   onAdd,
   onFill,
   onOpenLibrary,
+  onPlay,
+  playingId = null,
   onShow,
 }: {
   tracks: SetTrack[];
@@ -944,6 +955,8 @@ function PlanBStrip({
   onAdd?: (row: LibraryRow, phase: SetPhaseId) => void;
   onFill?: (picks: PlanBSuggestion<LibraryRow>[]) => void;
   onOpenLibrary?: () => void;
+  onPlay?: (row: LibraryRow) => void;
+  playingId?: string | null;
   onShow: () => void;
 }) {
   const { t } = useI18n();
@@ -1040,8 +1053,34 @@ function PlanBStrip({
             <p className="planb-hint">{t("crates.planB.noMatches")}</p>
           ) : (
             <ul>
-              {items.map(({ row, keyCamelot, energy }) => (
+              {items.map(({ row, keyCamelot, energy }) => {
+                const rowId = libraryRowTrackId(row);
+                const playing = playingId === rowId;
+                const canPlay = Boolean(onPlay) && Boolean(row.stick?.filePath) && stickFileCount() > 0;
+                return (
                 <li key={`${row.artist}-${row.title}`}>
+                  {onPlay ? (
+                    <button
+                      type="button"
+                      className={playing ? "lib-play planb-play is-playing" : "lib-play planb-play"}
+                      disabled={!canPlay}
+                      aria-label={
+                        playing
+                          ? t("crates.player.pause")
+                          : t("library.row.playAria", { title: row.title })
+                      }
+                      title={
+                        playing
+                          ? t("crates.player.pause")
+                          : canPlay
+                            ? t("library.row.play")
+                            : t("library.row.playDisabled")
+                      }
+                      onClick={() => onPlay(row)}
+                    >
+                      {playing ? "❚❚" : "▶"}
+                    </button>
+                  ) : null}
                   <div>
                     <strong title={row.title}>{row.title}</strong>
                     <span title={row.artist}>{row.artist}</span>
@@ -1064,7 +1103,8 @@ function PlanBStrip({
                     </button>
                   ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>
