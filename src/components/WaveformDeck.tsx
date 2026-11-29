@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
 import {
@@ -371,6 +371,7 @@ function PitchColumn({
 }) {
   const { t } = useI18n();
   const percent = pitchPercent(position, range);
+  const minPercent = -range;
   const played = playedBpm(Number(bpm), percent);
   const shifted = Math.round(percent * 10) !== 0;
   function reset() {
@@ -399,7 +400,7 @@ function PitchColumn({
           step="any"
           value={percent}
           aria-label={t("crates.player.pitch")}
-          aria-valuemin={-range}
+          aria-valuemin={minPercent}
           aria-valuemax={range}
           aria-valuenow={Math.round(percent * 10) / 10}
           aria-valuetext={formatPitchPercent(percent)}
@@ -602,7 +603,6 @@ export function WaveformDeck({
   const anchorRef = useRef<AnlzBeat[] | null>(null);
   const holdStart = useRef<number | null>(null);
   const holdTick = useRef<number | null>(null);
-  if (cueSession !== undoSession) anchorRef.current = null;
   const zoomRef = useRef(1);
   const viewRef = useRef(0);
   const padRef = useRef(0);
@@ -640,11 +640,6 @@ export function WaveformDeck({
     drawRef.current = { marks: drawn, fromFile };
     compareRef.current = compareBeats ?? [];
   }, [span, currentTime, playing, zoom, viewStart, gridMarks, fromFile, quantize, drawn, bpm, gridEditable, compareBeats]);
-
-  function playCue(seconds: number) {
-    if (playTimer.current) window.clearTimeout(playTimer.current);
-    playTimer.current = window.setTimeout(() => onPlay(seconds), 180);
-  }
 
   useEffect(() => {
     if (!src) return;
@@ -730,11 +725,16 @@ export function WaveformDeck({
   const lead = trackLead(drawn, bpm);
   const padRatio = span > 0 ? lead.pad / span : 0;
   const firstRatio = span > 0 ? lead.first / span : 0;
+  const pausedViewStart = playing ? -1 : viewStart;
 
   useLayoutEffect(() => {
     beatLoopRef.current = beatLoop;
     if (!beatLoop) beatPendingRef.current = null;
   }, [beatLoop]);
+
+  useLayoutEffect(() => {
+    anchorRef.current = null;
+  }, [cueSession]);
 
   useLayoutEffect(() => {
     function paintClock(seconds: number) {
@@ -790,7 +790,25 @@ export function WaveformDeck({
       stopped = true;
       cancelAnimationFrame(frame);
     };
-  }, [playing, currentTime, zoom, span, padRatio, light, mediaRef, playing ? -1 : viewStart]);
+  }, [playing, currentTime, zoom, span, padRatio, light, mediaRef, pausedViewStart]);
+
+  const runCue = useCallback((cue: TrackCue) => {
+    onPlay(cue.timeMs / 1000);
+  }, [onPlay]);
+
+  const storeCue = useCallback((slot: number) => {
+    setStructureNote(null);
+    if (spanRef.current <= 0) return;
+    const timeMs = snapCueTime(Math.round(timeRef.current * 1000), gridRef.current.marks, gridRef.current.quantize);
+    onCues([...cues, { slot, timeMs, name: cueLetter(slot) }]);
+  }, [cues, onCues]);
+
+  const stopHold = useCallback(() => {
+    if (holdStart.current != null) window.clearTimeout(holdStart.current);
+    if (holdTick.current != null) window.clearTimeout(holdTick.current);
+    holdStart.current = null;
+    holdTick.current = null;
+  }, []);
 
   useEffect(() => {
     function typing(target: EventTarget | null): boolean {
@@ -821,8 +839,8 @@ export function WaveformDeck({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cues, onCues, onPlay, bpm]);
-  useEffect(() => stopHold, []);
+  }, [cues, runCue, storeCue]);
+  useEffect(() => stopHold, [stopHold]);
   useEffect(() => {
     return () => {
       if (litShow.current != null) window.clearTimeout(litShow.current);
@@ -900,13 +918,6 @@ export function WaveformDeck({
     if (structureNote) setStructureNote(null);
   }
 
-  function stopHold() {
-    if (holdStart.current != null) window.clearTimeout(holdStart.current);
-    if (holdTick.current != null) window.clearTimeout(holdTick.current);
-    holdStart.current = null;
-    holdTick.current = null;
-  }
-
   function rememberGrid() {
     const marks = gridRef.current.marks;
     if (anchorRef.current || !marks.length) return;
@@ -936,17 +947,6 @@ export function WaveformDeck({
       };
       fire();
     }, GRID_HOLD_DELAY_MS);
-  }
-
-  function runCue(cue: TrackCue) {
-    onPlay(cue.timeMs / 1000);
-  }
-
-  function storeCue(slot: number) {
-    forgetStructureNote();
-    if (spanRef.current <= 0) return;
-    const timeMs = snapCueTime(Math.round(timeRef.current * 1000), gridRef.current.marks, gridRef.current.quantize);
-    onCues([...cues, { slot, timeMs, name: cueLetter(slot) }]);
   }
 
   function setPad(slot: number) {

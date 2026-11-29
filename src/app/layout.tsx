@@ -1,9 +1,22 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { Manrope, Space_Grotesk } from "next/font/google";
 import { DesktopFrame } from "@/components/DesktopFrame";
 import { I18nProvider } from "@/lib/i18n/react";
 import "./globals.css";
 import "./ui-system.css";
+
+const manrope = Manrope({
+  subsets: ["latin"],
+  variable: "--font-body",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "SETBUILDER — DJ Set Prep",
@@ -15,16 +28,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="de"
-      className="h-full antialiased"
+      className={`${manrope.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
       <body className="min-h-full flex flex-col">
         <DesktopFrame />
         <I18nProvider>{children}</I18nProvider>

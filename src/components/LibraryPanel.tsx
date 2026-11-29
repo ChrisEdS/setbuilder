@@ -22,7 +22,7 @@ import { parseRekordboxFile } from "@/lib/rekordbox";
 import { enqueueWork } from "@/lib/work-queue";
 import { CAMELOT_CODES } from "@/lib/harmonic";
 import { boundOf, matchesLibraryFilter } from "@/lib/library-filter";
-import { bestFollowId, rankFitsAfter } from "@/lib/replace-track";
+import { rankFitsAfter } from "@/lib/replace-track";
 import { Tip } from "@/components/Hint";
 import { RekordboxStick, type StickStatusSlice } from "@/components/RekordboxStick";
 import { StickReloadBanner } from "@/components/StickReloadBanner";

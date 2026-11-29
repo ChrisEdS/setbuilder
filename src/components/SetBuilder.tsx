@@ -2276,10 +2276,11 @@ export function SetBuilder() {
     getStickFilesEpoch,
     () => 0,
   );
-  const stickCovers = useMemo(
-    () => stickCoversByFile(libraryRows.flatMap((row) => (row.stick ? [row.stick] : []))),
-    [libraryRows, stickFilesEpoch],
-  );
+  const stickCovers = useMemo(() => {
+    // Epoch bumps after rememberStickFiles; coverUrl reads artwork from that store.
+    void stickFilesEpoch;
+    return stickCoversByFile(libraryRows.flatMap((row) => (row.stick ? [row.stick] : [])));
+  }, [libraryRows, stickFilesEpoch]);
   const playerTracks = useMemo(() => {
     const list =
       libraryPreview && !draft.tracks.some((item) => item.id === libraryPreview.id)
