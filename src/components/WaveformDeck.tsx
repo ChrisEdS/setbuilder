@@ -66,6 +66,8 @@ function formatTime(seconds: number): string {
   return hours > 0 ? `${hours}:${minutes.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}` : clock;
 }
 
+const canvasContext = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+
 function prepareCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
   const dpr = window.devicePixelRatio || 1;
   const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
@@ -74,8 +76,12 @@ function prepareCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D | nu
     canvas.width = width;
     canvas.height = height;
   }
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  let ctx = canvasContext.get(canvas);
+  if (!ctx || ctx.canvas !== canvas) {
+    ctx = canvas.getContext("2d") ?? undefined;
+    if (!ctx) return null;
+    canvasContext.set(canvas, ctx);
+  }
   ctx.clearRect(0, 0, width, height);
   return ctx;
 }

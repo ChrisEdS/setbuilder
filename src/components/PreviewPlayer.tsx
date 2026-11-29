@@ -494,9 +494,21 @@ function PreviewDock({
   }
   const joinOpenRef = useRef(false);
   const joinCommand = useRef<JoinHandle | null>(null);
+  const headerActionsRef = useRef<HTMLDivElement>(null);
+  const [headerActionsCompact, setHeaderActionsCompact] = useState(false);
   useEffect(() => {
     joinOpenRef.current = joinOpen;
   }, [joinOpen]);
+  useEffect(() => {
+    const box = headerActionsRef.current;
+    if (!box) return;
+    const ro = new ResizeObserver(() => {
+      const next = box.clientWidth < 9.6 * 16;
+      setHeaderActionsCompact((current) => (current === next ? current : next));
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [actions]);
   useEffect(() => {
     if (!joinMenuId) return;
     function close(event: Event) {
@@ -1539,15 +1551,14 @@ function PreviewDock({
         ) : null}
         </div>
         {actions && inSet ? (
-          <div className="preview-now-actions">
-            <TrackActions id={track.id} name={track.name} actions={actions} />
+          <div ref={headerActionsRef} className="preview-now-actions">
             <TrackActions
-              compact
+              compact={headerActionsCompact}
               drop="down"
               id={track.id}
               name={track.name}
               actions={actions}
-              open={joinMenuId === "__now__"}
+              open={headerActionsCompact && joinMenuId === "__now__"}
               onOpenChange={(next) => {
                 setJoinMenuId((current) => {
                   if (next) return "__now__";

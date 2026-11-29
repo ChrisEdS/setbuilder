@@ -177,6 +177,8 @@ function fileBpm(value: string): number {
   return Number.isFinite(bpm) ? bpm : 0;
 }
 
+const canvasContext = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+
 function prepare(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
@@ -190,8 +192,12 @@ function prepare(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
     canvas.width = width;
     canvas.height = height;
   }
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  let ctx = canvasContext.get(canvas);
+  if (!ctx || ctx.canvas !== canvas) {
+    ctx = canvas.getContext("2d") ?? undefined;
+    if (!ctx) return null;
+    canvasContext.set(canvas, ctx);
+  }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   return ctx;
 }
@@ -503,6 +509,71 @@ type OverviewPaint = {
   dpr: number;
 };
 
+type WindowPaint = {
+  bands: WaveformBands | null;
+  beats: readonly AnlzBeat[] | null | undefined;
+  durationMs: number;
+  startMs: number;
+  endMs: number;
+  face: "top" | "bottom";
+  width: number;
+  height: number;
+  dpr: number;
+};
+
+function emptyWindowPaint(): WindowPaint {
+  return {
+    bands: null,
+    beats: undefined,
+    durationMs: Number.NaN,
+    startMs: Number.NaN,
+    endMs: Number.NaN,
+    face: "top",
+    width: 0,
+    height: 0,
+    dpr: 0,
+  };
+}
+
+function paintJoinWindow(
+  canvas: HTMLCanvasElement | null,
+  bands: WaveformBands | null,
+  durationMs: number,
+  startMs: number,
+  endMs: number,
+  beats: readonly AnlzBeat[] | null | undefined,
+  face: "top" | "bottom",
+  last: WindowPaint,
+) {
+  if (!canvas) return;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  if (
+    last.bands === bands &&
+    last.beats === beats &&
+    last.durationMs === durationMs &&
+    last.startMs === startMs &&
+    last.endMs === endMs &&
+    last.face === face &&
+    last.width === width &&
+    last.height === height &&
+    last.dpr === dpr
+  ) {
+    return;
+  }
+  last.bands = bands;
+  last.beats = beats;
+  last.durationMs = durationMs;
+  last.startMs = startMs;
+  last.endMs = endMs;
+  last.face = face;
+  last.width = width;
+  last.height = height;
+  last.dpr = dpr;
+  drawWindow(canvas, bands, durationMs, startMs, endMs, beats, face);
+}
+
 function paintJoinOverview(
   canvas: HTMLCanvasElement | null,
   bands: WaveformBands | null,
@@ -719,6 +790,8 @@ export function JoinDeck({
     height: 0,
     dpr: 0,
   });
+  const outWindowPaint = useRef<WindowPaint>(emptyWindowPaint());
+  const inWindowPaint = useRef<WindowPaint>(emptyWindowPaint());
   const crossRef = useRef(0);
   const zoomRef = useRef(1);
   const gesture = useRef<Gesture | null>(null);
@@ -1192,28 +1265,26 @@ export function JoinDeck({
         };
       }
       const shown = viewRef.current;
-      const outCanvasNode = outCanvas.current;
-      const inCanvasNode = inCanvas.current;
-      if (current && outCanvasNode) {
-        drawWindow(
-          outCanvasNode,
+      if (current) {
+        paintJoinWindow(
+          outCanvas.current,
           outBandsRef.current,
           outgoingDurationMs,
           shown.out.startMs,
           shown.out.endMs,
           outBeatsRef.current,
           "bottom",
+          outWindowPaint.current,
         );
-      }
-      if (current && inCanvasNode) {
-        drawWindow(
-          inCanvasNode,
+        paintJoinWindow(
+          inCanvas.current,
           inBandsRef.current,
           incomingDurationMs,
           shown.inn.startMs,
           shown.inn.endMs,
           inBeatsRef.current,
           "top",
+          inWindowPaint.current,
         );
       }
       placeWaveCues(outCueMarksRef.current, shown.out);
@@ -1942,7 +2013,7 @@ export function JoinDeck({
     </div>
       <div className="preview-join-tools">
         <div className="preview-join-mix-row">
-        <div className="preview-join-mix-group">
+        <div className="preview-join-mix-group preview-join-mix-controls">
         <button
           type="button"
           aria-pressed={sync && canSync}
@@ -2019,7 +2090,7 @@ export function JoinDeck({
           </button>
         </Tip>
         </div>
-        <div className="preview-join-mix-group">
+        <div className="preview-join-mix-group preview-join-mix-status">
         {outPlayed != null && inPlayed != null ? (
           <span className="preview-join-bpm" title={plan.phase ? t("crates.player.joinPhaseTip") : syncTip}>
             {t("crates.player.joinBpm", { outgoing: String(outPlayed), incoming: String(inPlayed) })}
