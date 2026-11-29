@@ -344,6 +344,7 @@ const de = {
   "builder.work.energyMissing": "Fehlende Energie messen",
   "builder.work.energyAll": "Alle Energien neu messen",
   "builder.work.energyWrite": "Energie in MP3 schreiben",
+  "builder.work.tagWrite": "MP3-Tags schreiben",
   "builder.work.energyTrack": "Track-Energie messen",
   "builder.energy.done":
     "Fertig: {set} gesetzt, {written} in MP3 geschrieben · {skipped} übersprungen · {errors} Fehler",
@@ -356,6 +357,8 @@ const de = {
   "builder.energy.noneKnown": "Noch keine Energie zum Schreiben.",
   "builder.energy.writeProgress": "Schreibe {done}/{total} · {written} geschrieben",
   "builder.energy.writeDone": "{written} MP3 geschrieben · {skipped} übersprungen",
+  "builder.tags.written": "Tags in „{name}“ geschrieben",
+  "builder.tags.failed": "Tags für „{name}“ nicht geschrieben",
   "builder.energy.menu.read": "Aus Tags lesen",
   "builder.energy.menu.readHint":
     "{count} Dateien, ohne Audio zu dekodieren. Der Tag ersetzt den Level in Playlist oder Set.",
@@ -588,6 +591,21 @@ const de = {
   "builder.row.setNotePlaceholder": "Cue, Vocal rein, Floor-Notiz…",
   "builder.row.setNoteTip":
     "Nur für dieses Set in SETBUILDER. Wird nicht in die MP3-Tags geschrieben — anders als der Kommentar in rekordbox.",
+  "builder.row.titleLabel": "Titel",
+  "builder.row.titleAria": "Titel für {name}",
+  "builder.row.artistLabel": "Interpret",
+  "builder.row.artistAria": "Interpret für {name}",
+  "builder.row.albumLabel": "Album",
+  "builder.row.albumAria": "Album für {name}",
+  "builder.row.mp3Comment": "MP3-Kommentar",
+  "builder.row.mp3CommentPlaceholder": "ID3-Kommentar in der Datei…",
+  "builder.row.mp3CommentTip":
+    "Wird in den COMM-Frame der MP3 geschrieben. Die Set/Mix-Notiz bleibt nur im Set.",
+  "builder.row.writeTags": "In MP3 schreiben",
+  "builder.row.writeTagsTip":
+    "Schreibt Titel, Interpret, Album, Kommentar, Key, BPM und Energy in die MP3 auf dem Stick.",
+  "builder.row.writeTagsHint":
+    "CDJ und rekordbox lesen die Anzeige oft aus der Stick-Datenbank, nicht live aus den ID3-Tags.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM für {name}",
   "builder.row.keyOption": "Key",
@@ -1227,6 +1245,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.work.energyMissing": "Measure missing energy",
   "builder.work.energyAll": "Recalculate all energy",
   "builder.work.energyWrite": "Write energy to MP3",
+  "builder.work.tagWrite": "Write MP3 tags",
   "builder.work.energyTrack": "Measure track energy",
   "builder.energy.done":
     "Done: {set} set, {written} written to MP3 · {skipped} skipped · {errors} errors",
@@ -1239,6 +1258,8 @@ const en: Record<keyof typeof de, string> = {
   "builder.energy.noneKnown": "No energy to write yet.",
   "builder.energy.writeProgress": "Writing {done}/{total} · {written} written",
   "builder.energy.writeDone": "{written} MP3s written · {skipped} skipped",
+  "builder.tags.written": "Wrote tags in “{name}”",
+  "builder.tags.failed": "Could not write tags for “{name}”",
   "builder.energy.menu.read": "Read from tags",
   "builder.energy.menu.readHint":
     "{count} files, without decoding audio. The tag replaces the level in the playlist or set.",
@@ -1470,6 +1491,21 @@ const en: Record<keyof typeof de, string> = {
   "builder.row.setNotePlaceholder": "Cue, vocal in, floor note…",
   "builder.row.setNoteTip":
     "Only for this set in SETBUILDER. Not written to MP3 tags — unlike the comment in rekordbox.",
+  "builder.row.titleLabel": "Title",
+  "builder.row.titleAria": "Title for {name}",
+  "builder.row.artistLabel": "Artist",
+  "builder.row.artistAria": "Artist for {name}",
+  "builder.row.albumLabel": "Album",
+  "builder.row.albumAria": "Album for {name}",
+  "builder.row.mp3Comment": "MP3 comment",
+  "builder.row.mp3CommentPlaceholder": "ID3 comment in the file…",
+  "builder.row.mp3CommentTip":
+    "Written into the MP3 COMM frame. The set/mix note stays in the set only.",
+  "builder.row.writeTags": "Write to MP3",
+  "builder.row.writeTagsTip":
+    "Writes title, artist, album, comment, key, BPM and energy into the MP3 on the stick.",
+  "builder.row.writeTagsHint":
+    "CDJs and rekordbox often read the display from the stick database, not live from ID3 tags.",
   "builder.row.bpmPlaceholder": "BPM",
   "builder.row.bpmAria": "BPM for {name}",
   "builder.row.keyOption": "Key",

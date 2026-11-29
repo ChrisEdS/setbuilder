@@ -6,6 +6,7 @@ import {
   energyLevelFromId3,
   readEnergyFields,
   readId3,
+  readId3Fields,
   writeEnergy,
   writeTags,
 } from "./writeEnergy.ts";
@@ -386,6 +387,49 @@ test("writeTags writes a decimal BPM the same way it is shown", () => {
 
 test("writeTags refuses an empty selection", () => {
   assert.throws(() => writeTags(taggedLibrary(), {}), /at least one/);
+});
+
+test("writeTags replaces title, artist and album and leaves audio and foreign frames", () => {
+  const output = writeTags(libraryTag(), {
+    title: "Neu",
+    artist: "DJ Test",
+    album: "Nachtlinie",
+  });
+  assert.deepEqual(readId3Fields(output), {
+    title: "Neu",
+    artist: "DJ Test",
+    album: "Nachtlinie",
+    comment: "Intro | Energy 3",
+    energyLevel: "3",
+  });
+  assert.equal(latinText(frameBody(output, "TKEY")), "8A");
+  assert.deepEqual([...frameBody(output, "GEOB")], geob);
+  assert.deepEqual([...frameBody(output, "APIC")], apic);
+  assert.deepEqual([...readId3(output).audio], audio);
+});
+
+test("writeTags writes a Unicode title as UTF-16", () => {
+  const output = writeTags(libraryTag(), { title: "Größe" });
+  assert.equal(readId3Fields(output).title, "Größe");
+  assert.equal(frameBody(output, "TIT2")[0], 1);
+});
+
+test("writeTags keeps the energy token when writing comment and energy together", () => {
+  const output = writeTags(libraryTag(), { comment: "Vocal rein", energy: 7 });
+  assert.equal(readId3Fields(output).comment, "Vocal rein | Energy 7");
+  assert.equal(readId3Fields(output).energyLevel, "7");
+  assert.equal(readId3Fields(output).title, "Song");
+});
+
+test("writeTags leaves key and BPM alone when only the title is written", () => {
+  const output = writeTags(taggedLibrary(), { title: "Neu" });
+  assert.equal(readId3Fields(output).title, "Neu");
+  assert.equal(latinText(frameBody(output, "TKEY")), "11B");
+  assert.equal(latinText(frameBody(output, "TBPM")), "100");
+  assert.deepEqual(readEnergyFields(output), {
+    energyLevel: "4",
+    comment: "Intro | Energy 4",
+  });
 });
 
 test("artworkFromId3 prefers the front cover APIC frame", () => {

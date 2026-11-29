@@ -1335,6 +1335,51 @@
   gap: 0.35rem;
 }
 
+.set-shell .track-details .track-id3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem 0.5rem;
+  margin-top: 0.3rem;
+}
+
+.set-shell .track-details .track-id3 label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.set-shell .track-details .track-id3 input,
+.set-shell .track-details .track-id3 input:focus {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: calc(1.25em + 0.4rem + 2px) !important;
+  min-height: 0 !important;
+  padding: 0 0.5rem !important;
+  font-size: var(--ui-font-body) !important;
+  line-height: calc(1.25em + 0.4rem) !important;
+}
+
+.set-shell .track-details .id3-write-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin-top: 0.625rem;
+}
+
+.set-shell .track-details .id3-write-hint {
+  flex: 1 1 12rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-xs);
+  line-height: 1.35;
+}
+
+.set-shell .manual-row.is-compact .track-details .track-id3 {
+  grid-template-columns: 1fr;
+}
+
 /* Opened set/mix note is one text line. Longer notes grow with the text. */
 .set-shell .manual-comment textarea,
 .set-shell .manual-comment textarea:focus {

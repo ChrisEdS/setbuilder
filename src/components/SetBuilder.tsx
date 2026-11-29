@@ -124,7 +124,7 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
-import { writeEnergy } from "@/lib/openkey/writeEnergy";
+import { writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
 import {
   decodeStoredDraft,
   encodeStoredDraft,
@@ -164,7 +164,7 @@ import {
 import { openSetPdfExport } from "@/lib/export-pdf";
 import { pickStreamingMatch } from "@/lib/match-link";
 import { autoInsertAfter, swapIntoSlot } from "@/lib/replace-track";
-import { CAMELOT_CODES, mixJoin, relationHint, trackDetailsSummary } from "@/lib/harmonic";
+import { CAMELOT_CODES, camelotMusicalLabel, mixJoin, parseBpm, relationHint, trackDetailsSummary } from "@/lib/harmonic";
 import {
   alternativesPulledIntoPerformance,
   distributeRoles,
@@ -606,6 +606,7 @@ export function SetBuilder() {
   const devLibraryLoaded = useRef(false);
   const [matchingLinks, setMatchingLinks] = useState(false);
   const [analyzingEnergy, setAnalyzingEnergy] = useState(false);
+  const [mp3Comments, setMp3Comments] = useState<Record<string, string>>({});
   const [energyScan, setEnergyScan] = useState<EnergyScan | null>(null);
   const lastLoadedStickSetId = useRef<string | null>(null);
   const workQueue = useLiveWorkQueue();
@@ -3628,6 +3629,69 @@ export function SetBuilder() {
     }
   }
 
+  async function writeTrackTags(track: SetTrack) {
+    const path = track.filePath?.trim();
+    if (!path) return;
+    const stick = await stickForEnergy();
+    if (stick === undefined || !stick) {
+      setStatus(t("builder.energy.noStick"));
+      return;
+    }
+    const writeRoot = await ensureStickWriteAccess(stick);
+    if (!writeRoot) {
+      setStatus(t("builder.energy.denied"));
+      return;
+    }
+    await queueHeavy(
+      async () => {
+        try {
+          const resolved = await resolveTrackAudio(path, writeRoot);
+          if (!resolved?.handle) {
+            setStatus(t("builder.energy.skipNoFile"));
+            return;
+          }
+          if (!isWritableMp3(resolved.file, path)) {
+            setStatus(t("builder.energy.skipNotMp3"));
+            return;
+          }
+          const bytes = new Uint8Array(await resolved.file.arrayBuffer());
+          const artist = track.artists.map((name) => name.trim()).filter(Boolean).join(", ");
+          const bpm = parseBpm(track.bpm);
+          const musical = camelotMusicalLabel(track.keyCamelot);
+          const comment = mp3Comments[track.id];
+          await writeVerifiedStickFileBytes(
+            resolved.handle,
+            writeTags(bytes, {
+              title: track.name,
+              artist,
+              album: track.album,
+              ...(comment != null ? { comment } : {}),
+              ...(bpm != null ? { bpm } : {}),
+              ...(track.keyCamelot.trim()
+                ? {
+                    openKey: track.keyCamelot.trim(),
+                    ...(musical ? { keyLabel: musical } : {}),
+                  }
+                : {}),
+              ...(hasKnownEnergy(track) && track.energyLevel != null
+                ? { energy: track.energyLevel }
+                : {}),
+            }),
+          );
+          setStatus(t("builder.tags.written", { name: track.name }));
+        } catch {
+          setStatus(t("builder.tags.failed", { name: track.name }));
+        }
+      },
+      {
+        operation: "tag-write",
+        key: path,
+        label: t("builder.work.tagWrite"),
+        target: track.name,
+      },
+    );
+  }
+
   async function recalculateTrackEnergy(track: SetTrack) {
     if (!track.filePath?.trim()) return;
     setAnalyzingEnergy(true);
@@ -6100,6 +6164,55 @@ export function SetBuilder() {
                         )}
                         <span className="td-values">{trackDetailsSummary(track, t)}</span>
                       </summary>
+                    <div className="track-id3">
+                      <label>
+                        <span>{t("builder.row.titleLabel")}</span>
+                        <input
+                          value={track.name}
+                          onChange={(e) =>
+                            patchTrack(track.id, { name: e.target.value })
+                          }
+                          aria-label={t("builder.row.titleAria", { name: track.name })}
+                        />
+                      </label>
+                      <label>
+                        <span>{t("builder.row.artistLabel")}</span>
+                        <input
+                          value={track.artists.join(", ")}
+                          onChange={(e) =>
+                            patchTrack(track.id, {
+                              artists: e.target.value.split(",").map((name) => name.trim()),
+                            })
+                          }
+                          aria-label={t("builder.row.artistAria", { name: track.name })}
+                        />
+                      </label>
+                      <label>
+                        <span>{t("builder.row.albumLabel")}</span>
+                        <input
+                          value={track.album}
+                          onChange={(e) =>
+                            patchTrack(track.id, { album: e.target.value })
+                          }
+                          aria-label={t("builder.row.albumAria", { name: track.name })}
+                        />
+                      </label>
+                    </div>
+                    <label className="manual-comment">
+                      <span>{t("builder.row.mp3Comment")}</span>
+                      <textarea
+                        value={mp3Comments[track.id] ?? ""}
+                        rows={1}
+                        placeholder={t("builder.row.mp3CommentPlaceholder")}
+                        title={t("builder.row.mp3CommentTip")}
+                        onChange={(e) =>
+                          setMp3Comments((current) => ({
+                            ...current,
+                            [track.id]: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
                     <label className="manual-comment">
                       <span>{t("builder.row.setNote")}</span>
                       <textarea
@@ -6205,6 +6318,19 @@ export function SetBuilder() {
                         </label>
                       </div>
                     </div>
+                    {track.filePath?.trim() ? (
+                      <div className="id3-write-row">
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          title={t("builder.row.writeTagsTip")}
+                          onClick={() => void writeTrackTags(track)}
+                        >
+                          {t("builder.row.writeTags")}
+                        </button>
+                        <span className="id3-write-hint">{t("builder.row.writeTagsHint")}</span>
+                      </div>
+                    ) : null}
                     </details>
                   </div>
                 </li>

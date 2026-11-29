@@ -79,6 +79,37 @@ export function readEnergyFields(data: Uint8Array): {
   return { energyLevel, comment };
 }
 
+/** Core ID3 text plus the EnergyLevel TXXX used by writeTags. */
+export function readId3Fields(data: Uint8Array): {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  comment: string | null;
+  energyLevel: string | null;
+} {
+  const tag = readTag(data);
+  let title: string | null = null;
+  let artist: string | null = null;
+  let album: string | null = null;
+  let comment: string | null = null;
+  let energyLevel: string | null = null;
+  for (const frame of tag.frames) {
+    const body = logicalBody(tag.version, frame);
+    if (frame.id === "TIT2" && title === null) title = readTextFrame(body);
+    if (frame.id === "TPE1" && artist === null) artist = readTextFrame(body);
+    if (frame.id === "TALB" && album === null) album = readTextFrame(body);
+    if (frame.id === "COMM" && comment === null) {
+      const field = readComm(body);
+      if (field?.description === "") comment = field.text;
+    }
+    if (frame.id === "TXXX" && energyLevel === null) {
+      const field = readTxxx(body);
+      if (field?.description === ENERGY_DESCRIPTION) energyLevel = field.value;
+    }
+  }
+  return { title, artist, album, comment, energyLevel };
+}
+
 /**
  * Energy Level from ID3 wherever Mixed In Key / SETBUILDER / rekordbox often put it:
  * TXXX EnergyLevel/Energy, any COMM with `Energy N`, Grouping (TIT1), Remixer (TPE4),
@@ -182,6 +213,10 @@ export type TagSelection = {
   openKey?: string;
   keyLabel?: string;
   bpm?: number;
+  title?: string;
+  artist?: string;
+  album?: string;
+  comment?: string;
 };
 
 export function writeEnergy(data: Uint8Array, energy: number): Uint8Array {
@@ -193,7 +228,20 @@ export function writeTags(data: Uint8Array, fields: TagSelection): Uint8Array {
   const writesOpenKey = Boolean(fields.openKey);
   const writesMusical = Boolean(fields.keyLabel);
   const writesBpm = fields.bpm != null;
-  if (!writesEnergy && !writesOpenKey && !writesMusical && !writesBpm) {
+  const writesTitle = fields.title != null;
+  const writesArtist = fields.artist != null;
+  const writesAlbum = fields.album != null;
+  const writesComment = fields.comment != null;
+  if (
+    !writesEnergy &&
+    !writesOpenKey &&
+    !writesMusical &&
+    !writesBpm &&
+    !writesTitle &&
+    !writesArtist &&
+    !writesAlbum &&
+    !writesComment
+  ) {
     throw new Error("Choose at least one tag to write");
   }
   if (
@@ -222,15 +270,24 @@ function updateFrames(
   const writesMusical = Boolean(fields.keyLabel);
   const writesKey = writesOpenKey || writesMusical;
   const writesBpm = fields.bpm != null;
+  const writesTitle = fields.title != null;
+  const writesArtist = fields.artist != null;
+  const writesAlbum = fields.album != null;
+  const writesComment = fields.comment != null;
   const storeMusicalSeparately = writesOpenKey && writesMusical;
   const tkeyValue = writesOpenKey
     ? fields.openKey!
-    : musicalKeyCode(fields.keyLabel!);
+    : writesMusical
+      ? musicalKeyCode(fields.keyLabel!)
+      : "";
   let wroteEnergy = false;
   let wroteComment = false;
   let wroteTkey = false;
   let wroteMusical = false;
   let wroteBpm = false;
+  let wroteTitle = false;
+  let wroteArtist = false;
+  let wroteAlbum = false;
   const next: StoredFrame[] = [];
 
   for (const frame of frames) {
@@ -240,6 +297,11 @@ function updateFrames(
       writesEnergy &&
       (frame.id === "TXXX" || frame.id === "COMM")
     ) {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesComment && frame.id === "COMM") {
       throw new Error(
         "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
       );
@@ -257,6 +319,21 @@ function updateFrames(
     if (protectedFrame && writesBpm && frame.id === "TBPM") {
       throw new Error(
         "This MP3 has a compressed or encrypted tempo frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesTitle && frame.id === "TIT2") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesArtist && frame.id === "TPE1") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
+      );
+    }
+    if (protectedFrame && writesAlbum && frame.id === "TALB") {
+      throw new Error(
+        "This MP3 has a compressed or encrypted text frame, so it was left unchanged",
       );
     }
 
@@ -290,16 +367,38 @@ function updateFrames(
         continue;
       }
     }
-    if (writesEnergy && frame.id === "COMM") {
+    if ((writesEnergy || writesComment) && frame.id === "COMM") {
       const field = readComm(body);
       if (field?.description === "") {
-        const text = applyEnergyToken(field.text, fields.energy!);
+        const base = writesComment ? fields.comment! : field.text;
+        const text = writesEnergy ? applyEnergyToken(base, fields.energy!) : base;
         next.push(
           makeFrame(version, "COMM", buildComm(field.language, "", text)),
         );
         wroteComment = true;
         continue;
       }
+    }
+    if (writesTitle && frame.id === "TIT2") {
+      if (!wroteTitle) {
+        next.push(makeFrame(version, "TIT2", buildText(fields.title!)));
+        wroteTitle = true;
+      }
+      continue;
+    }
+    if (writesArtist && frame.id === "TPE1") {
+      if (!wroteArtist) {
+        next.push(makeFrame(version, "TPE1", buildText(fields.artist!)));
+        wroteArtist = true;
+      }
+      continue;
+    }
+    if (writesAlbum && frame.id === "TALB") {
+      if (!wroteAlbum) {
+        next.push(makeFrame(version, "TALB", buildText(fields.album!)));
+        wroteAlbum = true;
+      }
+      continue;
     }
     if (writesKey && frame.id === "TKEY") {
       if (!wroteTkey) {
@@ -329,14 +428,21 @@ function updateFrames(
       ),
     );
   }
-  if (writesEnergy && !wroteComment) {
-    next.push(
-      makeFrame(
-        version,
-        "COMM",
-        buildComm("eng", "", `Energy ${fields.energy}`),
-      ),
-    );
+  if ((writesEnergy || writesComment) && !wroteComment) {
+    const base = writesComment ? fields.comment! : "";
+    const text = writesEnergy
+      ? applyEnergyToken(base, fields.energy!)
+      : base;
+    next.push(makeFrame(version, "COMM", buildComm("eng", "", text)));
+  }
+  if (writesTitle && !wroteTitle) {
+    next.push(makeFrame(version, "TIT2", buildText(fields.title!)));
+  }
+  if (writesArtist && !wroteArtist) {
+    next.push(makeFrame(version, "TPE1", buildText(fields.artist!)));
+  }
+  if (writesAlbum && !wroteAlbum) {
+    next.push(makeFrame(version, "TALB", buildText(fields.album!)));
   }
   if (writesKey && !wroteTkey)
     next.push(makeFrame(version, "TKEY", buildText(tkeyValue)));
@@ -362,6 +468,13 @@ function formatTempo(bpm: number): string {
 }
 
 function buildText(value: string): Uint8Array {
+  if (hasUnicode(value)) {
+    const text = utf16(value, true);
+    const body = new Uint8Array(1 + text.length);
+    body[0] = 1;
+    body.set(text, 1);
+    return body;
+  }
   const text = latin1Bytes(value);
   const body = new Uint8Array(1 + text.length + 1);
   body.set(text, 1);
@@ -789,7 +902,7 @@ function utf16(text: string, terminated: boolean): Uint8Array {
 
 function hasUnicode(text: string): boolean {
   for (const char of text) {
-    if ((char.codePointAt(0) ?? 0) > 255) return true;
+    if ((char.codePointAt(0) ?? 0) > 127) return true;
   }
   return false;
 }
