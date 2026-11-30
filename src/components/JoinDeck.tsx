@@ -2124,7 +2124,6 @@ export function JoinDeck({
         </span>
         </div>
         <div className="preview-join-mix-group preview-join-cross-group">
-          <span className="preview-join-cross-label" aria-hidden="true">{t("crates.player.joinCross")}</span>
           <span className="preview-join-cross-end" aria-hidden="true">A</span>
           <span className="preview-join-cross-rail">
             <input
