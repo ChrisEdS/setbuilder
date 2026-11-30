@@ -4625,8 +4625,9 @@
   background: transparent;
 }
 
-/* GRID replaces the tool row. The open editor sits centered, GRID included. */
+/* GRID replaces the tool row. The tools sit in the middle. GRID stays on the right. */
 .preview-player .preview-wave-tools > .preview-grid-editor {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
@@ -4639,7 +4640,7 @@
   margin: 0;
   column-gap: 0.35rem;
   row-gap: 0.35rem;
-  padding: 0;
+  padding: 0 4.25rem;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -4650,7 +4651,11 @@
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-edge {
+  position: absolute;
+  top: 50%;
+  right: 0;
   margin-left: 0;
+  transform: translateY(-50%);
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor .preview-step {
