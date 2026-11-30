@@ -4625,7 +4625,7 @@
   background: transparent;
 }
 
-/* GRID replaces the tool row. GRID stays pressed on the right to close. */
+/* GRID replaces the tool row. The open editor sits centered, GRID included. */
 .preview-player .preview-wave-tools > .preview-grid-editor {
   display: flex;
   flex: 1 1 auto;
@@ -4650,7 +4650,7 @@
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-edge {
-  margin-left: auto;
+  margin-left: 0;
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor .preview-step {
@@ -4909,9 +4909,14 @@
 
 .preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-pitch {
   grid-column: 2;
-  grid-row: 2 / span 6;
-  align-self: start;
+  grid-row: 2;
+  align-self: center;
   justify-self: end;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  height: 2.25rem;
+  gap: 0.35rem;
 }
 
 .preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) :is(
@@ -5832,10 +5837,12 @@
   appearance: slider-vertical;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-slot,
-.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-fader {
-  height: 4.5rem;
-  min-height: 4.5rem;
+.preview-player.is-light .preview-pitch-slot,
+.preview-player.is-light .preview-pitch-fader {
+  width: 1.35rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  flex: 0 0 auto;
 }
 
 .preview-player .preview-pitch-bpm {
