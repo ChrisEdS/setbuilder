@@ -308,12 +308,39 @@ export function snapCueTime(timeMs: number, beats: readonly AnlzBeat[], quantize
   return nearestDownbeat(timeMs, beats);
 }
 
-export type StructureCueLabel = "start" | "entry" | "verse" | "drop" | "dropEnd" | "drop2" | "break" | "outro";
+export type StructureCueLabel =
+  | "start"
+  | "entry"
+  | "build"
+  | "verse"
+  | "drop"
+  | "dropEnd"
+  | "drop2"
+  | "break"
+  | "bridge"
+  | "outro";
 
 export type StructureCue = {
   slot: number;
   timeMs: number;
   label: StructureCueLabel;
+};
+
+/** Mix-in map (first click) vs section-exit map (second click). */
+export type StructurePass = "play" | "skip";
+
+const PAD_COUNT = 8;
+const LANDMARK_GAP_BARS = 4;
+const FILL_BARS = 16;
+/** Mix-in stays in the first 90 s. Club intros change every 16 bars; 32 bars is ~60 s. */
+const OPEN_LATE_MS = 90_000;
+const PLAY_OPEN_BARS = [32, 48, 16, 64];
+const SKIP_OPEN_BARS = [48, 64, 32, 16];
+
+type CueCandidate = {
+  timeMs: number;
+  label: StructureCueLabel;
+  priority: number;
 };
 
 function phraseRole(name: PhraseName): "intro" | "verse" | "up" | "down" | "chorus" | "outro" | "other" {
@@ -344,48 +371,258 @@ function barSpanMs(timeMs: number, beats: readonly AnlzBeat[]): number {
   return 1;
 }
 
+function tooClose(left: number, right: number, beats: readonly AnlzBeat[], bars: number): boolean {
+  return Math.abs(left - right) < barSpanMs(Math.min(left, right), beats) * bars;
+}
+
+function dedupeCandidates(items: CueCandidate[]): CueCandidate[] {
+  const byTime = new Map<number, CueCandidate>();
+  for (const item of items) {
+    const existing = byTime.get(item.timeMs);
+    if (!existing || item.priority > existing.priority) byTime.set(item.timeMs, item);
+  }
+  return [...byTime.values()];
+}
+
+function snapCandidates(items: CueCandidate[], beats: readonly AnlzBeat[], quantize: boolean): CueCandidate[] {
+  return dedupeCandidates(
+    items
+      .filter((item) => Number.isFinite(item.timeMs))
+      .map((item) => ({
+        ...item,
+        timeMs: snapCueTime(Math.round(item.timeMs), beats, quantize),
+      })),
+  );
+}
+
+function pickLandmarks(
+  items: CueCandidate[],
+  beats: readonly AnlzBeat[],
+  reserved: readonly CueCandidate[],
+  limit: number,
+): CueCandidate[] {
+  const placed: CueCandidate[] = [...reserved];
+  const ordered = [...items].sort((a, b) => b.priority - a.priority || a.timeMs - b.timeMs);
+  for (const cue of ordered) {
+    if (placed.length >= limit) break;
+    if (placed.some((other) => tooClose(cue.timeMs, other.timeMs, beats, LANDMARK_GAP_BARS))) continue;
+    placed.push(cue);
+  }
+  return placed;
+}
+
+function labelAt(timeMs: number, phrases: readonly AnlzPhrase[]): StructureCueLabel {
+  const phrase = phrases.find((item) => timeMs >= item.timeMs && timeMs < item.endMs);
+  if (!phrase) return "verse";
+  const role = phraseRole(phrase.name);
+  if (role === "up") return "build";
+  if (role === "down") return "break";
+  if (role === "chorus") return "drop";
+  if (role === "intro") return "entry";
+  if (phrase.name === "bridge") return "bridge";
+  if (role === "outro") return "verse";
+  return "verse";
+}
+
+function lastDownbeat(beats: readonly AnlzBeat[], fallback: number): number {
+  return beats.reduce((max, beat) => (beat.beat === 1 ? Math.max(max, beat.timeMs) : max), fallback);
+}
+
+/** 16-bar markers in the biggest gaps so the pads cover the whole track. Outro stays last. */
+function fillToTrack(
+  placed: CueCandidate[],
+  endMs: number,
+  phrases: readonly AnlzPhrase[],
+  beats: readonly AnlzBeat[],
+  quantize: boolean,
+  limit: number,
+): CueCandidate[] {
+  const startMs = placed[0]?.timeMs ?? 0;
+  const bar = barSpanMs(startMs, beats);
+  const step = bar * FILL_BARS;
+  if (!(step > 0) || placed.length >= limit) return placed;
+  const fills: CueCandidate[] = [];
+  for (let time = startMs + step; time < endMs; time += step) {
+    const snapped = snapCueTime(Math.round(time), beats, quantize);
+    if (snapped <= startMs || snapped >= endMs) continue;
+    if (placed.some((cue) => cue.timeMs === snapped) || fills.some((cue) => cue.timeMs === snapped)) continue;
+    fills.push({ timeMs: snapped, label: labelAt(snapped, phrases), priority: 10 });
+  }
+  const next = [...placed];
+  while (next.length < limit && fills.length) {
+    next.sort((a, b) => a.timeMs - b.timeMs);
+    let best: CueCandidate | null = null;
+    let bestGap = 0;
+    for (const fill of fills) {
+      if (next.some((cue) => tooClose(fill.timeMs, cue.timeMs, beats, LANDMARK_GAP_BARS))) continue;
+      const earlier = next.reduce((max, cue) => (cue.timeMs < fill.timeMs ? Math.max(max, cue.timeMs) : max), startMs);
+      const later = next.reduce((min, cue) => (cue.timeMs > fill.timeMs ? Math.min(min, cue.timeMs) : min), endMs);
+      const gap = later - earlier;
+      if (gap > bestGap) {
+        bestGap = gap;
+        best = fill;
+      }
+    }
+    if (!best) break;
+    next.push(best);
+    fills.splice(fills.indexOf(best), 1);
+  }
+  return next;
+}
+
+function toPads(placed: CueCandidate[]): StructureCue[] {
+  return [...placed]
+    .sort((a, b) => a.timeMs - b.timeMs)
+    .map((cue, slot) => ({ slot, timeMs: cue.timeMs, label: cue.label }));
+}
+
+/** Last build that starts before the first drop. That is the usual 8/16-bar mix phrase. */
+function lastBuildBefore(phrases: readonly AnlzPhrase[], dropMs: number | null): number | null {
+  let time: number | null = null;
+  for (const phrase of phrases) {
+    if (phraseRole(phrase.name) !== "up") continue;
+    if (dropMs != null && phrase.timeMs >= dropMs) continue;
+    time = phrase.timeMs;
+  }
+  return time;
+}
+
+function snapOpen(timeMs: number, beats: readonly AnlzBeat[], quantize: boolean): number {
+  return snapCueTime(Math.round(timeMs), beats, quantize);
+}
+
 /**
- * Hot cues for the song places from the Native Instruments cue guide:
- * start, mix-in, verse, drop, end of that drop, second drop, breakdown, outro.
- * A later point closer than one bar to an earlier one is left empty.
- * No phrases means no cues.
+ * Mix-in: end of intro or first verse when that is still in the first 90 s.
+ * A longer intro lands on 32 or 48 bars (Tobander / NI: skip the long intro).
+ */
+function mixInTime(
+  phrases: readonly AnlzPhrase[],
+  beats: readonly AnlzBeat[],
+  startMs: number,
+  quantize: boolean,
+  pass: StructurePass,
+): number | null {
+  const bar = barSpanMs(startMs, beats);
+  const after = startMs + bar;
+  const latest = Math.min(OPEN_LATE_MS, lastDownbeat(beats, startMs));
+  if (!(after < latest)) return null;
+  const outroMs = phrases.find((phrase) => phraseRole(phrase.name) === "outro")?.timeMs ?? null;
+  const inWindow = (timeMs: number) => timeMs > after && timeMs <= latest && timeMs !== outroMs;
+  if (pass === "skip") {
+    const chorus = phrases.find((phrase) => phraseRole(phrase.name) === "chorus");
+    if (chorus && inWindow(chorus.timeMs)) return snapOpen(chorus.timeMs, beats, quantize);
+    for (const bars of SKIP_OPEN_BARS) {
+      const time = startMs + bars * bar;
+      if (inWindow(time)) return snapOpen(time, beats, quantize);
+    }
+    return null;
+  }
+  const intro = phrases.find((phrase) => phraseRole(phrase.name) === "intro");
+  if (intro && inWindow(intro.endMs)) return snapOpen(intro.endMs, beats, quantize);
+  const verse = phrases.find((phrase) => phraseRole(phrase.name) === "verse");
+  if (verse && inWindow(verse.timeMs)) return snapOpen(verse.timeMs, beats, quantize);
+  for (const bars of PLAY_OPEN_BARS) {
+    const time = startMs + bars * bar;
+    if (inWindow(time)) return snapOpen(time, beats, quantize);
+  }
+  return null;
+}
+
+function openingCues(
+  phrases: readonly AnlzPhrase[],
+  beats: readonly AnlzBeat[],
+  quantize: boolean,
+  pass: StructurePass,
+): CueCandidate[] {
+  const first = beats.find((beat) => beat.beat === 1)?.timeMs ?? 0;
+  const start = snapCueTime(Math.round(first), beats, quantize);
+  const reserved: CueCandidate[] = [{ timeMs: start, label: "start", priority: 200 }];
+  const entry = mixInTime(phrases, beats, start, quantize, pass);
+  if (entry != null && entry !== start) {
+    reserved.push({ timeMs: entry, label: "entry", priority: 190 });
+  }
+  return reserved;
+}
+
+function outroCue(
+  phrases: readonly AnlzPhrase[],
+  beats: readonly AnlzBeat[],
+  startMs: number,
+  quantize: boolean,
+): CueCandidate | null {
+  const named = phrases.find((phrase) => phraseRole(phrase.name) === "outro");
+  const bar = barSpanMs(startMs, beats);
+  const last = lastDownbeat(beats, startMs);
+  const totalBars = bar > 0 ? last / bar : 0;
+  const back = Math.min(16, Math.max(4, Math.floor(totalBars / 4)));
+  const fallback = last - back * bar;
+  const raw = named?.timeMs ?? fallback;
+  if (!Number.isFinite(raw) || raw <= startMs) return null;
+  const time = snapOpen(Math.max(raw, startMs + 4 * bar), beats, quantize);
+  if (time <= startMs || time >= last + bar) return null;
+  return { timeMs: time, label: "outro", priority: 180 };
+}
+
+/** Section starts: drop, break, second drop, bridge. */
+function playCandidates(phrases: readonly AnlzPhrase[]): CueCandidate[] {
+  const verses = phrases.filter((phrase) => phraseRole(phrase.name) === "verse");
+  const choruses = phrases.filter((phrase) => phraseRole(phrase.name) === "chorus");
+  const down = phrases.find((phrase) => phraseRole(phrase.name) === "down");
+  const bridge = phrases.find((phrase) => phrase.name === "bridge");
+  const firstChorus = choruses[0];
+  const build = lastBuildBefore(phrases, firstChorus?.timeMs ?? null);
+  const items: CueCandidate[] = [];
+  if (build != null) items.push({ timeMs: build, label: "build", priority: 75 });
+  if (verses[1]) items.push({ timeMs: verses[1].timeMs, label: "verse", priority: 40 });
+  else if (verses[0]) items.push({ timeMs: verses[0].timeMs, label: "verse", priority: 40 });
+  if (firstChorus) items.push({ timeMs: firstChorus.timeMs, label: "drop", priority: 100 });
+  if (choruses[1]) items.push({ timeMs: choruses[1].timeMs, label: "drop2", priority: 90 });
+  if (down) items.push({ timeMs: down.timeMs, label: "break", priority: 60 });
+  if (bridge) items.push({ timeMs: bridge.timeMs, label: "bridge", priority: 55 });
+  return items;
+}
+
+/** Section exits: drop end, break exit, last hook. */
+function skipCandidates(phrases: readonly AnlzPhrase[]): CueCandidate[] {
+  const choruses = phrases.filter((phrase) => phraseRole(phrase.name) === "chorus");
+  const down = phrases.find((phrase) => phraseRole(phrase.name) === "down");
+  const bridge = phrases.find((phrase) => phrase.name === "bridge");
+  const lastChorus = choruses[choruses.length - 1];
+  const items: CueCandidate[] = [];
+  if (choruses[0]) items.push({ timeMs: choruses[0].endMs, label: "dropEnd", priority: 100 });
+  if (down) items.push({ timeMs: down.endMs, label: "break", priority: 80 });
+  if (lastChorus && lastChorus !== choruses[0]) {
+    items.push({ timeMs: lastChorus.timeMs, label: "drop2", priority: 90 });
+  }
+  if (bridge) items.push({ timeMs: bridge.endMs, label: "bridge", priority: 55 });
+  return items;
+}
+
+/**
+ * Hot cues from the Native Instruments and Tobander maps.
+ * First click: mix-in at intro end / 32 bars, then section starts.
+ * Second click: later mix-in (48 bars or first drop), then section exits.
+ * A is the first downbeat. Outro is always the last pad. Empty pads fill on
+ * 16-bar marks so the map covers the track. No phrases means no cues.
  */
 export function structureCues(
   phrases: readonly AnlzPhrase[] | null | undefined,
   beats: readonly AnlzBeat[],
   quantize: boolean,
+  pass: StructurePass = "play",
 ): StructureCue[] {
   if (!phrases?.length) return [];
-  const intro = phrases.find((phrase) => phraseRole(phrase.name) === "intro");
-  const verse = phrases.find((phrase) => phraseRole(phrase.name) === "verse");
-  const up = phrases.find((phrase) => phraseRole(phrase.name) === "up");
-  const choruses = phrases.filter((phrase) => phraseRole(phrase.name) === "chorus");
-  const down = phrases.find((phrase) => phraseRole(phrase.name) === "down");
-  const outro = phrases.find((phrase) => phraseRole(phrase.name) === "outro");
-  const entry = intro ? intro.endMs : verse ? verse.timeMs : up ? up.timeMs : null;
-  const verseTime = verse && verse.timeMs !== entry ? verse.timeMs : null;
-  const firstChorus = choruses[0];
-  const secondChorus = choruses[1];
-  const start = beats.find((beat) => beat.beat === 1)?.timeMs ?? null;
-  const wanted: Array<[number, number | null, StructureCueLabel]> = [
-    [0, start, "start"],
-    [1, entry, "entry"],
-    [2, verseTime, "verse"],
-    [3, firstChorus?.timeMs ?? null, "drop"],
-    [4, firstChorus?.endMs ?? null, "dropEnd"],
-    [5, secondChorus?.timeMs ?? null, "drop2"],
-    [6, down?.timeMs ?? null, "break"],
-    [7, outro?.timeMs ?? null, "outro"],
-  ];
-  const placed: StructureCue[] = [];
-  for (const [slot, timeMs, label] of wanted) {
-    if (timeMs == null || !Number.isFinite(timeMs)) continue;
-    const time = snapCueTime(Math.round(timeMs), beats, quantize);
-    const crowded = placed.some((cue) => Math.abs(cue.timeMs - time) < barSpanMs(Math.min(cue.timeMs, time), beats));
-    if (crowded) continue;
-    placed.push({ slot, timeMs: time, label });
-  }
-  return placed;
+  const opening = openingCues(phrases, beats, quantize, pass);
+  const startMs = opening[0]?.timeMs ?? 0;
+  const outro = outroCue(phrases, beats, startMs, quantize);
+  const bodyLimit = outro ? PAD_COUNT - 1 : PAD_COUNT;
+  const middle = snapCandidates(pass === "skip" ? skipCandidates(phrases) : playCandidates(phrases), beats, quantize).filter(
+    (cue) => cue.timeMs > startMs && (outro == null || cue.timeMs < outro.timeMs),
+  );
+  const picked = pickLandmarks(middle, beats, opening, bodyLimit);
+  const filled = fillToTrack(picked, outro?.timeMs ?? lastDownbeat(beats, startMs), phrases, beats, quantize, bodyLimit);
+  if (outro && !filled.some((cue) => cue.timeMs === outro.timeMs)) filled.push(outro);
+  return toPads(filled);
 }
 
 export const GRID_NUDGE_MS = 5;

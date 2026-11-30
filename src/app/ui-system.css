@@ -4013,17 +4013,18 @@
 
 .preview-player .preview-join-facts {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 0.2rem 0.4rem;
+  gap: 0.28rem 0.4rem;
   min-width: 0;
 }
 
 .preview-player .preview-join-card em,
 .preview-player .preview-join-card b {
-  overflow: visible;
+  overflow: hidden;
   min-width: 0;
-  white-space: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .preview-player .preview-join-card em {
@@ -4033,9 +4034,14 @@
   font-weight: 500;
 }
 
-.preview-player .preview-join-card b {
+.preview-player .preview-join-card b,
+.preview-player .preview-join-facts .mix-join {
+  display: inline;
+  flex: 0 1 auto;
+  margin: 0;
   font-size: var(--player-font-join);
   font-weight: 650;
+  letter-spacing: 0;
 }
 
 .preview-player .preview-plan {
@@ -4365,6 +4371,12 @@
   color: #111;
 }
 
+/* Mix / Aus replace the word Structure. Keep the pill width so the cluster does not jump. */
+.preview-player .preview-wave-tools button.preview-structure {
+  min-width: 5.5rem;
+  text-align: center;
+}
+
 .preview-player .preview-wave-tools button:disabled {
   opacity: 0.35;
   cursor: default;
@@ -4654,11 +4666,15 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.4rem;
-  align-items: stretch;
+  align-items: start;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open {
-  align-items: start;
+/* Cue pills live in the waveform column, so left:% matches the wave
+   marks. Clip anything that would cross the gap into the pitch fader. */
+.preview-player .preview-wave-stack.is-pitch-open > .preview-wave-row {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 /* Light: the tempo column may hang past the short wave. Flatten that
@@ -5719,6 +5735,7 @@
   width: 100%;
   min-width: 0;
 }
+
 
 .preview-player .preview-cue-pad {
   position: relative;

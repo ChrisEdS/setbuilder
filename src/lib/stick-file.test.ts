@@ -7,20 +7,23 @@ import {
   applyMeasuredEnergyToStickSets,
   applyRereadEnergyLevels,
   isWritableMp3,
+  preserveKnownEnergy,
   writeVerifiedStickFileBytes,
 } from "./stick-file.ts";
 import { stickSetEnergyTargets, type RekordboxStickSet } from "./rekordbox-stick.ts";
 import { DEFAULT_SET, type SetTrack } from "./set.ts";
-import type { FileLike } from "./rekordbox-stick-write.ts";
+import { BACKUP_DIR, type DirLike, type FileLike } from "./rekordbox-stick-write.ts";
 
 class MemoryFile implements FileLike {
-  name = "track.mp3";
+  name: string;
   data: Uint8Array;
   commits = 0;
   mutateRead = false;
   failCommit = false;
+  failOnce = false;
 
-  constructor(data: number[]) {
+  constructor(data: number[], name = "track.mp3") {
+    this.name = name;
     this.data = new Uint8Array(data);
   }
 
@@ -42,10 +45,54 @@ class MemoryFile implements FileLike {
           this.data = new Uint8Array([9, 9]);
           throw new Error("commit failed");
         }
+        if (this.failOnce) {
+          this.failOnce = false;
+          throw new Error("commit failed");
+        }
         if (pending) this.data = pending;
       },
       abort: async () => undefined,
     };
+  }
+}
+
+class MemoryDir implements DirLike {
+  name: string;
+  dirs = new Map<string, MemoryDir>();
+  files = new Map<string, MemoryFile>();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async getDirectoryHandle(name: string, options?: { create?: boolean }) {
+    let dir = this.dirs.get(name);
+    if (!dir) {
+      if (!options?.create) throw new Error("NotFoundError");
+      dir = new MemoryDir(name);
+      this.dirs.set(name, dir);
+    }
+    return dir;
+  }
+
+  async getFileHandle(name: string, options?: { create?: boolean }) {
+    let file = this.files.get(name);
+    if (!file) {
+      if (!options?.create) throw new Error("NotFoundError");
+      file = new MemoryFile([], name);
+      this.files.set(name, file);
+    }
+    return file;
+  }
+
+  async *keys() {
+    yield* this.dirs.keys();
+    yield* this.files.keys();
+  }
+
+  async removeEntry(name: string) {
+    this.dirs.delete(name);
+    this.files.delete(name);
   }
 }
 
@@ -76,6 +123,50 @@ test("verified stick writes restore after a thrown commit", async () => {
   );
   assert.deepEqual([...file.data], [1, 2, 3]);
   assert.equal(file.commits, 2);
+});
+
+test("verified stick writes copy the original into SETBUILDER-Backup then a sibling temp", async () => {
+  const root = new MemoryDir("stick");
+  const contents = new MemoryDir("Contents");
+  const live = new MemoryFile([1, 2, 3], "Gilsa.mp3");
+  contents.files.set("Gilsa.mp3", live);
+  root.dirs.set("Contents", contents);
+  const now = new Date(2026, 10, 30, 1, 2, 3);
+  await writeVerifiedStickFileBytes(live, new Uint8Array([4, 5, 6]), {
+    root,
+    relativePath: "Contents/Gilsa.mp3",
+    now,
+  });
+  assert.deepEqual([...live.data], [4, 5, 6]);
+  assert.equal(contents.files.has("Gilsa.mp3.setbuilder-new"), false);
+  const backup = root.dirs.get(BACKUP_DIR);
+  assert.ok(backup);
+  const names = [...backup.files.keys()];
+  assert.equal(names.length, 1);
+  assert.equal(names[0], "MP3-20261130-010203-Gilsa.mp3");
+  assert.deepEqual([...backup.files.get(names[0])!.data], [1, 2, 3]);
+});
+
+test("verified stick writes restore RAM then the MP3 backup after a failed live commit", async () => {
+  const root = new MemoryDir("stick");
+  const contents = new MemoryDir("Contents");
+  const live = new MemoryFile([1, 2, 3], "Gilsa.mp3");
+  live.failOnce = true;
+  contents.files.set("Gilsa.mp3", live);
+  root.dirs.set("Contents", contents);
+  await assert.rejects(
+    writeVerifiedStickFileBytes(live, new Uint8Array([4, 5, 6]), {
+      root,
+      relativePath: "Contents/Gilsa.mp3",
+      now: new Date(2026, 10, 30, 4, 5, 6),
+    }),
+    /commit failed/,
+  );
+  assert.deepEqual([...live.data], [1, 2, 3]);
+  const backup = root.dirs.get(BACKUP_DIR)?.files.get("MP3-20261130-040506-Gilsa.mp3");
+  assert.ok(backup);
+  assert.deepEqual([...backup.data], [1, 2, 3]);
+  assert.equal(contents.files.has("Gilsa.mp3.setbuilder-new"), false);
 });
 
 test("isWritableMp3 accepts mp3 names and MPEG types", () => {
@@ -296,4 +387,74 @@ test("measured energy stamps a stick playlist by id and filePath without touchin
   assert.equal(targets.length, 2);
   assert.equal(targets[0].id, "a");
   assert.equal(targets[0].filePath, "/Ada/Night.mp3");
+});
+
+test("preserveKnownEnergy keeps a measured level when export.pdb is read again", () => {
+  const previous = [
+    stickSet({
+      id: "playlist:1",
+      tracks: [
+        {
+          id: "a",
+          title: "Night",
+          artist: "Ada",
+          album: "",
+          bpm: "124",
+          keyRaw: "8A",
+          keyCamelot: "8A",
+          durationMs: 1,
+          comment: "",
+          energyLevel: 7,
+          energySource: "measured",
+          filePath: "/Ada/Night.mp3",
+        },
+      ],
+    }),
+  ];
+  const next = [
+    stickSet({
+      id: "playlist:1",
+      tracks: [
+        {
+          id: "a",
+          title: "Night",
+          artist: "Ada",
+          album: "",
+          bpm: "124",
+          keyRaw: "8A",
+          keyCamelot: "8A",
+          durationMs: 1,
+          comment: "",
+          filePath: "/Ada/Night.mp3",
+        },
+      ],
+    }),
+  ];
+  const merged = preserveKnownEnergy(previous, next);
+  assert.equal(merged[0].tracks[0].energyLevel, 7);
+  assert.equal(merged[0].tracks[0].energySource, "measured");
+  const pdbKnown = [
+    stickSet({
+      id: "playlist:1",
+      tracks: [
+        {
+          id: "a",
+          title: "Night",
+          artist: "Ada",
+          album: "",
+          bpm: "124",
+          keyRaw: "8A",
+          keyCamelot: "8A",
+          durationMs: 1,
+          comment: "Energy 4",
+          energyLevel: 4,
+          energySource: "tag",
+          filePath: "/Ada/Night.mp3",
+        },
+      ],
+    }),
+  ];
+  const kept = preserveKnownEnergy(previous, pdbKnown);
+  assert.equal(kept[0].tracks[0].energyLevel, 4);
+  assert.equal(kept[0].tracks[0].energySource, "tag");
 });

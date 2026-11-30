@@ -238,7 +238,11 @@ function phrase(name: PhraseName, timeMs: number, endMs: number): AnlzPhrase {
   return { beat: 1, endBeat: 2, timeMs, endMs, name };
 }
 
-test("structure cues follow the song places and skip a point in the same bar", () => {
+function lastLabel(cues: ReturnType<typeof structureCues>): string | undefined {
+  return cues[cues.length - 1]?.label;
+}
+
+test("structure cues keep mix landmarks four bars apart and number them in time order", () => {
   const beats = beatsFromBpm(120, 50_000);
   const song = [
     phrase("intro", 0, 4000),
@@ -248,39 +252,99 @@ test("structure cues follow the song places and skip a point in the same bar", (
     phrase("chorus2", 40_000, 48_000),
     phrase("outro", 48_000, 50_000),
   ];
-  assert.deepEqual(
-    structureCues(song, beats, true).map((cue) => [cue.slot, cue.timeMs, cue.label]),
-    [
-      [0, 0, "start"],
-      [1, 4000, "entry"],
-      [2, 8000, "verse"],
-      [3, 16_000, "drop"],
-      [4, 24_000, "dropEnd"],
-      [5, 40_000, "drop2"],
-      [6, 32_000, "break"],
-      [7, 48_000, "outro"],
-    ],
-  );
+  const play = structureCues(song, beats, true);
+  assert.equal(play[0]?.label, "start");
+  assert.equal(play[0]?.timeMs, 0);
+  assert.equal(play.find((cue) => cue.label === "entry")?.timeMs, 4000);
+  assert.equal(play.find((cue) => cue.label === "drop")?.timeMs, 16_000);
+  assert.equal(lastLabel(play), "outro");
+  assert.equal(play[play.length - 1]?.timeMs, 48_000);
+  assert.ok(play.every((cue, index) => index === 0 || cue.timeMs > (play[index - 1]?.timeMs ?? 0)));
   const tight = [
     phrase("intro", 0, 4000),
     phrase("verse1", 4000, 8000),
     phrase("chorus", 16_000, 24_000),
   ];
   const collapsed = structureCues(tight, beats, true);
-  assert.equal(collapsed.find((cue) => cue.label === "verse"), undefined);
+  assert.equal(collapsed.find((cue) => cue.label === "start")?.timeMs, 0);
   assert.equal(collapsed.find((cue) => cue.label === "entry")?.timeMs, 4000);
   const offGrid = [phrase("intro", 0, 4100), phrase("chorus", 16_100, 24_000)];
   const snapped = structureCues(offGrid, beats, true);
+  assert.equal(snapped.find((cue) => cue.label === "start")?.timeMs, 0);
   assert.equal(snapped.find((cue) => cue.label === "entry")?.timeMs, 4000);
   assert.equal(snapped.find((cue) => cue.label === "drop")?.timeMs, 16_000);
   const faster = [
     ...beatsFromBpm(120, 8000),
-    ...beatsFromBpm(160, 8000).map((beat) => ({ beat: beat.beat, timeMs: beat.timeMs + 8000 })),
+    ...beatsFromBpm(160, 20_000).map((beat) => ({ beat: beat.beat, timeMs: beat.timeMs + 8000 })),
   ];
-  const late = [phrase("chorus", 8000, 9600), phrase("chorus2", 11_200, 14_000)];
-  assert.equal(structureCues(late, faster, false).find((cue) => cue.label === "drop2")?.timeMs, 11_200);
+  const crowded = [phrase("chorus", 8000, 9600), phrase("chorus2", 11_200, 14_000)];
+  assert.equal(structureCues(crowded, faster, false).find((cue) => cue.label === "drop2"), undefined);
+  const spaced = [phrase("chorus", 8000, 16_000), phrase("chorus2", 20_000, 28_000)];
+  assert.ok(structureCues(spaced, faster, false).some((cue) => cue.timeMs === 8000));
   assert.deepEqual(structureCues([], beats, true), []);
   assert.deepEqual(structureCues(null, beats, true), []);
+});
+
+test("a short chorus does not stack drop and break on the same phrase", () => {
+  const beats = beatsFromBpm(120, 40_000);
+  const song = [
+    phrase("intro", 0, 8000),
+    phrase("chorus", 16_000, 18_000),
+    phrase("down", 18_000, 20_000),
+    phrase("chorus2", 20_000, 28_000),
+  ];
+  const play = structureCues(song, beats, true);
+  assert.equal(play[0]?.label, "start");
+  assert.equal(play.find((cue) => cue.label === "entry")?.timeMs, 8000);
+  assert.ok(play.some((cue) => cue.timeMs === 16_000));
+  assert.equal(lastLabel(play), "outro");
+});
+
+test("two cues land in the first 90 seconds even when the intro runs long", () => {
+  const beats = beatsFromBpm(120, 180_000);
+  const song = [phrase("intro", 0, 120_000), phrase("chorus", 120_000, 152_000), phrase("outro", 152_000, 180_000)];
+  const play = structureCues(song, beats, true);
+  assert.equal(play[0]?.label, "start");
+  assert.equal(play[0]?.timeMs, 0);
+  assert.ok(play.some((cue) => cue.timeMs === 64_000));
+  assert.equal(play.find((cue) => cue.timeMs === 120_000)?.label, "drop");
+  assert.equal(lastLabel(play), "outro");
+  assert.equal(play[play.length - 1]?.timeMs, 152_000);
+  assert.ok(play.length >= 6);
+  assert.ok(play.every((cue) => cue.timeMs <= 152_000));
+});
+
+test("the skip pass keeps the start, mixes in later, and still ends on the outro", () => {
+  const beats = beatsFromBpm(120, 180_000);
+  const song = [
+    phrase("intro", 0, 64_000),
+    phrase("chorus", 64_000, 96_000),
+    phrase("down", 96_000, 112_000),
+    phrase("chorus2", 112_000, 144_000),
+    phrase("outro", 144_000, 180_000),
+  ];
+  const play = structureCues(song, beats, true, "play");
+  const skip = structureCues(song, beats, true, "skip");
+  assert.equal(play[0]?.label, "start");
+  assert.equal(skip[0]?.label, "start");
+  assert.equal(lastLabel(play), "outro");
+  assert.equal(lastLabel(skip), "outro");
+  assert.ok(skip.some((cue) => cue.timeMs === 64_000));
+  assert.ok(skip.some((cue) => cue.label === "dropEnd"));
+  assert.notDeepEqual(
+    play.map((cue) => cue.label),
+    skip.map((cue) => cue.label),
+  );
+});
+
+test("a chorus at the start still ends on the outro", () => {
+  const beats = beatsFromBpm(120, 40_000);
+  const song = [phrase("chorus", 0, 16_000), phrase("outro", 32_000, 40_000)];
+  const play = structureCues(song, beats, true);
+  assert.equal(play.find((cue) => cue.label === "start")?.timeMs, 0);
+  assert.equal(lastLabel(play), "outro");
+  assert.equal(play[play.length - 1]?.timeMs, 32_000);
+  assert.ok(play.filter((cue) => cue.timeMs <= 90_000).length >= 2);
 });
 
 test("quantize off keeps the cue time and on snaps to the downbeat", () => {

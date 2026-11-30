@@ -110,11 +110,18 @@ import {
   energyTagFromFile,
   missingCoversFromFiles,
   missingEnergyFromFiles,
+  missingStickEnergyFromFiles,
+  preserveKnownEnergy,
   isWritableMp3,
   resolveTrackAudio,
   writeVerifiedStickFileBytes,
   type StickTrackFile,
 } from "@/lib/stick-file";
+import {
+  energyScanFailure,
+  energyWriteReason,
+  tagWriteStatus,
+} from "@/lib/stick-write-error";
 import { analyzeFileEnergy } from "@/lib/openkey/client";
 import {
   enqueueWork,
@@ -478,19 +485,6 @@ function shouldPaint(stamp: { at: number }, final: boolean): boolean {
   return true;
 }
 
-function tagWriteStatus(name: string, error: unknown, t: Translate): string {
-  const detail = errorText(error, t);
-  const blob = `${error instanceof Error ? error.name : ""} ${detail}`;
-  if (
-    /NotAllowed|NoModificationAllowed|NotReadable|EBUSY|EPERM|EACCES|locked|in use|busy/i.test(
-      blob,
-    )
-  ) {
-    return t("builder.tags.locked", { name });
-  }
-  if (detail) return t("builder.tags.failedReason", { name, reason: detail });
-  return t("builder.tags.failed", { name });
-}
 
 const ID3_COLORS = [
   { id: 1, key: "library.filter.color.pink" },
@@ -882,6 +876,7 @@ export function SetBuilder() {
   const [statusHeld, setStatusHeld] = useState(false);
   const stickJob = useRef(0);
   const energyJob = useRef(0);
+  const stickEnergyHydrate = useRef(0);
   const saveSetupAnchor = useRef<HTMLLabelElement>(null);
   const stickRootRef = useRef<StickStatusSlice["healthRoot"]>(null);
   const refreshStickHealthRef = useRef<StickStatusSlice["refreshHealth"] | null>(null);
@@ -1008,12 +1003,14 @@ export function SetBuilder() {
     }
   }, []);
 
-  // Native selects change their value when the wheel crosses them. The listener
-  // exists only while the pointer is on a select, so the rest of the page can
-  // scroll on the compositor thread. Lists keep their own scroll and chain to
-  // the page at the ends (overscroll-behavior: auto).
+  // Selects must not eat the wheel. A tall playlist list must not either,
+  // until the pointer has rested on it — otherwise a page scroll stops
+  // the moment the cursor crosses the list.
   useEffect(() => {
+    const LIST_CAPTURE_MS = 420;
     let select: HTMLSelectElement | null = null;
+    let list: HTMLElement | null = null;
+    let listTimer = 0;
 
     function pixels(event: WheelEvent, delta: number) {
       if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return delta * 16;
@@ -1021,50 +1018,85 @@ export function SetBuilder() {
       return delta;
     }
 
-    function onWheel(event: WheelEvent) {
-      if (!select) return;
+    function scrollPage(event: WheelEvent) {
       event.preventDefault();
-      if (document.activeElement === select) select.blur();
       window.scrollBy({
         top: pixels(event, event.deltaY),
         left: pixels(event, event.deltaX),
       });
     }
 
-    function detach() {
+    function onSelectWheel(event: WheelEvent) {
       if (!select) return;
-      document.removeEventListener("wheel", onWheel, { capture: true });
+      scrollPage(event);
+      if (document.activeElement === select) select.blur();
+    }
+
+    function onListWheel(event: WheelEvent) {
+      if (!list) return;
+      scrollPage(event);
+    }
+
+    function detachSelect() {
+      if (!select) return;
+      document.removeEventListener("wheel", onSelectWheel, { capture: true });
       select = null;
+    }
+
+    function detachList() {
+      if (listTimer) window.clearTimeout(listTimer);
+      listTimer = 0;
+      document.removeEventListener("wheel", onListWheel, { capture: true });
+      list = null;
     }
 
     function onOver(event: Event) {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const next = target.closest("select");
+      const nextSelect = target.closest("select");
       if (
-        !(next instanceof HTMLSelectElement) ||
-        next.closest("dialog, .stick-dialog")
+        nextSelect instanceof HTMLSelectElement &&
+        !nextSelect.closest("dialog, .stick-dialog")
       ) {
-        detach();
+        if (select !== nextSelect) {
+          detachSelect();
+          select = nextSelect;
+          document.addEventListener("wheel", onSelectWheel, { capture: true, passive: false });
+        }
+      } else {
+        detachSelect();
+      }
+
+      const nextList = target.closest(".library-list, .crate-add .result-list");
+      if (!(nextList instanceof HTMLElement) || nextList.closest("dialog, .stick-dialog")) {
+        detachList();
         return;
       }
-      if (select === next) return;
-      detach();
-      select = next;
-      document.addEventListener("wheel", onWheel, { capture: true, passive: false });
+      if (list === nextList) return;
+      detachList();
+      list = nextList;
+      document.addEventListener("wheel", onListWheel, { capture: true, passive: false });
+      listTimer = window.setTimeout(() => {
+        document.removeEventListener("wheel", onListWheel, { capture: true });
+        listTimer = 0;
+      }, LIST_CAPTURE_MS);
     }
 
     function onOut(event: Event) {
-      if (!select) return;
       const related = event instanceof MouseEvent ? event.relatedTarget : null;
-      if (related instanceof Node && select.contains(related)) return;
-      detach();
+      if (select) {
+        if (!(related instanceof Node) || !select.contains(related)) detachSelect();
+      }
+      if (list) {
+        if (!(related instanceof Node) || !list.contains(related)) detachList();
+      }
     }
 
     document.addEventListener("pointerover", onOver, true);
     document.addEventListener("pointerout", onOut, true);
     return () => {
-      detach();
+      detachSelect();
+      detachList();
       document.removeEventListener("pointerover", onOver, true);
       document.removeEventListener("pointerout", onOut, true);
     };
@@ -1224,7 +1256,7 @@ export function SetBuilder() {
         }
         // Library + playlists together — otherwise Build stays empty until Choose.
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
-        setStickSets(stick.sets);
+        adoptStickSets(stick.sets);
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         setStickReady(true);
@@ -1321,12 +1353,15 @@ export function SetBuilder() {
     const base = readStoredDraft();
     const covered = library.length ? rehydrateStickCovers(base, library) : base;
     if (covered !== base) setDraft(covered);
-    if (desktop) return;
     const levels = await missingEnergyFromFiles(
       readStoredDraft().tracks,
       handle,
       onProgress,
     );
+    if (desktop) {
+      if (levels.size) setDraft((current) => applyEnergyLevels(current, levels));
+      return;
+    }
     const covers = await missingCoversFromFiles(readStoredDraft().tracks, handle);
     setDraft((current) =>
       applyCoverUrls(applyEnergyLevels(current, levels), covers),
@@ -1450,7 +1485,7 @@ export function SetBuilder() {
     const fresh = await readStickFromHandle(root).catch(() => null);
     if (fresh) {
       setLibraryRows(stickLibraryRows(fresh.library, fresh.sets));
-      setStickSets(fresh.sets);
+      adoptStickSets(fresh.sets);
     }
     await Promise.resolve(refreshStickHealthRef.current?.()).catch(() => undefined);
   }
@@ -1490,7 +1525,7 @@ export function SetBuilder() {
       if (fresh) {
         const sets = fresh.sets.filter((item) => item.id !== set.id);
         setLibraryRows(stickLibraryRows(fresh.library, sets));
-        setStickSets(sets);
+        adoptStickSets(sets);
       } else {
         setStickSets((current) => current.filter((item) => item.id !== set.id));
       }
@@ -2589,7 +2624,7 @@ export function SetBuilder() {
         const stick = await readStickFromHandle(handle);
         await hydrateStickMedia(handle, mediaPathsForDraft(draft, stick.library));
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
-        setStickSets(stick.sets);
+        adoptStickSets(stick.sets);
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         setStickReady(true);
@@ -2610,7 +2645,7 @@ export function SetBuilder() {
         const stick = await readRekordboxStick(files);
         rememberStickFiles(files);
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
-        setStickSets(stick.sets);
+        adoptStickSets(stick.sets);
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         setStickReady(true);
@@ -2669,7 +2704,7 @@ export function SetBuilder() {
           mediaPathsForDraft(readStoredDraft(), stick.library),
         );
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
-        setStickSets(stick.sets);
+        adoptStickSets(stick.sets);
         const base = readStoredDraft();
         const covered = rehydrateStickCovers(base, stick.library);
         if (covered !== base) setDraft(covered);
@@ -2720,7 +2755,7 @@ export function SetBuilder() {
         const stick = await readRekordboxStick(files);
         rememberStickFiles(files);
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
-        setStickSets(stick.sets);
+        adoptStickSets(stick.sets);
         afterStickRestored();
       },
       {
@@ -3475,7 +3510,10 @@ export function SetBuilder() {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!alive()) return;
       const tagged = writeEnergy(bytes, energy);
-      await writeVerifiedStickFileBytes(handle, tagged);
+      await writeVerifiedStickFileBytes(handle, tagged, {
+        root: options.writeRoot,
+        relativePath: path,
+      });
       written += 1;
     };
 
@@ -3542,15 +3580,7 @@ export function SetBuilder() {
           if (!alive()) return false;
         } catch (error) {
           errors += 1;
-          const raw = error instanceof Error ? error.message : String(error);
-          const message =
-            error instanceof LocalizedError
-              ? t(error.key, error.vars)
-              : !raw.trim() ||
-                  raw.includes("Exception catching is disabled") ||
-                  raw === "Could not measure energy from this file"
-                ? t("builder.energy.measureFailed")
-                : raw.trim();
+          const message = energyScanFailure(error, t);
           reasons.set(message, (reasons.get(message) ?? 0) + 1);
         }
         done += 1;
@@ -3587,6 +3617,28 @@ export function SetBuilder() {
       return undefined;
     }
     return stick;
+  }
+
+  function adoptStickSets(next: RekordboxStickSet[]) {
+    setStickSets((current) => {
+      const merged = preserveKnownEnergy(current, next);
+      queueMicrotask(() => {
+        void hydrateStickSetEnergy(merged);
+      });
+      return merged;
+    });
+  }
+
+  async function hydrateStickSetEnergy(sets: RekordboxStickSet[]) {
+    const gen = ++stickEnergyHydrate.current;
+    const stick =
+      (stickRootRef.current as PersistableDir | null) ??
+      savedVolumeHandle() ??
+      (await loadPersistedStickHandle().catch(() => null));
+    if (!stick || gen !== stickEnergyHydrate.current) return;
+    const measured = await missingStickEnergyFromFiles(sets, stick);
+    if (gen !== stickEnergyHydrate.current || measured.size === 0) return;
+    setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
   }
 
   async function readEnergyTags() {
@@ -3685,6 +3737,7 @@ export function SetBuilder() {
       writeMissing && stick ? await ensureStickWriteAccess(stick) : null;
     const denied = writeMissing && Boolean(stick) && !writeRoot;
     if (denied) setStatus(t("builder.energy.denied"));
+    if (writeRoot) requestPreviewPause();
     setAnalyzingEnergy(true);
     await queueHeavy(
       async () => {
@@ -3841,6 +3894,7 @@ export function SetBuilder() {
     writeRoot: NonNullable<Awaited<ReturnType<typeof loadPersistedStickHandle>>>,
     setId: string | null = lastLoadedStickSetId.current,
   ) {
+    requestPreviewPause();
     const job = ++energyJob.current;
     setAnalyzingEnergy(true);
     const alive = () => energyJob.current === job && !isRunningWorkCancelled();
@@ -3852,6 +3906,7 @@ export function SetBuilder() {
     };
     let written = 0;
     let skipped = 0;
+    let lastReason = "";
     try {
       let done = 0;
       const paint = { at: 0 };
@@ -3871,13 +3926,18 @@ export function SetBuilder() {
           ) {
             const bytes = new Uint8Array(await resolved.file.arrayBuffer());
             if (!alive()) return;
-            await writeVerifiedStickFileBytes(resolved.handle, writeEnergy(bytes, level));
+            await writeVerifiedStickFileBytes(
+              resolved.handle,
+              writeEnergy(bytes, level),
+              { root: writeRoot, relativePath: path },
+            );
             written += 1;
           } else {
             skipped += 1;
           }
-        } catch {
+        } catch (error) {
           skipped += 1;
+          lastReason = energyWriteReason(error, t);
         }
         done += 1;
         report(done);
@@ -3886,7 +3946,10 @@ export function SetBuilder() {
         }
         await yieldToUi();
       }
-      if (alive()) setStatus(t("builder.energy.writeDone", { written, skipped }));
+      if (alive()) {
+        const line = t("builder.energy.writeDone", { written, skipped });
+        setStatus(lastReason && written === 0 ? `${line} · ${lastReason}` : line);
+      }
     } finally {
       if (energyJob.current === job) {
         setAnalyzingEnergy(false);
@@ -3925,6 +3988,7 @@ export function SetBuilder() {
       setStatus(t("builder.energy.denied"));
       return;
     }
+    requestPreviewPause();
     await queueHeavy(
       async () => {
         try {
@@ -3963,6 +4027,7 @@ export function SetBuilder() {
                 ? { energy: track.energyLevel }
                 : {}),
             }),
+            { root: writeRoot, relativePath: path },
           );
           setStatus(t("builder.tags.written", { name: track.name }));
         } catch (error) {
@@ -4655,7 +4720,7 @@ export function SetBuilder() {
             const library = libraryRows.flatMap((row) => (row.stick ? [row.stick] : []));
             showStickMerge(library, message);
           }}
-          onStickSets={setStickSets}
+          onStickSets={adoptStickSets}
           onStickStatus={onStickStatus}
           chooseStick={chooseStickRef}
           reconnectStick={reconnectStickRef}

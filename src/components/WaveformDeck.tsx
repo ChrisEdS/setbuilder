@@ -19,6 +19,7 @@ import {
   structureCues,
   type AnlzBeat,
   type StructureCueLabel,
+  type StructurePass,
   type AnlzPhrase,
   type PhraseName,
 } from "@/lib/anlz-cues";
@@ -112,12 +113,24 @@ const PHRASE_KEY: Record<PhraseName, MessageKey> = {
 const STRUCTURE_KEY: Record<StructureCueLabel, MessageKey> = {
   start: "crates.player.structure.start",
   entry: "crates.player.structure.entry",
+  build: "crates.player.structure.build",
   verse: "crates.player.structure.verse",
   drop: "crates.player.structure.drop",
   dropEnd: "crates.player.structure.dropEnd",
   drop2: "crates.player.structure.drop2",
   break: "crates.player.structure.break",
+  bridge: "crates.player.structure.bridge",
   outro: "crates.player.structure.outro",
+};
+
+const STRUCTURE_PASS_KEY: Record<StructurePass, MessageKey> = {
+  play: "crates.player.structure.pass.play",
+  skip: "crates.player.structure.pass.skip",
+};
+
+const STRUCTURE_PASS_ARIA: Record<StructurePass, MessageKey> = {
+  play: "crates.player.structure.pass.playAria",
+  skip: "crates.player.structure.pass.skipAria",
 };
 
 /** Flat phrase ribbon. Each name is one color, clearer than the wave and quieter than the saturated A–H cue flags. */
@@ -580,6 +593,7 @@ export function WaveformDeck({
   const [editing, setEditing] = useState<number | null>(null);
   const [cueUndo, setCueUndo] = useState<TrackCue[] | null>(null);
   const [structureNote, setStructureNote] = useState<string | null>(null);
+  const [structurePass, setStructurePass] = useState<StructurePass | null>(null);
   const [litSlots, setLitSlots] = useState<number[] | null>(null);
   const litShow = useRef<number | null>(null);
   const litClear = useRef<number | null>(null);
@@ -596,6 +610,7 @@ export function WaveformDeck({
     setUndoSession(cueSession);
     setCueUndo(null);
     setStructureNote(null);
+    setStructurePass(null);
     setLitSlots(null);
     setGridOpen(false);
     setCanResetGrid(false);
@@ -1008,27 +1023,50 @@ export function WaveformDeck({
     });
   }
 
+  function namedStructure(next: ReturnType<typeof structureCues>) {
+    return next.map((cue) => ({ slot: cue.slot, timeMs: cue.timeMs, name: t(STRUCTURE_KEY[cue.label]) }));
+  }
+
+  function sameCues(
+    left: Array<{ slot: number; timeMs: number; name: string }>,
+    right: Array<{ slot: number; timeMs: number; name: string }>,
+  ) {
+    return (
+      left.length === right.length &&
+      left.every((cue) => right.some((item) => item.slot === cue.slot && item.timeMs === cue.timeMs && item.name === cue.name))
+    );
+  }
+
   function placeStructure() {
     if (!phrasesReady) return;
-    const next = structureCues(phrases, gridMarks, quantize);
-    if (!next.length) {
+    const passes: StructurePass[] = ["play", "skip"];
+    const layouts = passes
+      .map((pass) => ({ pass, cues: namedStructure(structureCues(phrases, gridMarks, quantize, pass)) }))
+      .filter((layout, index, all) => layout.cues.length > 0 && all.findIndex((other) => sameCues(other.cues, layout.cues)) === index);
+    if (!layouts.length) {
       const alreadyExplained = !light && Boolean(phraseNote || gridNote);
       if (!alreadyExplained) setStructureNote(t("crates.player.structureMissing"));
       return;
     }
-    const named = next.map((cue) => ({ slot: cue.slot, timeMs: cue.timeMs, name: t(STRUCTURE_KEY[cue.label]) }));
-    const same = named.length === cues.length && named.every((cue) => cues.some((item) => item.slot === cue.slot && item.timeMs === cue.timeMs && item.name === cue.name));
-    revealStructure(named.map((cue) => cue.slot));
-    if (same) return;
-    setCueUndo((current) => current ?? cues.map((cue) => ({ ...cue })));
+    const current = structurePass ? layouts.findIndex((layout) => layout.pass === structurePass) : -1;
+    const next = layouts[(current + 1) % layouts.length];
+    if (!next) return;
+    setStructurePass(next.pass);
+    revealStructure(next.cues.map((cue) => cue.slot));
+    if (sameCues(next.cues, cues)) {
+      setStructureNote(layouts.length < 2 ? t("crates.player.structure.onlyOne") : null);
+      return;
+    }
+    setCueUndo((undo) => undo ?? cues.map((cue) => ({ ...cue })));
     setStructureNote(null);
-    onCues(named);
+    onCues(next.cues);
   }
 
   function undoStructure() {
     if (!cueUndo) return;
     onCues(cueUndo.map((cue) => ({ ...cue })));
     setCueUndo(null);
+    setStructurePass(null);
     setStructureNote(null);
   }
 
@@ -1117,8 +1155,15 @@ export function WaveformDeck({
               </button>
             </Tip>
             <Tip text={t("crates.player.structureTip")} disabled={!phrasesReady}>
-              <button type="button" className={litSlots?.length ? "is-structure" : undefined} aria-label={t("crates.player.structure")} disabled={!phrasesReady} onClick={placeStructure}>
-                {t("crates.player.structure")}
+              <button
+                type="button"
+                className={["preview-structure", litSlots?.length ? "is-structure" : ""].filter(Boolean).join(" ")}
+                aria-pressed={structurePass != null}
+                aria-label={structurePass ? t(STRUCTURE_PASS_ARIA[structurePass]) : t("crates.player.structure")}
+                disabled={!phrasesReady}
+                onClick={placeStructure}
+              >
+                {structurePass ? t(STRUCTURE_PASS_KEY[structurePass]) : t("crates.player.structure")}
               </button>
             </Tip>
             {cueUndo ? (
@@ -1363,12 +1408,15 @@ export function WaveformDeck({
           );
         })}
         <span ref={playheadRef} className="preview-playhead" style={{ left: `${playhead}%` }} />
-        {shown.map((cue) => (
+        {shown.map((cue) => {
+          const x = place(cue.timeMs / 1000);
+          if (x < -2 || x > 102) return null;
+          return (
           <button
             key={cue.slot}
             type="button"
             className={litSlots?.includes(cue.slot) ? "preview-cue-mark is-structure" : "preview-cue-mark"}
-            style={{ left: `${place(cue.timeMs / 1000)}%`, ...cueTone(cue.slot) }}
+            style={{ left: `${x}%`, ...cueTone(cue.slot) }}
             title={cue.name || t("crates.player.cueName", { letter: cueLetter(cue.slot) })}
             onPointerDown={(event) => {
               event.stopPropagation();
@@ -1410,26 +1458,13 @@ export function WaveformDeck({
               <span>{cueLetter(cue.slot)}</span>
             </em>
           </button>
-        ))}
-      </div>
-      </div>
-      {pitchOpen ? (
-        <PitchColumn
-          bpm={bpm}
-          position={pitchPosition}
-          range={pitchRange}
-          masterTempo={masterTempo}
-          canMasterTempo={canMasterTempo}
-          onPosition={onPitchPosition}
-          onRange={onPitchRange}
-          onMasterTempo={onMasterTempo}
-        />
-      ) : null}
+          );
+        })}
       </div>
       <div className={["preview-cue-block", light && !cuesOpen ? "is-collapsed" : ""].filter(Boolean).join(" ")}>
       <div ref={cueRowRef} className="preview-cue-row" role="group" aria-label={t("crates.player.cueName", { letter: "A–H" })}>
         {Array.from({ length: CUE_SLOT_COUNT }, (_, slot) => {
-          const cue = cues.find((item) => item.slot === slot);
+          const cue = shown.find((item) => item.slot === slot);
           const letter = cueLetter(slot);
           const custom = cue && cue.name.trim() && cue.name.trim() !== letter ? cue.name.trim() : "";
           const when = cue ? formatTime(cue.timeMs / 1000) : "";
@@ -1492,6 +1527,20 @@ export function WaveformDeck({
           );
         })}
       </div>
+      </div>
+      </div>
+      {pitchOpen ? (
+        <PitchColumn
+          bpm={bpm}
+          position={pitchPosition}
+          range={pitchRange}
+          masterTempo={masterTempo}
+          canMasterTempo={canMasterTempo}
+          onPosition={onPitchPosition}
+          onRange={onPitchRange}
+          onMasterTempo={onMasterTempo}
+        />
+      ) : null}
       </div>
       {gridOpen && compareNote ? <p className="preview-grid-compare">{compareNote}</p> : null}
       {structureNote ? <p className="preview-cue-note">{structureNote}</p> : null}

@@ -5,12 +5,30 @@
 
 import type { PersistableDir } from "@/lib/stick-session";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
+import { LocalizedError } from "@/lib/i18n/error";
+import { isUselessWriteDetail } from "@/lib/stick-write-error";
 import {
   isSafeVolumeName,
   readSavedVolumeName,
   SAVED_STICK_VOLUME,
   type PioneerVolumeInfo,
 } from "@/lib/stick-volumes";
+
+/** Must stay under the desktop volume PUT cap (8 MiB) so a club MP3 can land. */
+export const VOLUME_WRITE_CHUNK = 4 * 1024 * 1024;
+
+export function volumeWritePieces(
+  bytes: Uint8Array,
+  chunkSize = VOLUME_WRITE_CHUNK,
+): Uint8Array[] {
+  const size = Math.max(1, chunkSize);
+  if (bytes.byteLength <= size) return [bytes];
+  const pieces: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += size) {
+    pieces.push(bytes.subarray(offset, Math.min(bytes.byteLength, offset + size)));
+  }
+  return pieces;
+}
 
 export { readSavedVolumeName };
 
@@ -88,19 +106,34 @@ function joinSegment(parent: string, name: string): string | null {
 
 type Stat = { kind: "file" | "dir"; size: number; mtimeMs: number };
 
+async function throwStickVolumeError(response: Response): Promise<never> {
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const message = typeof payload.error === "string" ? payload.error.trim() : "";
+  if (message && !isUselessWriteDetail(message)) {
+    const error = new Error(message);
+    error.name =
+      response.status === 404
+        ? "NotFoundError"
+        : response.status === 403 || response.status === 401
+          ? "NotAllowedError"
+          : "StickWriteError";
+    throw error;
+  }
+  throw new LocalizedError(
+    "builder.energy.writeFailed",
+    undefined,
+    "MP3 nicht geschrieben. Schreibzugriff prüfen, Datei in rekordbox schließen, Stick neu verbinden.",
+  );
+}
+
 async function postOp(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const response = await fetch("/api/desktop/volume", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) {
-    const error = new Error(typeof payload.error === "string" ? payload.error : "volume");
-    error.name = response.status === 404 ? "NotFoundError" : "NotAllowedError";
-    throw error;
-  }
-  return payload;
+  if (!response.ok) await throwStickVolumeError(response);
+  return (await response.json().catch(() => ({}))) as Record<string, unknown>;
 }
 
 async function statPath(volume: string, path: string): Promise<Stat | null> {
@@ -153,7 +186,13 @@ function volumeFile(volume: string, path: string, name: string): FileLike {
       const ensure = async () => {
         if (id) return id;
         const started = await postOp({ op: "write-begin", name: volume, path });
-        if (typeof started.id !== "string" || !started.id) throw new Error("write");
+        if (typeof started.id !== "string" || !started.id) {
+          throw new LocalizedError(
+            "builder.energy.writeFailed",
+            undefined,
+            "MP3 nicht geschrieben. Schreibzugriff prüfen, Datei in rekordbox schließen, Stick neu verbinden.",
+          );
+        }
         id = started.id;
         return id;
       };
@@ -162,11 +201,13 @@ function volumeFile(volume: string, path: string, name: string): FileLike {
           if (aborted) return;
           const writeId = await ensure();
           const bytes = data instanceof Uint8Array ? data.slice() : new Uint8Array(data);
-          const response = await fetch(
-            `/api/desktop/volume?op=chunk&id=${encodeURIComponent(writeId)}`,
-            { method: "PUT", body: bytes },
-          );
-          if (!response.ok) throw new Error("write");
+          for (const piece of volumeWritePieces(bytes)) {
+            const response = await fetch(
+              `/api/desktop/volume?op=chunk&id=${encodeURIComponent(writeId)}`,
+              { method: "PUT", body: piece.slice() },
+            );
+            if (!response.ok) await throwStickVolumeError(response);
+          }
         },
         async close() {
           if (aborted) return;
