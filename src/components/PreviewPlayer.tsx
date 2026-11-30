@@ -222,7 +222,6 @@ function TrackActions({
   const { t } = useI18n();
   const menuRef = useRef<HTMLDetailsElement>(null);
   const fitHostRef = useRef<HTMLDivElement>(null);
-  const actionCountRef = useRef(JOIN_ACTION_COUNT);
   const [inlineCount, setInlineCount] = useState(0);
   const inList = actions.trackIds.includes(id);
   useLayoutEffect(() => {
@@ -239,7 +238,7 @@ function TrackActions({
       const titleMin = 8.25 * rem;
       const padL = parseFloat(getComputedStyle(card).paddingLeft) || 0;
       const inner = card.clientWidth - padL;
-      const n = actionCountRef.current;
+      const n = JOIN_ACTION_COUNT;
       const widthFor = (count: number) => {
         const menuNeeded = count < n;
         const pieces = count + (menuNeeded ? 1 : 0);
@@ -367,7 +366,6 @@ function TrackActions({
       onClick: () => actions.onDelete(id),
     },
   ];
-  actionCountRef.current = buttons.length;
   if (fit) {
     const inline = buttons.slice(0, inlineCount);
     const overflow = buttons.slice(inlineCount);
