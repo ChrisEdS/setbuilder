@@ -4996,12 +4996,14 @@
   background: transparent;
 }
 
+/* Own full-width line so the cluster sits over the middle of the ruler. */
 .preview-player .preview-join-mix-group.preview-join-cross-group {
-  flex: 0 1 auto;
-  width: auto;
-  max-width: 18rem;
+  flex: 1 0 100%;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
-  margin-inline: 0.45rem 1rem;
+  margin-inline: 0;
   gap: 0.4rem;
 }
 
@@ -5024,8 +5026,10 @@
 .preview-player .preview-join-cross-rail {
   position: relative;
   display: flex;
-  flex: 1 1 8.5rem;
+  flex: 0 1 8.5rem;
   align-items: center;
+  width: 8.5rem;
+  max-width: 8.5rem;
   min-width: 6.5rem;
   height: 1.15rem;
 }
