@@ -7062,6 +7062,24 @@ export function SetBuilder() {
           onPin: (id) => setDraft((current) => toggleKeepPin(current, id)),
           onUnsort: (id) => setDraft((current) => toggleUnsort(current, id)),
           onDelete: deleteFromPlayer,
+          onMove: (id, direction) => moveTrack(id, direction),
+          onExchange: (id) => {
+            setPlaceFor(null);
+            setReplaceFor(null);
+            setExchangeFor((current) => (current === id ? null : id));
+          },
+          onReplace: (id) => {
+            setPlaceFor(null);
+            setExchangeFor(null);
+            setReplaceFor((current) => (current === id ? null : id));
+          },
+          onPlace: (id) => {
+            setReplaceFor(null);
+            setExchangeFor(null);
+            setPlaceFor((current) => (current === id ? null : id));
+          },
+          exchangeReady: playlistPoolCount >= 2,
+          safetyIds: draft.tracks.filter((item) => item.role === "safety").map((item) => item.id),
           onOpener: (id) =>
             setDraft((current) => {
               if (current.openerId === id) return clearOpener(current);
