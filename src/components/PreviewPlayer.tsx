@@ -197,11 +197,14 @@ function TrackMarks({
   );
 }
 
+const JOIN_ACTION_COUNT = 7;
+
 function TrackActions({
   id,
   name,
   actions,
   compact = false,
+  fit = false,
   drop = "up",
   open = false,
   onOpenChange,
@@ -210,14 +213,56 @@ function TrackActions({
   name: string;
   actions: PlayerTrackActions;
   compact?: boolean;
+  /** Join card: show as many action icons as fit; the rest stay in the menu. */
+  fit?: boolean;
   drop?: "up" | "down";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const menuRef = useRef<HTMLDetailsElement>(null);
+  const fitHostRef = useRef<HTMLDivElement>(null);
+  const actionCountRef = useRef(JOIN_ACTION_COUNT);
+  const [inlineCount, setInlineCount] = useState(0);
+  const inList = actions.trackIds.includes(id);
+  useLayoutEffect(() => {
+    if (!fit || !inList) return;
+    const host = fitHostRef.current;
+    const card = host?.closest(".preview-join-card");
+    if (!(card instanceof HTMLElement)) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const icon = 1.15 * rem;
+      const menu = 1.35 * rem;
+      const gap = 0.18 * rem;
+      const tail = 0.5 * rem;
+      const titleMin = 8.25 * rem;
+      const padL = parseFloat(getComputedStyle(card).paddingLeft) || 0;
+      const inner = card.clientWidth - padL;
+      const n = actionCountRef.current;
+      const widthFor = (count: number) => {
+        const menuNeeded = count < n;
+        const pieces = count + (menuNeeded ? 1 : 0);
+        if (pieces === 0) return 0;
+        return count * icon + (menuNeeded ? menu : 0) + (pieces - 1) * gap;
+      };
+      let show = 0;
+      for (let i = 0; i <= n; i++) {
+        if (widthFor(i) + tail + titleMin <= inner) show = i;
+      }
+      card.style.setProperty("--join-tools", `${Math.ceil(widthFor(show))}px`);
+      setInlineCount((current) => (current === show ? current : show));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(card);
+    measure();
+    return () => {
+      ro.disconnect();
+      card.style.removeProperty("--join-tools");
+    };
+  }, [fit, inList]);
   useEffect(() => {
-    if (!compact) return;
+    if (!compact && !fit) return;
     const menu = menuRef.current;
     if (!menu) return;
     const details: HTMLDetailsElement = menu;
@@ -255,7 +300,7 @@ function TrackActions({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [compact, drop, open]);
+  }, [compact, fit, inlineCount, drop, open]);
   if (!actions.trackIds.includes(id)) return null;
   const pinned = listed(actions.pinnedIds, id);
   const kept = listed(actions.keptIds, id);
@@ -322,6 +367,89 @@ function TrackActions({
       onClick: () => actions.onDelete(id),
     },
   ];
+  actionCountRef.current = buttons.length;
+  if (fit) {
+    const inline = buttons.slice(0, inlineCount);
+    const overflow = buttons.slice(inlineCount);
+    return (
+      <div
+        ref={fitHostRef}
+        className="preview-join-fit"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        {inline.length ? (
+          <div className="preview-actions" role="group" aria-label={t("crates.player.actions", { name })}>
+            {inline.map((button) => (
+              <button
+                key={button.key}
+                type="button"
+                className={button.danger ? "is-danger" : undefined}
+                aria-pressed={button.key === "delete" ? undefined : button.pressed}
+                aria-label={button.label}
+                title={button.tip}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  button.onClick();
+                }}
+              >
+                <ActionIcon name={button.icon} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {overflow.length ? (
+          <details
+            ref={menuRef}
+            className={["menu preview-join-more", drop === "down" ? "drops-down" : ""].filter(Boolean).join(" ")}
+            open={open}
+            onToggle={(event) => {
+              onOpenChange?.(event.currentTarget.open);
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <summary
+              className="menu-trigger"
+              aria-label={t("crates.player.actions", { name })}
+              title={t("crates.player.moreActionsTip")}
+              aria-haspopup="menu"
+            >
+              <ActionIcon name="more" />
+            </summary>
+            <div
+              className="menu-panel"
+              role="menu"
+              aria-label={t("crates.player.actions", { name })}
+              onClick={() => onOpenChange?.(false)}
+            >
+              {overflow.map((button) => (
+                <button
+                  key={button.key}
+                  type="button"
+                  role="menuitem"
+                  className={[
+                    "menu-item",
+                    button.danger ? "danger" : "",
+                    button.pressed ? "is-on" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-label={button.label}
+                  title={button.tip}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    button.onClick();
+                  }}
+                >
+                  <ActionIcon name={button.icon} />
+                  {button.label}
+                </button>
+              ))}
+            </div>
+          </details>
+        ) : null}
+      </div>
+    );
+  }
   if (compact) {
     return (
       <details
@@ -1806,7 +1934,7 @@ function PreviewDock({
                     {item && actions ? (
                       <div className="preview-join-card-tools">
                         <TrackActions
-                          compact
+                          fit
                           id={item.id}
                           name={item.name}
                           actions={actions}

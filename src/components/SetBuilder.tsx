@@ -5816,22 +5816,22 @@ export function SetBuilder() {
                               >
                                 {track.name}
                               </strong>
-                              {rowCompact && draft.openerId === track.id ? (
+                              {draft.openerId === track.id ? (
                                 <em className="anchor-pill is-opener">{t("builder.row.openerBadge")}</em>
                               ) : null}
-                              {rowCompact && draft.closerId === track.id ? (
+                              {draft.closerId === track.id ? (
                                 <em className="anchor-pill is-closer">{t("builder.row.closerBadge")}</em>
                               ) : null}
-                              {rowCompact && draft.keptIds?.includes(track.id) ? (
+                              {draft.keptIds?.includes(track.id) ? (
                                 <em className="anchor-pill is-keep">{t("builder.row.keepBadge")}</em>
                               ) : null}
-                              {rowCompact && draft.pinnedIds?.includes(track.id) ? (
+                              {draft.pinnedIds?.includes(track.id) ? (
                                 <em className="anchor-pill is-pin">{t("builder.row.pinBadge")}</em>
                               ) : null}
-                              {rowCompact && draft.unsortedIds?.includes(track.id) ? (
+                              {draft.unsortedIds?.includes(track.id) ? (
                                 <em className="anchor-pill is-unsort">{t("builder.row.unsortBadge")}</em>
                               ) : null}
-                              {rowCompact && draft.excludedIds?.includes(track.id) ? (
+                              {draft.excludedIds?.includes(track.id) ? (
                                 <em className="anchor-pill is-exclude">{t("builder.row.excludeBadge")}</em>
                               ) : null}
                             </span>
@@ -5866,58 +5866,6 @@ export function SetBuilder() {
                             ) : null}
                           </span>
                         </button>
-                        {!rowCompact &&
-                        (draft.openerId === track.id ||
-                          draft.closerId === track.id ||
-                          draft.keptIds?.includes(track.id) ||
-                          draft.pinnedIds?.includes(track.id) ||
-                          draft.unsortedIds?.includes(track.id) ||
-                          draft.excludedIds?.includes(track.id)) ? (
-                          <span className="anchor-pills">
-                            {draft.openerId === track.id ? (
-                              <Tip text={t("builder.row.openerBadgeTip")}>
-                                <em className="anchor-pill is-opener">
-                                  {t("builder.row.openerBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                            {draft.closerId === track.id ? (
-                              <Tip text={t("builder.row.closerBadgeTip")}>
-                                <em className="anchor-pill is-closer">
-                                  {t("builder.row.closerBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                            {draft.keptIds?.includes(track.id) ? (
-                              <Tip text={t("builder.row.keepBadgeTip")}>
-                                <em className="anchor-pill is-keep">
-                                  {t("builder.row.keepBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                            {draft.pinnedIds?.includes(track.id) ? (
-                              <Tip text={t("builder.row.pinBadgeTip")}>
-                                <em className="anchor-pill is-pin">
-                                  {t("builder.row.pinBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                            {draft.unsortedIds?.includes(track.id) ? (
-                              <Tip text={t("builder.row.unsortBadgeTip")}>
-                                <em className="anchor-pill is-unsort">
-                                  {t("builder.row.unsortBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                            {draft.excludedIds?.includes(track.id) ? (
-                              <Tip text={t("builder.row.excludeBadgeTip")} end>
-                                <em className="anchor-pill is-exclude">
-                                  {t("builder.row.excludeBadge")}
-                                </em>
-                              </Tip>
-                            ) : null}
-                          </span>
-                        ) : null}
                       </div>
                       <div className="manual-controls">
                         <div className="manual-meta">
@@ -6436,7 +6384,7 @@ export function SetBuilder() {
                         </div>
                       </div>
                     </div>
-                    {track.role !== "safety" || track.why ? (
+                    {rowCompact && (track.role !== "safety" || track.why) ? (
                       <div className="manual-subline">
                         {track.role !== "safety" ? (
                           <MixJoinLine tracks={mainTracks} track={track} />
@@ -6514,15 +6462,161 @@ export function SetBuilder() {
                           />
                         )}
                         <span className="td-values">{trackDetailsSummary(track, t)}</span>
+                        {!rowCompact && track.role !== "safety" ? (
+                          <MixJoinLine tracks={mainTracks} track={track} />
+                        ) : null}
+                        {!rowCompact && track.why ? (
+                          <span className="why-inline">
+                            <strong>{t("builder.row.why")}</strong>{" "}
+                            {localizeWhy(track.why, t)}
+                          </span>
+                        ) : null}
                       </summary>
+                    <div className="track-meta-line">
+                    <button
+                      type="button"
+                      className="track-id3-toggle"
+                      title={t("builder.row.mp3TagsTip")}
+                      aria-expanded={false}
+                      onClick={(event) => {
+                        const fold = event.currentTarget
+                          .closest(".track-details")
+                          ?.querySelector(".track-id3-fold");
+                        if (!(fold instanceof HTMLDetailsElement)) return;
+                        fold.open = !fold.open;
+                        event.currentTarget.setAttribute("aria-expanded", String(fold.open));
+                      }}
+                    >
+                      <i className="track-id3-chevron" aria-hidden />
+                      {t("builder.row.mp3Tags")}
+                    </button>
+                    <label className="manual-comment">
+                      <span>{t("builder.row.setNote")}</span>
+                      <textarea
+                        value={track.comment || ""}
+                        rows={1}
+                        placeholder={t("builder.row.setNotePlaceholder")}
+                        title={t("builder.row.setNoteTip")}
+                        onChange={(e) =>
+                          patchTrack(track.id, {
+                            comment: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <div className="manual-extra">
+                      <label className="manual-length">
+                        <span>{t("builder.row.bpmLabel")}</span>
+                        <input
+                          className="manual-bpm"
+                          value={track.bpm}
+                          onChange={(e) =>
+                            patchTrack(track.id, { bpm: e.target.value })
+                          }
+                          placeholder={t("builder.row.bpmPlaceholder")}
+                          aria-label={t("builder.row.bpmAria", { name: track.name })}
+                          title={t("builder.row.bpmHint")}
+                        />
+                      </label>
+                      <label className="manual-length">
+                        <span>{t("builder.row.keyLabel")}</span>
+                        <select
+                          className="manual-key"
+                          value={track.keyCamelot}
+                          onChange={(e) =>
+                            patchTrack(track.id, { keyCamelot: e.target.value })
+                          }
+                          aria-label={t("builder.row.keyAria", { name: track.name })}
+                          title={t("builder.row.keyHint")}
+                        >
+                        <option value="">{t("builder.row.keyOption")}</option>
+                        {CAMELOT_CODES.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
+                        </select>
+                      </label>
+                      <select
+                        value={hasKnownEnergy(track) ? (track.energyLevel ?? "") : ""}
+                        onChange={(e) => {
+                          const energyLevel = e.target.value
+                            ? Number(e.target.value)
+                            : undefined;
+                          patchTrack(track.id, {
+                            energyLevel,
+                            energySource: energyLevel != null ? "manual" : undefined,
+                          });
+                          setMp3Comments((current) => {
+                            if (!(track.id in current)) return current;
+                            return {
+                              ...current,
+                              [track.id]:
+                                energyLevel != null
+                                  ? applyEnergyToken(current[track.id], energyLevel)
+                                  : current[track.id],
+                            };
+                          });
+                        }}
+                        aria-label={t("builder.row.energyAria", { name: track.name })}
+                        title={t("builder.row.energyHint")}
+                      >
+                        <option value="">{t("builder.row.energyOption")}</option>
+                        {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => (
+                          <option key={level} value={level}>
+                            {t("builder.row.energy", { level })}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="manual-transition">
+                        <label className="manual-length">
+                          <span>{t("builder.row.blendLabel")}</span>
+                          <select
+                            value={track.transition}
+                            onChange={(e) =>
+                              patchTrack(
+                                track.id,
+                                transitionOverlapPatch(e.target.value as TransitionVerb),
+                              )
+                            }
+                            aria-label={t("builder.row.transitionAria", { name: track.name })}
+                            title={t("builder.row.transitionHint")}
+                          >
+                            {TRANSITIONS.map((item) => (
+                              <option
+                                key={item.id}
+                                value={item.id}
+                                title={transitionHint(t, item.id)}
+                              >
+                                {transitionLabel(t, item.id)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="manual-length">
+                          <span>{t("builder.row.length")}</span>
+                          <OverlapField
+                            className="manual-overlap"
+                            transition={track.transition}
+                            overlapMs={track.overlapMs}
+                            blendMs={blendMs}
+                            durationMs={track.durationMs}
+                            title={t("builder.row.overlapHint")}
+                            ariaLabel={t("builder.row.length")}
+                            onCommit={(ms) => patchTrack(track.id, { overlapMs: ms })}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    </div>
                     <details
                       className="track-id3-fold"
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <summary title={t("builder.row.mp3TagsTip")}>
-                        <i className="track-id3-chevron" aria-hidden />
+                      <summary tabIndex={-1} aria-hidden="true">
                         {t("builder.row.mp3Tags")}
                       </summary>
+                    <div className="track-id3-panel">
                     <div className="track-id3">
                       <label>
                         <span>{t("builder.row.titleLabel")}</span>
@@ -6676,125 +6770,8 @@ export function SetBuilder() {
                         <span className="id3-write-hint">{t("builder.row.writeTagsHint")}</span>
                       </div>
                     ) : null}
-                    </details>
-                    <label className="manual-comment">
-                      <span>{t("builder.row.setNote")}</span>
-                      <textarea
-                        value={track.comment || ""}
-                        rows={1}
-                        placeholder={t("builder.row.setNotePlaceholder")}
-                        title={t("builder.row.setNoteTip")}
-                        onChange={(e) =>
-                          patchTrack(track.id, {
-                            comment: e.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                    <div className="manual-extra">
-                      <label className="manual-length">
-                        <span>{t("builder.row.bpmLabel")}</span>
-                        <input
-                          className="manual-bpm"
-                          value={track.bpm}
-                          onChange={(e) =>
-                            patchTrack(track.id, { bpm: e.target.value })
-                          }
-                          placeholder={t("builder.row.bpmPlaceholder")}
-                          aria-label={t("builder.row.bpmAria", { name: track.name })}
-                          title={t("builder.row.bpmHint")}
-                        />
-                      </label>
-                      <label className="manual-length">
-                        <span>{t("builder.row.keyLabel")}</span>
-                        <select
-                          className="manual-key"
-                          value={track.keyCamelot}
-                          onChange={(e) =>
-                            patchTrack(track.id, { keyCamelot: e.target.value })
-                          }
-                          aria-label={t("builder.row.keyAria", { name: track.name })}
-                          title={t("builder.row.keyHint")}
-                        >
-                        <option value="">{t("builder.row.keyOption")}</option>
-                        {CAMELOT_CODES.map((code) => (
-                          <option key={code} value={code}>
-                            {code}
-                          </option>
-                        ))}
-                        </select>
-                      </label>
-                      <select
-                        value={hasKnownEnergy(track) ? (track.energyLevel ?? "") : ""}
-                        onChange={(e) => {
-                          const energyLevel = e.target.value
-                            ? Number(e.target.value)
-                            : undefined;
-                          patchTrack(track.id, {
-                            energyLevel,
-                            energySource: energyLevel != null ? "manual" : undefined,
-                          });
-                          setMp3Comments((current) => {
-                            if (!(track.id in current)) return current;
-                            return {
-                              ...current,
-                              [track.id]:
-                                energyLevel != null
-                                  ? applyEnergyToken(current[track.id], energyLevel)
-                                  : current[track.id],
-                            };
-                          });
-                        }}
-                        aria-label={t("builder.row.energyAria", { name: track.name })}
-                        title={t("builder.row.energyHint")}
-                      >
-                        <option value="">{t("builder.row.energyOption")}</option>
-                        {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => (
-                          <option key={level} value={level}>
-                            {t("builder.row.energy", { level })}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="manual-transition">
-                        <label className="manual-length">
-                          <span>{t("builder.row.blendLabel")}</span>
-                          <select
-                            value={track.transition}
-                            onChange={(e) =>
-                              patchTrack(
-                                track.id,
-                                transitionOverlapPatch(e.target.value as TransitionVerb),
-                              )
-                            }
-                            aria-label={t("builder.row.transitionAria", { name: track.name })}
-                            title={t("builder.row.transitionHint")}
-                          >
-                            {TRANSITIONS.map((item) => (
-                              <option
-                                key={item.id}
-                                value={item.id}
-                                title={transitionHint(t, item.id)}
-                              >
-                                {transitionLabel(t, item.id)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="manual-length">
-                          <span>{t("builder.row.length")}</span>
-                          <OverlapField
-                            className="manual-overlap"
-                            transition={track.transition}
-                            overlapMs={track.overlapMs}
-                            blendMs={blendMs}
-                            durationMs={track.durationMs}
-                            title={t("builder.row.overlapHint")}
-                            ariaLabel={t("builder.row.length")}
-                            onCommit={(ms) => patchTrack(track.id, { overlapMs: ms })}
-                          />
-                        </label>
-                      </div>
                     </div>
+                    </details>
                     </details>
                   </div>
                 </li>
