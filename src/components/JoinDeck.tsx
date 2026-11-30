@@ -2123,27 +2123,32 @@ export function JoinDeck({
             : null}
         </span>
         </div>
-        <div className="preview-join-mix-group">
-        <input
-          ref={crossInputRef}
-          className="preview-join-cross"
-          type="range"
-          min={0}
-          max={1}
-          step="any"
-          defaultValue={0}
-          aria-label={t("crates.player.joinCross")}
-          title={t("crates.player.joinCrossTip")}
-          onPointerDown={() => {
-            crossHeld.current = true;
-          }}
-          onChange={(event) => {
-            const next = Number(event.currentTarget.value);
-            crossHeld.current = true;
-            crossRef.current = next;
-            setCross(next);
-          }}
-        />
+        <div className="preview-join-mix-group preview-join-cross-group">
+          <span className="preview-join-cross-label" aria-hidden="true">{t("crates.player.joinCross")}</span>
+          <span className="preview-join-cross-end" aria-hidden="true">A</span>
+          <span className="preview-join-cross-rail">
+            <input
+              ref={crossInputRef}
+              className="preview-join-cross"
+              type="range"
+              min={0}
+              max={1}
+              step="any"
+              defaultValue={0}
+              aria-label={t("crates.player.joinCross")}
+              title={t("crates.player.joinCrossTip")}
+              onPointerDown={() => {
+                crossHeld.current = true;
+              }}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                crossHeld.current = true;
+                crossRef.current = next;
+                setCross(next);
+              }}
+            />
+          </span>
+          <span className="preview-join-cross-end" aria-hidden="true">B</span>
         </div>
         </div>
       </div>
