@@ -142,6 +142,13 @@ export type PlayerTrackActions = {
   onDelete: (id: string) => void;
   onOpener: (id: string) => void;
   onCloser: (id: string) => void;
+  /** Playlist moves. Shown on the join card once the role icons fit. */
+  onMove?: (id: string, direction: -1 | 1) => void;
+  onExchange?: (id: string) => void;
+  onReplace?: (id: string) => void;
+  onPlace?: (id: string) => void;
+  exchangeReady?: boolean;
+  safetyIds?: readonly string[];
 };
 
 type Props = {
@@ -197,11 +204,35 @@ function TrackMarks({
   );
 }
 
+const JOIN_CORE_COUNT = 6;
+
+function joinActionCount(actions: PlayerTrackActions, id: string): number {
+  if (!actions.onMove) return JOIN_CORE_COUNT + 1;
+  return JOIN_CORE_COUNT + 1 + (actions.safetyIds?.includes(id) ? 3 : 4);
+}
+
+function visibleJoin<T extends { key: string }>(buttons: T[], show: number) {
+  const del = buttons.find((button) => button.key === "delete");
+  const head = buttons.filter((button) => button.key !== "delete");
+  if (!del || show >= buttons.length) {
+    const inline = buttons.slice(0, Math.max(0, show));
+    const keys = new Set(inline.map((button) => button.key));
+    return { inline, overflow: buttons.filter((button) => !keys.has(button.key)) };
+  }
+  const inline =
+    show <= JOIN_CORE_COUNT
+      ? head.slice(0, show)
+      : [...head.slice(0, JOIN_CORE_COUNT), ...head.slice(JOIN_CORE_COUNT, show - 1), del];
+  const keys = new Set(inline.map((button) => button.key));
+  return { inline, overflow: buttons.filter((button) => !keys.has(button.key)) };
+}
+
 function TrackActions({
   id,
   name,
   actions,
   compact = false,
+  fit = false,
   drop = "up",
   open = false,
   onOpenChange,
@@ -210,14 +241,56 @@ function TrackActions({
   name: string;
   actions: PlayerTrackActions;
   compact?: boolean;
+  /** Join card: show as many action icons as fit; the rest stay in the menu. */
+  fit?: boolean;
   drop?: "up" | "down";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const menuRef = useRef<HTMLDetailsElement>(null);
+  const fitHostRef = useRef<HTMLDivElement>(null);
+  const [inlineCount, setInlineCount] = useState(0);
+  const inList = actions.trackIds.includes(id);
+  const actionCount = joinActionCount(actions, id);
+  useLayoutEffect(() => {
+    if (!fit || !inList) return;
+    const host = fitHostRef.current;
+    const card = host?.closest(".preview-join-card");
+    if (!(card instanceof HTMLElement)) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const icon = 1.15 * rem;
+      const menu = 1.35 * rem;
+      const gap = 0.18 * rem;
+      const tail = 0.5 * rem;
+      const titleMin = 8.25 * rem;
+      const padL = parseFloat(getComputedStyle(card).paddingLeft) || 0;
+      const inner = card.clientWidth - padL;
+      const n = actionCount;
+      const widthFor = (count: number) => {
+        const menuNeeded = count < n;
+        const pieces = count + (menuNeeded ? 1 : 0);
+        if (pieces === 0) return 0;
+        return count * icon + (menuNeeded ? menu : 0) + (pieces - 1) * gap;
+      };
+      let show = 0;
+      for (let i = 0; i <= n; i++) {
+        if (widthFor(i) + tail + titleMin <= inner) show = i;
+      }
+      card.style.setProperty("--join-tools", `${Math.ceil(widthFor(show))}px`);
+      setInlineCount((current) => (current === show ? current : show));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(card);
+    measure();
+    return () => {
+      ro.disconnect();
+      card.style.removeProperty("--join-tools");
+    };
+  }, [fit, inList, actionCount]);
   useEffect(() => {
-    if (!compact) return;
+    if (!compact && !fit) return;
     const menu = menuRef.current;
     if (!menu) return;
     const details: HTMLDetailsElement = menu;
@@ -255,7 +328,7 @@ function TrackActions({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [compact, drop, open]);
+  }, [compact, fit, inlineCount, drop, open]);
   if (!actions.trackIds.includes(id)) return null;
   const pinned = listed(actions.pinnedIds, id);
   const kept = listed(actions.keptIds, id);
@@ -263,14 +336,75 @@ function TrackActions({
   const unsorted = listed(actions.unsortedIds, id);
   const opener = actions.openerId === id;
   const closer = actions.closerId === id;
+  /* Same left-to-right order as the setlist row tools (without play/rehearse/energy). */
   const buttons = [
+    ...(actions.onMove
+      ? [
+          {
+            key: "up",
+            icon: "up" as const,
+            pressed: false,
+            label: t("builder.row.moveUpAria", { name }),
+            tip: t("builder.row.moveUpTip"),
+            onClick: () => actions.onMove?.(id, -1),
+          },
+          {
+            key: "down",
+            icon: "down" as const,
+            pressed: false,
+            label: t("builder.row.moveDownAria", { name }),
+            tip: t("builder.row.moveDownTip"),
+            onClick: () => actions.onMove?.(id, 1),
+          },
+          ...(actions.safetyIds?.includes(id)
+            ? [
+                {
+                  key: "place",
+                  icon: "place" as const,
+                  pressed: false,
+                  label: t("builder.row.placeInSet"),
+                  tip: t("builder.row.placeInSetTip"),
+                  onClick: () => actions.onPlace?.(id),
+                },
+              ]
+            : [
+                {
+                  key: "exchange",
+                  icon: "exchange" as const,
+                  pressed: false,
+                  disabled: actions.exchangeReady === false,
+                  label: t("builder.row.exchange"),
+                  tip: actions.exchangeReady
+                    ? t("builder.row.exchangeTitle")
+                    : t("builder.row.exchangeMissing"),
+                  onClick: () => actions.onExchange?.(id),
+                },
+                {
+                  key: "replace",
+                  icon: "replace" as const,
+                  pressed: false,
+                  label: t("builder.row.replace"),
+                  tip: t("builder.row.replaceTitle"),
+                  onClick: () => actions.onReplace?.(id),
+                },
+              ]),
+        ]
+      : []),
     {
-      key: "exclude",
-      icon: "exclude" as const,
-      pressed: excluded,
-      label: excluded ? t("crates.player.include") : t("crates.player.exclude"),
-      tip: excluded ? t("crates.player.includeTip") : t("crates.player.excludeTip"),
-      onClick: () => actions.onExclude(id),
+      key: "opener",
+      icon: "opener" as const,
+      pressed: opener,
+      label: opener ? t("crates.player.openerClear") : t("crates.player.opener"),
+      tip: opener ? t("crates.player.openerClearTip") : t("crates.player.openerTip"),
+      onClick: () => actions.onOpener(id),
+    },
+    {
+      key: "closer",
+      icon: "closer" as const,
+      pressed: closer,
+      label: closer ? t("crates.player.closerClear") : t("crates.player.closer"),
+      tip: closer ? t("crates.player.closerClearTip") : t("crates.player.closerTip"),
+      onClick: () => actions.onCloser(id),
     },
     {
       key: "keep",
@@ -297,20 +431,12 @@ function TrackActions({
       onClick: () => actions.onUnsort(id),
     },
     {
-      key: "opener",
-      icon: "opener" as const,
-      pressed: opener,
-      label: opener ? t("crates.player.openerClear") : t("crates.player.opener"),
-      tip: opener ? t("crates.player.openerClearTip") : t("crates.player.openerTip"),
-      onClick: () => actions.onOpener(id),
-    },
-    {
-      key: "closer",
-      icon: "closer" as const,
-      pressed: closer,
-      label: closer ? t("crates.player.closerClear") : t("crates.player.closer"),
-      tip: closer ? t("crates.player.closerClearTip") : t("crates.player.closerTip"),
-      onClick: () => actions.onCloser(id),
+      key: "exclude",
+      icon: "exclude" as const,
+      pressed: excluded,
+      label: excluded ? t("crates.player.include") : t("crates.player.exclude"),
+      tip: excluded ? t("crates.player.includeTip") : t("crates.player.excludeTip"),
+      onClick: () => actions.onExclude(id),
     },
     {
       key: "delete",
@@ -322,6 +448,89 @@ function TrackActions({
       onClick: () => actions.onDelete(id),
     },
   ];
+  if (fit) {
+    const { inline, overflow } = visibleJoin(buttons, inlineCount);
+    return (
+      <div
+        ref={fitHostRef}
+        className="preview-join-fit"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        {inline.length ? (
+          <div className="preview-actions" role="group" aria-label={t("crates.player.actions", { name })}>
+            {inline.map((button) => (
+              <button
+                key={button.key}
+                type="button"
+                className={button.danger ? "is-danger" : undefined}
+                aria-pressed={button.key === "delete" ? undefined : button.pressed}
+                aria-label={button.label}
+                title={button.tip}
+                disabled={button.disabled}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  button.onClick();
+                }}
+              >
+                <ActionIcon name={button.icon} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {overflow.length ? (
+          <details
+            ref={menuRef}
+            className={["menu preview-join-more", drop === "down" ? "drops-down" : ""].filter(Boolean).join(" ")}
+            open={open}
+            onToggle={(event) => {
+              onOpenChange?.(event.currentTarget.open);
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <summary
+              className="menu-trigger"
+              aria-label={t("crates.player.actions", { name })}
+              title={t("crates.player.moreActionsTip")}
+              aria-haspopup="menu"
+            >
+              <ActionIcon name="more" />
+            </summary>
+            <div
+              className="menu-panel"
+              role="menu"
+              aria-label={t("crates.player.actions", { name })}
+              onClick={() => onOpenChange?.(false)}
+            >
+              {overflow.map((button) => (
+                <button
+                  key={button.key}
+                  type="button"
+                  role="menuitem"
+                  className={[
+                    "menu-item",
+                    button.danger ? "danger" : "",
+                    button.pressed ? "is-on" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-label={button.label}
+                  title={button.tip}
+                  disabled={button.disabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    button.onClick();
+                  }}
+                >
+                  <ActionIcon name={button.icon} />
+                  {button.label}
+                </button>
+              ))}
+            </div>
+          </details>
+        ) : null}
+      </div>
+    );
+  }
   if (compact) {
     return (
       <details
@@ -361,6 +570,7 @@ function TrackActions({
                 .join(" ")}
               aria-label={button.label}
               title={button.tip}
+              disabled={button.disabled}
               onClick={(event) => {
                 event.stopPropagation();
                 button.onClick();
@@ -388,6 +598,7 @@ function TrackActions({
             className={button.danger ? "is-danger" : undefined}
             aria-pressed={button.key === "delete" ? undefined : button.pressed}
             aria-label={button.label}
+            disabled={button.disabled}
             onClick={(event) => {
               event.stopPropagation();
               button.onClick();
@@ -503,7 +714,8 @@ function PreviewDock({
     const box = headerActionsRef.current;
     if (!box) return;
     const ro = new ResizeObserver(() => {
-      const next = box.clientWidth < 9.6 * 16;
+      const slots = actions?.onMove ? 11 : 7;
+      const next = box.clientWidth < (slots * 1.35 + 0.4) * 16;
       setHeaderActionsCompact((current) => (current === next ? current : next));
     });
     ro.observe(box);
@@ -1789,7 +2001,12 @@ function PreviewDock({
                       disabled={!item || role === "now"}
                       onClick={() => item && role !== "now" && onChange(item.id)}
                     >
-                      <small>{label}</small>
+                      <small>
+                        {role === "now" || role === "after" ? (
+                          <span className="preview-join-deck-no">{role === "now" ? "1" : "2"}</span>
+                        ) : null}
+                        {label}
+                      </small>
                       <strong className="preview-join-title">
                         {item?.name || t("crates.player.rehearseEdge")}
                       </strong>
@@ -1806,7 +2023,7 @@ function PreviewDock({
                     {item && actions ? (
                       <div className="preview-join-card-tools">
                         <TrackActions
-                          compact
+                          fit
                           id={item.id}
                           name={item.name}
                           actions={actions}
@@ -1859,13 +2076,13 @@ function PreviewDock({
                 />
               </label>
               <label className="preview-note-field">
-                <span>{t("crates.player.note")}</span>
+                <span>{t("builder.row.setNote")}</span>
                 <input
                   className="preview-note"
                   type="text"
                   value={track.comment || ""}
                   placeholder={t("crates.player.notePlaceholder")}
-                  title={t("crates.player.note")}
+                  title={t("builder.row.setNoteTip")}
                   onChange={(event) => rehearsal.onNote(track.id, event.currentTarget.value)}
                 />
               </label>

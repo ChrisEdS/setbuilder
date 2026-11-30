@@ -598,7 +598,7 @@ const de = {
   "builder.row.bpmOpen": "BPM offen",
   "builder.row.energy": "Energie {level}",
   "builder.row.setNoteTag": "Set/Mix-Notiz",
-  "builder.row.setNote": "Set/Mix-Notiz",
+  "builder.row.setNote": "Notiz",
   "builder.row.setNotePlaceholder": "Cue, Vocal rein, Floor-Notiz…",
   "builder.row.setNoteTip":
     "Nur für dieses Set in SETBUILDER. Wird nicht in die MP3-Tags geschrieben — anders als der Kommentar in rekordbox.",
@@ -1519,7 +1519,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.row.bpmOpen": "BPM open",
   "builder.row.energy": "Energy {level}",
   "builder.row.setNoteTag": "Set/Mix note",
-  "builder.row.setNote": "Set/Mix note",
+  "builder.row.setNote": "Note",
   "builder.row.setNotePlaceholder": "Cue, vocal in, floor note…",
   "builder.row.setNoteTip":
     "Only for this set in SETBUILDER. Not written to MP3 tags — unlike the comment in rekordbox.",

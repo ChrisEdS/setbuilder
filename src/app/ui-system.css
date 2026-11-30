@@ -1339,7 +1339,17 @@
   margin-top: 0.45rem;
 }
 
-.set-shell .track-details .track-id3-fold > summary {
+.set-shell .track-details .track-id3-fold[open] > .track-id3-panel {
+  margin-top: 0.55rem;
+  padding: 1rem 1.15rem 1.05rem;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+}
+
+
+.set-shell .track-details .track-id3-fold > summary,
+.set-shell .track-id3-toggle {
   display: inline-flex !important;
   flex-direction: row !important;
   flex-wrap: nowrap !important;
@@ -1376,13 +1386,15 @@
   content: none;
 }
 
-.set-shell .track-details .track-id3-fold > summary:hover {
+.set-shell .track-details .track-id3-fold > summary:hover,
+.set-shell .track-id3-toggle:hover {
   border-color: rgba(255, 255, 255, 0.5) !important;
   background: #333 !important;
 }
 
-.set-shell .track-details .track-id3-fold[open] > summary {
-  margin-bottom: 0.35rem !important;
+.set-shell .track-details .track-id3-fold[open] > summary,
+.set-shell .track-details:has(.track-id3-fold[open]) .track-id3-toggle {
+  margin-bottom: 0.75rem !important;
   background: color-mix(in oklab, var(--spotify) 18%, #242424) !important;
   border-color: rgba(30, 215, 96, 0.55) !important;
   color: #fff !important;
@@ -1400,7 +1412,8 @@
   flex: 0 0 auto;
 }
 
-.set-shell .track-details .track-id3-fold[open] > summary .track-id3-chevron {
+.set-shell .track-details .track-id3-fold[open] > summary .track-id3-chevron,
+.set-shell .track-details:has(.track-id3-fold[open]) .track-id3-toggle .track-id3-chevron {
   transform: rotate(45deg);
   margin-top: -2px;
 }
@@ -1410,6 +1423,29 @@
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(8.5rem, 0.85fr);
   gap: 0.25rem 0.4rem;
   margin-top: 0.1rem;
+}
+
+.set-shell .track-details .track-id3-fold[open] .track-id3 {
+  gap: 0.45rem 0.75rem;
+  margin-top: 0;
+}
+
+.set-shell .track-details .track-id3-fold[open] .id3-genre-picks {
+  margin-top: 0.55rem;
+  gap: 0.35rem;
+}
+
+.set-shell .track-details .track-id3-fold[open] .id3-crate {
+  margin-top: 0.75rem;
+  gap: 0.45rem 0.7rem;
+}
+
+.set-shell .track-details .track-id3-fold[open] .manual-comment {
+  margin-top: 0.7rem;
+}
+
+.set-shell .track-details .track-id3-fold[open] .id3-write-row {
+  margin-top: 0.75rem;
 }
 
 .set-shell .track-details .track-id3 label {
@@ -1680,11 +1716,83 @@
   resize: vertical;
 }
 
-/* Note and the BPM / key / energy / transition / length row stay one short line apart. */
-.set-shell .track-details .manual-extra {
-  margin-top: 0.625rem;
+/* Note and the BPM / key / energy / transition / length row stay one short line apart.
+   Blend and the notes stop at a readable width instead of tracking the whole row. */
+.set-shell .track-details .manual-comment {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.set-shell .track-details .manual-comment textarea,
+.set-shell .track-details .manual-comment textarea:focus {
+  flex: 0 1 28rem;
+  width: min(28rem, 100%);
+  max-width: 28rem;
+}
+
+.set-shell .track-details .track-id3-fold .manual-comment textarea,
+.set-shell .track-details .track-id3-fold .manual-comment textarea:focus {
+  field-sizing: fixed;
+  width: 18rem;
+  min-width: 18rem;
+  max-width: 100%;
+}
+
+.set-shell .track-details .track-meta-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  grid-template-columns: max-content max-content minmax(6.2rem, 7.6rem) minmax(8rem, 1fr) max-content !important;
+  gap: 0.45rem 0.9rem;
+  width: 100%;
+  margin-top: 0.55rem;
+}
+
+.set-shell .track-details .track-meta-line > .manual-comment,
+.set-shell .track-details .track-meta-line > .manual-extra {
+  margin-top: 0;
+}
+
+.set-shell .track-meta-line > .track-id3-toggle,
+.set-shell .track-details:has(.track-id3-fold[open]) .track-meta-line > .track-id3-toggle {
+  flex: 0 0 auto;
+  margin-bottom: 0 !important;
+}
+
+.set-shell .track-details .track-id3-fold > summary {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.set-shell .track-details .track-meta-line > .manual-comment {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 12rem;
+  max-width: none;
+}
+
+.set-shell .track-details .track-meta-line > .manual-comment textarea,
+.set-shell .track-details .track-meta-line > .manual-comment textarea:focus {
+  field-sizing: fixed;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+}
+
+.set-shell .track-details .track-meta-line > .manual-extra {
+  flex: 0 0 auto;
+}
+
+.set-shell .track-details .manual-extra {
+  align-items: center;
+  width: auto;
+  grid-template-columns: max-content max-content minmax(6.2rem, 7.6rem) minmax(8rem, 13rem) max-content !important;
 }
 
 .set-shell .track-details .manual-extra input,
@@ -1700,17 +1808,19 @@
 }
 
 .set-shell .track-details .manual-extra .manual-bpm {
-  width: 4rem !important;
-  min-width: 4rem !important;
-  flex: 0 0 4rem;
-  padding-left: 0.5rem !important;
-  padding-right: 0.5rem !important;
+  width: 2.7rem !important;
+  min-width: 2.7rem !important;
+  flex: 0 0 2.7rem;
+  padding-left: 0.35rem !important;
+  padding-right: 0.35rem !important;
 }
 
 .set-shell .track-details .manual-extra .manual-key {
-  width: 4.5rem !important;
-  min-width: 4.5rem !important;
-  flex: 0 0 4.5rem;
+  width: 3.35rem !important;
+  min-width: 3.35rem !important;
+  flex: 0 0 3.35rem;
+  padding-left: 0.35rem !important;
+  padding-right: 1.15rem !important;
 }
 
 .set-shell .track-details .manual-extra .manual-transition > .manual-length:first-child {
@@ -1980,8 +2090,16 @@
 }
 
 .set-shell .manual-row .manual-title-line > strong {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
   line-height: 1.15;
+}
+
+.set-shell .manual-list:not(.is-compact) .manual-title-line {
+  flex-wrap: nowrap;
+  column-gap: 1rem;
 }
 
 .set-shell .manual-row .manual-title-line > .tip:has(.source-badge),
@@ -2054,29 +2172,109 @@
   margin: 0 !important;
 }
 
-/* Role chips (Keep, Opener, and the same pills) sit on their own line
-   under the title. Artist, key, and BPM stay on the title row. */
+/* Role chips (Opener, Closer, Keep, and the same pills) sit beside the title. */
+.set-shell .manual-row .manual-title-line > .anchor-pill,
+.set-shell .manual-row .anchor-pills .anchor-pill {
+  height: 0.88rem;
+  padding: 0 0.32rem;
+  font-size: 0.52rem;
+  letter-spacing: 0.04em;
+}
+
+/* Quiet chip: near-white label, lifted fill, sharp edge against the black row. */
+.set-shell .manual-row .manual-title-line > .anchor-pill {
+  color: #f7f8f7;
+  background: #3c4442;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-opener {
+  color: #f4fffb;
+  background: #3d4a47;
+  border-color: rgba(226, 242, 239, 0.92);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-closer {
+  color: #fff5f8;
+  background: #4a3840;
+  border-color: rgba(255, 220, 230, 0.9);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-keep {
+  color: #f5f8ff;
+  background: #3a4254;
+  border-color: rgba(210, 224, 255, 0.9);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-pin {
+  color: #f7f7f7;
+  background: #454545;
+  border-color: rgba(255, 255, 255, 0.8);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-unsort {
+  color: #fffaf0;
+  background: #4a4334;
+  border-color: rgba(245, 226, 180, 0.9);
+}
+
+.set-shell .manual-row .manual-title-line > .anchor-pill.is-exclude {
+  color: #fff6f1;
+  background: #4a342c;
+  border-color: rgba(240, 190, 160, 0.9);
+}
+
 .set-shell .manual-row.is-compact .manual-copy:has(> .manual-title-line > .anchor-pill) {
-  align-items: flex-start;
+  align-items: center;
 }
 
 .set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) {
-  display: block !important;
+  display: flex !important;
+  flex-flow: row nowrap;
+  align-items: center;
   flex: 0 1 auto;
-  width: max-content;
+  width: auto;
   max-width: 100%;
   min-width: 0;
+  column-gap: 1rem;
 }
 
 .set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) > strong {
   display: block;
-  width: max-content;
+  flex: 0 1 auto;
+  width: auto;
   max-width: 100%;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .set-shell .manual-row.is-compact .manual-title-line:has(> .anchor-pill) > .anchor-pill {
-  margin-top: 0.12rem !important;
+  flex: none;
+  margin-top: 0 !important;
+}
+
+.set-shell .manual-list:not(.is-compact) .manual-select-wrap:has(> .anchor-pills) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.4rem;
+  row-gap: 0;
+}
+
+.set-shell .manual-list:not(.is-compact) .manual-select-wrap:has(> .anchor-pills) > .manual-select {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.set-shell .manual-list:not(.is-compact) .manual-select-wrap:has(> .anchor-pills) > .anchor-pills {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: end;
+  flex-wrap: nowrap;
+  margin: 0 !important;
 }
 
 .set-shell .manual-row.is-compact .manual-meta {
@@ -3828,7 +4026,7 @@
   gap: 0.28rem;
   min-width: 0;
   margin: 0;
-  padding: 0.28rem 1.55rem 0.28rem 0.4rem;
+  padding: 0.5rem 0.55rem;
   border: 0;
   border-radius: 0.45rem;
   background: rgba(255, 255, 255, 0.04);
@@ -3851,7 +4049,7 @@
   flex: 1 1 auto;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.12rem;
+  gap: 0.48rem;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -3990,12 +4188,28 @@
 }
 
 .preview-player .preview-join-card small {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding-right: calc(var(--join-tools, 1.05rem) + 0.35rem);
   color: var(--muted, #b3b3b3);
   font-size: var(--player-font-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.preview-player .preview-join-deck-no {
+  color: rgba(198, 220, 234, 0.5);
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 0.8;
 }
 
 .preview-player .preview-join-title {
@@ -4022,12 +4236,13 @@
 .preview-player .preview-join-card em,
 .preview-player .preview-join-card b {
   overflow: hidden;
-  min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .preview-player .preview-join-card em {
+  flex: 0 0 auto;
+  min-width: 0;
   color: var(--muted, #b3b3b3);
   font-size: var(--player-font-join);
   font-style: normal;
@@ -4038,6 +4253,7 @@
 .preview-player .preview-join-facts .mix-join {
   display: inline;
   flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: var(--player-font-join);
   font-weight: 650;
@@ -4050,10 +4266,10 @@
   flex-flow: row wrap;
   align-items: center;
   flex: 0 0 auto;
-  gap: 0.28rem 0.4rem;
+  gap: 0.22rem 0.55rem;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 0.05rem 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -4065,7 +4281,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.28rem;
   min-width: 0;
   max-width: 100%;
   margin: 0;
@@ -4083,18 +4299,18 @@
 }
 
 .preview-player .preview-note-field {
-  flex: 1 1 14rem;
-  min-width: min(100%, 14rem);
-  font-size: var(--ui-font-xs);
+  flex: 1 1 12rem;
+  min-width: min(100%, 12rem);
+  font-size: var(--player-font-join);
 }
 
 .preview-player .preview-plan-row > span,
 .preview-player .preview-length > span:not(.overlap-field),
 .preview-player .preview-note-field > span {
   color: var(--muted, #b3b3b3);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: var(--player-font-caption);
+  font-weight: 650;
+  letter-spacing: 0.05em;
   line-height: 1;
   text-transform: uppercase;
   white-space: nowrap;
@@ -4127,18 +4343,18 @@
 }
 
 .preview-player .preview-overlap {
-  width: 4.6rem;
+  width: 3.4rem;
   max-width: 100%;
-  height: 1.7rem;
+  height: 1.2rem;
   margin: 0;
-  padding: 0 0.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 0.4rem;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 0 0.28rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.72rem;
-  font-weight: 650;
+  font-size: var(--player-font-join);
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
   text-align: center;
   appearance: none;
@@ -4199,18 +4415,18 @@
 
 .preview-player .preview-transition {
   width: auto;
-  max-width: min(11rem, 100%);
+  max-width: min(9.5rem, 100%);
   min-width: 0;
-  height: 1.7rem;
+  height: 1.2rem;
   margin: 0;
-  padding: 0 0.4rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 0.4rem;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 0 1.15rem 0 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.72rem;
-  font-weight: 650;
+  font-size: var(--player-font-join);
+  font-weight: 550;
 }
 
 .preview-player .preview-transition:focus-visible {
@@ -4377,7 +4593,9 @@
   text-align: center;
 }
 
-.preview-player .preview-wave-tools button:disabled {
+.preview-player .preview-wave-tools button:disabled,
+.preview-player .preview-actions button:disabled,
+.preview-player .preview-join-more .menu-item:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -4426,8 +4644,9 @@
   background: transparent;
 }
 
-/* GRID replaces the tool row. GRID stays pressed on the right to close. */
+/* GRID replaces the tool row. The tools sit in the middle. GRID stays on the right. */
 .preview-player .preview-wave-tools > .preview-grid-editor {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
@@ -4440,7 +4659,7 @@
   margin: 0;
   column-gap: 0.35rem;
   row-gap: 0.35rem;
-  padding: 0;
+  padding: 0 4.25rem;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -4451,7 +4670,11 @@
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor > .preview-tool-edge {
-  margin-left: auto;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-left: 0;
+  transform: translateY(-50%);
 }
 
 .preview-player .preview-wave-tools > .preview-grid-editor .preview-step {
@@ -4710,9 +4933,14 @@
 
 .preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) .preview-pitch {
   grid-column: 2;
-  grid-row: 2 / span 6;
-  align-self: start;
+  grid-row: 2;
+  align-self: center;
   justify-self: end;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  height: 2.25rem;
+  gap: 0.35rem;
 }
 
 .preview-player.is-light .preview-seek:has(.preview-wave-stack.is-pitch-open) :is(
@@ -5004,7 +5232,24 @@
   max-width: 100%;
   min-width: 0;
   margin-inline: 0;
-  gap: 0.4rem;
+  gap: 0.28rem;
+}
+
+.preview-player .preview-join-cross-group > .preview-beat-loop {
+  flex: 0 0 auto;
+  width: 5.1rem;
+}
+
+.preview-player .preview-join-cross-group > .preview-beat-loop:first-child {
+  margin-right: 0.45rem;
+  padding-right: 0.75rem;
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.preview-player .preview-join-cross-group > .preview-beat-loop:last-child {
+  margin-left: 0.45rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .preview-player .preview-join-cross-label,
@@ -5052,8 +5297,8 @@
 }
 
 .preview-player .preview-join-mix-status {
-  flex: 1 1 12rem;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   min-width: 0;
   max-width: 100%;
   gap: 0.28rem 0.5rem;
@@ -5113,8 +5358,35 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.28rem;
+  gap: 0.18rem;
   min-width: 0;
+}
+
+.preview-player .preview-join-card .preview-join-fit {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.preview-player .preview-join-card .preview-join-fit > .preview-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 0.18rem;
+}
+
+.preview-player .preview-join-card .preview-actions button {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-width: 1.15rem;
+  min-height: 1.15rem;
+  border-radius: 999px;
+}
+
+.preview-player .preview-join-card .preview-actions .action-icon {
+  width: 0.78rem;
+  height: 0.78rem;
 }
 
 .preview-player .preview-join-card-tools > .tip {
@@ -5225,7 +5497,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  --join-rail: 5.75rem;
+  --join-rail: 1.9rem;
   --join-head: 0.3;
 }
 
@@ -5256,8 +5528,8 @@
   grid-row: 1;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: center;
   gap: 0.18rem;
   min-width: 0;
   min-height: 0;
@@ -5275,18 +5547,19 @@
 }
 
 .preview-player .preview-join-side > button {
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
   max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   border: 0;
   background: transparent;
-  color: #fff;
-  font: inherit;
-  font-size: var(--player-font-join);
-  font-weight: 500;
-  text-align: left;
+  color: rgba(198, 220, 234, 0.46);
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: 2.45rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 0.8;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -5606,10 +5879,12 @@
   appearance: slider-vertical;
 }
 
-.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-slot,
-.preview-player .preview-wave-stack.is-pitch-open:has(.preview-wave-row.is-light) .preview-pitch-fader {
-  height: 4.5rem;
-  min-height: 4.5rem;
+.preview-player.is-light .preview-pitch-slot,
+.preview-player.is-light .preview-pitch-fader {
+  width: 1.35rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  flex: 0 0 auto;
 }
 
 .preview-player .preview-pitch-bpm {
@@ -5988,15 +6263,16 @@
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
-  height: 1.7rem;
+  height: 1.2rem;
   margin: 0;
   padding: 0 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 0.4rem;
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--player-font-join);
+  font-weight: 500;
 }
 
 .preview-player .preview-note:focus-visible {
@@ -6658,6 +6934,11 @@ dialog.stick-dialog.gig-ready-dialog .gig-ready-actions .btn {
   }
 }
 
+/* Comfortable list width decides when mix + reason join the Details row. */
+.set-shell .manual-list:not(.is-compact) {
+  container: set-list / inline-size;
+}
+
 /* Setlist index: one fixed position slot, lined up with the cover. */
 .set-shell .manual-row {
   grid-template-columns: max-content minmax(0, 1fr);
@@ -6708,12 +6989,14 @@ dialog.stick-dialog.gig-ready-dialog .gig-ready-actions .btn {
 
 .set-shell .manual-row .track-details > summary {
   align-items: center;
-  gap: 0.28rem;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.55rem;
   width: 100%;
   max-width: 100%;
   min-height: 0;
   padding-top: 0;
   padding-bottom: 0;
+  font-size: 0.75rem;
 }
 
 /* Expanded / comfortable: origin mark sits immediately after Details. */
@@ -6726,40 +7009,55 @@ dialog.stick-dialog.gig-ready-dialog .gig-ready-actions .btn {
 .set-shell .manual-row .track-details > summary .td-label {
   flex: 0 0 auto;
   color: #f2f2f2;
-  font-size: 0.88rem;
+  font-size: 0.75rem;
   font-weight: 650;
 }
 
 .set-shell .manual-row .track-details > summary .td-values {
-  margin-inline-start: 0.27rem;
+  flex: 0 0 auto;
+  margin-inline-start: 0;
+  overflow: visible;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.set-shell .manual-row .track-details > summary > .mix-join,
+.set-shell .manual-row .track-details > summary > .why-inline {
+  order: 2;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 28rem;
+  min-width: 0;
+  margin: 0 0 0 0.45rem;
 }
 
 .set-shell .manual-row .track-details > summary .source-badge {
-  width: 1.45rem !important;
-  height: 1.45rem !important;
+  width: 1.05rem !important;
+  height: 1.05rem !important;
   margin: 0 !important;
   background: transparent !important;
 }
 
 .set-shell .manual-row .track-details > summary .source-badge .source-badge-icon {
-  width: 1.2rem !important;
-  height: 1.2rem !important;
+  width: 0.9rem !important;
+  height: 0.9rem !important;
 }
 
 /* Collapse cue: a real round target, not a 7px stroke in the empty margin. */
 .set-shell .manual-row .track-details > summary::after {
+  order: 1;
   align-self: center;
   box-sizing: border-box;
-  width: 2rem;
-  height: 2rem;
-  margin: 0 0 0 auto;
+  width: 1.45rem;
+  height: 1.45rem;
+  margin: 0 0.15rem 0 0.2rem;
   border: 1px solid rgba(255, 255, 255, 0.34);
   border-radius: 999px;
   background-color: #2a2a2a;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: center;
-  background-size: 1rem;
+  background-size: 0.8rem;
   transform: none;
 }
 
@@ -6780,6 +7078,75 @@ dialog.stick-dialog.gig-ready-dialog .gig-ready-actions .btn {
 .set-shell .manual-row .track-details > summary {
   margin-inline: 0;
   padding-inline: 0;
+}
+
+/* Wide Details row: mix verdict and "why" sit on that line, after the facts.
+   Narrow rows keep the two lines stacked so nothing overlaps. */
+@container set-list (min-width: 60rem) {
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) {
+    grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr);
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-row-main {
+    grid-column: 2 / -1;
+    grid-row: 1;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .track-details {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: center;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .track-details > summary {
+    width: auto;
+    max-width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .track-details > summary .td-values {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .track-details > summary::after {
+    margin-left: 0.15rem;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-subline {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: center;
+    flex-wrap: nowrap;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    margin-top: 0;
+    padding-left: 1rem;
+    gap: 0 1.15rem;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-subline .mix-join,
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-subline .why-inline {
+    font-size: 0.75rem;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-subline .mix-join {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .set-shell .manual-row:not(.is-compact):has(.manual-subline > :is(.mix-join, .why-inline)) .manual-subline .why-inline {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 }
 
 .set-shell .manual-index {

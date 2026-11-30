@@ -1838,17 +1838,12 @@ export function JoinDeck({
           <button
             type="button"
             aria-pressed={!outMuted}
+            aria-label={t("crates.player.joinMute", { name: outgoingName })}
             title={t("crates.player.joinMute", { name: outgoingName })}
             onClick={() => setOutMuted((on) => !on)}
           >
-            {outgoingName}
+            1
           </button>
-          <BeatLoopRow
-            deck={outgoingName}
-            active={outBeat?.bars ?? null}
-            ready={outLoopReady}
-            onPick={(bars) => armBeatLoop("out", bars)}
-          />
         </div>
         <div className="preview-join-body">
           <div className="preview-join-wave" ref={outWaveRef}>
@@ -1935,17 +1930,12 @@ export function JoinDeck({
           <button
             type="button"
             aria-pressed={!inMuted}
+            aria-label={t("crates.player.joinMute", { name: incomingName })}
             title={t("crates.player.joinMute", { name: incomingName })}
             onClick={() => setInMuted((on) => !on)}
           >
-            {incomingName}
+            2
           </button>
-          <BeatLoopRow
-            deck={incomingName}
-            active={inBeat?.bars ?? null}
-            ready={inLoopReady}
-            onPick={(bars) => armBeatLoop("in", bars)}
-          />
         </div>
         <div className="preview-join-body">
           <div className="preview-join-wave" ref={inWaveRef}>
@@ -2124,6 +2114,12 @@ export function JoinDeck({
         </span>
         </div>
         <div className="preview-join-mix-group preview-join-cross-group">
+          <BeatLoopRow
+            deck={outgoingName}
+            active={outBeat?.bars ?? null}
+            ready={outLoopReady}
+            onPick={(bars) => armBeatLoop("out", bars)}
+          />
           <span className="preview-join-cross-end" aria-hidden="true">A</span>
           <span className="preview-join-cross-rail">
             <input
@@ -2148,6 +2144,12 @@ export function JoinDeck({
             />
           </span>
           <span className="preview-join-cross-end" aria-hidden="true">B</span>
+          <BeatLoopRow
+            deck={incomingName}
+            active={inBeat?.bars ?? null}
+            ready={inLoopReady}
+            onPick={(bars) => armBeatLoop("in", bars)}
+          />
         </div>
         </div>
       </div>
