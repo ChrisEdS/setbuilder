@@ -109,7 +109,7 @@ const de = {
   "builder.guide.flow.3":
     "Abend planen — Reihenfolge sortieren, jedem Titel Rolle und Phase am Bogen geben, Übergang markieren, Opener, Closer, Pins und Alternativen setzen.",
   "builder.guide.flow.4":
-    "Anschlüsse hören — im Player Vorhören (Vorher / Jetzt / Danach). Light aus, „Übergang hören“ auf Jetzt: Sync, Cue, Crossfader, Taktlinien; Marke und Länge anpassen.",
+    "Anschlüsse hören — im Player Vorhören (Vorher / Jetzt / Danach). Oben Player / Übergang umschalten: Sync, Cue, Crossfader, Taktlinien; Marke und Länge anpassen. Light ist nur die kompakte Ansicht, kein Tor zum Übergang.",
   "builder.guide.flow.5":
     "Auf Stick schreiben — fertige Performance als Playlist speichern („Auf Stick schreiben“), auswerfen, spielen.",
   "builder.guide.views.title": "Drei Ansichten",
@@ -142,7 +142,7 @@ const de = {
     "Wie lange die beiden Titel überlappen — zieht von der Spielzeit ab. Leer lassen: der Übergang schlägt eine Zeit vor.",
   "builder.guide.rehearse.title": "Vorhören",
   "builder.guide.rehearse.body":
-    "Im Player (Vorher / Jetzt / Danach) hörst du den Anschluss. Light aus, „Übergang hören“ auf Jetzt legt den nächsten Stick-Titel über die geplante Länge — Sync, Cue, Crossfader, Taktlinien. Marke und Länge bleiben im Set.",
+    "Im Player (Vorher / Jetzt / Danach) hörst du den Anschluss. Player / Übergang oben wechselt die Ansicht und legt den nächsten Stick-Titel über die geplante Länge — Sync, Cue, Crossfader, Taktlinien. Light bleibt eine Ansicht, kein Tor. Marke und Länge bleiben im Set.",
   "builder.guide.note.title": "Set-Notiz",
   "builder.guide.note.body":
     "Kurznotiz für die Kabine — wird nicht auf den Stick in die Datei geschrieben.",
@@ -350,6 +350,10 @@ const de = {
     "Fertig: {set} gesetzt, {written} in MP3 geschrieben · {skipped} übersprungen · {errors} Fehler",
   "builder.energy.denied":
     "Kein Schreibzugriff auf den Stick. Im Dialog erlauben, sonst wird nur der Draft aktualisiert.",
+  "builder.energy.writeFailed":
+    "MP3 nicht geschrieben. Schreibzugriff prüfen, Datei in rekordbox schließen, Stick neu verbinden.",
+  "builder.energy.writeLocked":
+    "MP3 nicht geschrieben — Datei ist gesperrt. Track stoppen und nochmal schreiben.",
   "builder.energy.measured": "Gemessen: {set} · {skipped} übersprungen · {errors} Fehler",
   "builder.energy.tags": "Tags {done}/{total}",
   "builder.energy.tagsDone": "{found} von {total} aus Tags gelesen",
@@ -362,6 +366,10 @@ const de = {
   "builder.tags.failedReason": "Tags für „{name}“ nicht geschrieben: {reason}",
   "builder.tags.locked":
     "Tags für „{name}“ nicht geschrieben — Datei ist gesperrt. Track stoppen und nochmal schreiben.",
+  "builder.tags.noPermission":
+    "Tags für „{name}“ nicht geschrieben — kein Schreibzugriff. Im Dialog Bearbeiten erlauben oder den Stick unter „Stick laden“ neu verbinden.",
+  "builder.tags.stickWrite":
+    "Tags für „{name}“ nicht geschrieben — der Stick hat den Schreibvorgang abgelehnt. Datei in rekordbox schließen, Schreibzugriff erlauben und nochmal schreiben.",
   "builder.energy.menu.read": "Aus Tags lesen",
   "builder.energy.menu.readHint":
     "{count} Dateien, ohne Audio zu dekodieren. Der Tag ersetzt den Level in Playlist oder Set.",
@@ -1028,7 +1036,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.guide.flow.3":
     "Plan the night — sort order, give each title a role and arc phase, mark transitions, set opener, closer, pins and Alternatives.",
   "builder.guide.flow.4":
-    "Hear each join — in the player rehearse (Before / Now / After). Light off, “Hear the join” on Now: Sync, Cue, crossfader, downbeat lines; adjust mark and length.",
+    "Hear each join — in the player rehearse (Before / Now / After). Switch Player / Join at the top: Sync, Cue, crossfader, downbeat lines; adjust mark and length. Light is only the compact view, not a gate to the join.",
   "builder.guide.flow.5":
     "Write to stick — save the finished performance as a playlist (“Write to stick”), eject, play.",
   "builder.guide.views.title": "Three views",
@@ -1061,7 +1069,7 @@ const en: Record<keyof typeof de, string> = {
     "How long the two titles overlap — comes off playtime. Leave empty: the transition suggests a time.",
   "builder.guide.rehearse.title": "Rehearsal",
   "builder.guide.rehearse.body":
-    "In the player (Before / Now / After) you hear the join. Light off, “Hear the join” on Now overlays the next stick title for the planned overlap — Sync, Cue, crossfader, downbeat lines. Mark and length stay in the set.",
+    "In the player (Before / Now / After) you hear the join. Player / Join at the top switches the view and overlays the next stick title for the planned overlap — Sync, Cue, crossfader, downbeat lines. Light stays a view, not a gate. Mark and length stay in the set.",
   "builder.guide.note.title": "Set note",
   "builder.guide.note.body":
     "Short booth note — not written into the file on the stick.",
@@ -1264,6 +1272,10 @@ const en: Record<keyof typeof de, string> = {
     "Done: {set} set, {written} written to MP3 · {skipped} skipped · {errors} errors",
   "builder.energy.denied":
     "No write access to the stick. Allow it in the dialog, otherwise only the draft is updated.",
+  "builder.energy.writeFailed":
+    "Could not write the MP3. Check write access, close the file in rekordbox, then reconnect the stick.",
+  "builder.energy.writeLocked":
+    "Could not write the MP3 — the file is locked. Stop the track and write again.",
   "builder.energy.measured": "Measured: {set} · {skipped} skipped · {errors} errors",
   "builder.energy.tags": "Tags {done}/{total}",
   "builder.energy.tagsDone": "{found} of {total} read from tags",
@@ -1276,6 +1288,10 @@ const en: Record<keyof typeof de, string> = {
   "builder.tags.failedReason": "Could not write tags for “{name}”: {reason}",
   "builder.tags.locked":
     "Could not write tags for “{name}” — the file is locked. Stop the track and write again.",
+  "builder.tags.noPermission":
+    "Could not write tags for “{name}” — no write access. Allow editing in the dialog, or reconnect the stick under “Load stick”.",
+  "builder.tags.stickWrite":
+    "Could not write tags for “{name}” — the stick refused the write. Close the file in rekordbox, grant write access, and try again.",
   "builder.energy.menu.read": "Read from tags",
   "builder.energy.menu.readHint":
     "{count} files, without decoding audio. The tag replaces the level in the playlist or set.",

@@ -15,7 +15,7 @@ import {
   rememberArtworkBlob,
   stickArtworkUrl,
 } from "@/lib/stick-audio";
-import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
+import { BACKUP_DIR, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
 import { getStickFile, readBlobBuffer } from "@/lib/stick-busy";
 import {
   loadPersistedStickHandle,
@@ -260,30 +260,120 @@ async function readHandleBytes(handle: FileLike): Promise<Uint8Array> {
   return new Uint8Array(await (await handle.getFile()).arrayBuffer());
 }
 
+const MP3_TEMP_SUFFIX = ".setbuilder-new";
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function stampFile(now: Date): string {
+  return `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+}
+
+function mp3BackupName(relativePath: string, now: Date): string {
+  const base = (relativePath.split("/").pop() || "track.mp3")
+    .replace(/[^\w.\-]+/g, "_")
+    .slice(0, 80);
+  return `MP3-${stampFile(now)}-${base}`;
+}
+
+async function parentDirOf(
+  root: DirLike,
+  relativePath: string,
+): Promise<{ dir: DirLike; name: string } | null> {
+  const parts = relativePath.replaceAll("\\", "/").replace(/^\/+/, "").split("/").filter(Boolean);
+  if (!parts.length) return null;
+  let dir: DirLike = root;
+  for (const segment of parts.slice(0, -1)) {
+    try {
+      dir = await dir.getDirectoryHandle(segment);
+    } catch {
+      return null;
+    }
+  }
+  return { dir, name: parts[parts.length - 1] };
+}
+
+export type StickFileWriteOptions = {
+  /** Stick root — SETBUILDER-Backup lives here, same as export.pdb. */
+  root?: DirLike | null;
+  /** rekordbox filePath, used for the sibling temp and the backup name. */
+  relativePath?: string;
+  now?: Date;
+};
+
 /**
- * Replace a stick file, verify the exact bytes by reopening it, and restore the
- * captured original on every failed commit or mismatch.
+ * Replace a stick file the way export.pdb is replaced: verified SETBUILDER-Backup
+ * copy, sibling temp, live read-back, then RAM restore and backup-file restore
+ * if anything fails.
  */
 export async function writeVerifiedStickFileBytes(
   handle: FileLike,
   data: Uint8Array,
+  options?: StickFileWriteOptions,
 ): Promise<void> {
   const original = (await readHandleBytes(handle)).slice();
   const expected = data.slice();
+  const root = options?.root ?? null;
+  const relativePath = (options?.relativePath ?? handle.name).trim();
+  let backupHandle: FileLike | null = null;
+
+  async function restoreLive(): Promise<void> {
+    const current = await readHandleBytes(handle).catch(() => null);
+    if (current && sameBytes(current, original)) return;
+    try {
+      await commitStickFileBytes(handle, original);
+      if (sameBytes(await readHandleBytes(handle), original)) return;
+    } catch {
+      /* fall through to the on-stick backup */
+    }
+    if (!backupHandle) {
+      throw new Error("The original stick file could not be restored.");
+    }
+    const fromBackup = await readHandleBytes(backupHandle);
+    await commitStickFileBytes(handle, fromBackup);
+    const restored = await readHandleBytes(handle);
+    if (!sameBytes(restored, original) && !sameBytes(restored, fromBackup)) {
+      throw new Error("The original stick file could not be restored.");
+    }
+  }
+
   try {
-    await commitStickFileBytes(handle, expected);
-    if (!sameBytes(await readHandleBytes(handle), expected)) {
-      throw new Error("The written stick file did not match the expected bytes.");
+    if (root) {
+      const backupDir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
+      const backupName = mp3BackupName(relativePath, options?.now ?? new Date());
+      backupHandle = await backupDir.getFileHandle(backupName, { create: true });
+      await commitStickFileBytes(backupHandle, original);
+      if (!sameBytes(await readHandleBytes(backupHandle), original)) {
+        throw new Error("The MP3 backup could not be verified.");
+      }
+    }
+
+    const parent = root ? await parentDirOf(root, relativePath) : null;
+    if (parent) {
+      const tempName = `${parent.name}${MP3_TEMP_SUFFIX}`;
+      const temp = await parent.dir.getFileHandle(tempName, { create: true });
+      try {
+        await commitStickFileBytes(temp, expected);
+        if (!sameBytes(await readHandleBytes(temp), expected)) {
+          throw new Error("The written stick file did not match the expected bytes.");
+        }
+        await commitStickFileBytes(handle, expected);
+        if (!sameBytes(await readHandleBytes(handle), expected)) {
+          throw new Error("The written stick file did not match the expected bytes.");
+        }
+      } finally {
+        await parent.dir.removeEntry?.(tempName).catch(() => undefined);
+      }
+    } else {
+      await commitStickFileBytes(handle, expected);
+      if (!sameBytes(await readHandleBytes(handle), expected)) {
+        throw new Error("The written stick file did not match the expected bytes.");
+      }
     }
   } catch (error) {
     try {
-      const current = await readHandleBytes(handle).catch(() => null);
-      if (!current || !sameBytes(current, original)) {
-        await commitStickFileBytes(handle, original);
-        if (!sameBytes(await readHandleBytes(handle), original)) {
-          throw new Error("The original stick file could not be restored.");
-        }
-      }
+      await restoreLive();
     } catch (restoreError) {
       throw new AggregateError(
         [error, restoreError],
@@ -326,6 +416,7 @@ export async function missingEnergyFromFiles(
     (track) => !hasKnownEnergy(track) && Boolean(track.filePath?.trim()),
   );
   const levels = new Map<string, number>();
+  const byPath = new Map<string, number | undefined>();
   onProgress?.(0, pending.length);
   if (pending.length) {
     await new Promise<void>((resolve) => {
@@ -335,9 +426,14 @@ export async function missingEnergyFromFiles(
   let done = 0;
   for (const track of pending) {
     try {
-      const resolved = await resolveTrackAudio(track.filePath ?? "", root);
-      if (resolved) {
-        const energy = await energyTagFromFile(resolved.file);
+      const path = track.filePath!.trim();
+      if (byPath.has(path)) {
+        const cached = byPath.get(path);
+        if (cached != null) levels.set(track.id, cached);
+      } else {
+        const resolved = await resolveTrackAudio(path, root);
+        const energy = resolved ? await energyTagFromFile(resolved.file) : undefined;
+        byPath.set(path, energy);
         if (energy != null) levels.set(track.id, energy);
       }
     } catch {
@@ -416,6 +512,68 @@ export function applyMeasuredEnergyToStickSets(
     return { ...set, tracks };
   });
   return changed ? next : (sets as RekordboxStickSet[]);
+}
+
+/**
+ * Keep Energy that this session already measured or tagged when export.pdb
+ * is read again. PDB comments lag behind ID3, so a wholesale replace would
+ * make the playlist lightning look unsaved.
+ */
+export function preserveKnownEnergy(
+  previous: readonly RekordboxStickSet[],
+  next: readonly RekordboxStickSet[],
+): RekordboxStickSet[] {
+  if (previous.length === 0 || next.length === 0) return next as RekordboxStickSet[];
+  const byId = new Map<string, { energyLevel: number; energySource: EnergySource }>();
+  const byPath = new Map<string, { energyLevel: number; energySource: EnergySource }>();
+  for (const set of previous) {
+    for (const track of set.tracks) {
+      if (!hasKnownEnergy(track) || track.energyLevel == null) continue;
+      const source: EnergySource =
+        track.energySource === "tag" ||
+        track.energySource === "measured" ||
+        track.energySource === "manual"
+          ? track.energySource
+          : "measured";
+      const kept = { energyLevel: track.energyLevel, energySource: source };
+      byId.set(track.id, kept);
+      const path = track.filePath.trim();
+      if (path) byPath.set(path, kept);
+    }
+  }
+  if (byId.size === 0 && byPath.size === 0) return next as RekordboxStickSet[];
+  let changed = false;
+  const merged = next.map((set) => {
+    const tracks = set.tracks.map((track) => {
+      if (hasKnownEnergy(track)) return track;
+      const prior = byId.get(track.id) ?? byPath.get(track.filePath.trim());
+      if (!prior) return track;
+      changed = true;
+      return { ...track, energyLevel: prior.energyLevel, energySource: prior.energySource };
+    });
+    return tracks.every((track, index) => track === set.tracks[index])
+      ? set
+      : { ...set, tracks };
+  });
+  return changed ? merged : (next as RekordboxStickSet[]);
+}
+
+/** ID3 Energy for stick playlist rows that export.pdb still has as missing. */
+export async function missingStickEnergyFromFiles(
+  sets: readonly RekordboxStickSet[],
+  root?: DirLike | null,
+  onProgress?: EnergyReadProgress,
+): Promise<Map<string, MeasuredEnergy>> {
+  const tracks = sets.flatMap((set) => set.tracks);
+  const levels = await missingEnergyFromFiles(tracks, root, onProgress);
+  const measured = new Map<string, MeasuredEnergy>();
+  if (levels.size === 0) return measured;
+  for (const track of tracks) {
+    const energy = levels.get(track.id);
+    if (energy == null) continue;
+    measured.set(track.id, { energy, source: "tag", filePath: track.filePath });
+  }
+  return measured;
 }
 
 export function applyMeasuredEnergy(

@@ -1155,6 +1155,17 @@ function PreviewDock({
     };
   }, [place, onPlace]);
 
+  // Lock the first settled Player height and reuse it on the next track.
+  // Light stays fit-content; a user drag still writes height through the handle.
+  useLayoutEffect(() => {
+    if (height != null || light) return;
+    if (filePath && !src && localIssue == null) return;
+    const dock = cardRef.current?.querySelector(".preview-dock");
+    if (!(dock instanceof HTMLElement)) return;
+    const measured = Math.round(dock.getBoundingClientRect().height);
+    if (measured > 0) onHeight(measured);
+  }, [height, light, filePath, src, localIssue, onHeight]);
+
   const embed = playerEmbed(track);
   const hasStickLabel = Boolean(filePath) && (Boolean(src) || localIssue != null);
   const lane = performanceTracks(tracks as SetTrack[]);
@@ -1714,7 +1725,7 @@ function PreviewDock({
               onCues={commitCues}
             />
             )}
-            {src ? null : (
+            {!src && localIssue ? (
               <p className="player-fallback">
                 {localIssue === "unsupported"
                   ? t("crates.player.unsupportedFormat")
@@ -1722,7 +1733,7 @@ function PreviewDock({
                     ? t("crates.player.loadFailed")
                     : t("crates.player.pickStick")}
               </p>
-            )}
+            ) : null}
           </div>
         ) : embed ? (
           <iframe
@@ -1904,7 +1915,6 @@ export function PreviewPlayer({
   const [place, setPlace] = useState<PlayerPlace | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const [height, setHeight] = useState<number | null>(null);
-  const [heightFor, setHeightFor] = useState(currentId);
   // Kept above the per-track dock so next/previous stay in Light.
   const [light, setLight] = useState(false);
   const [pitchRange, setPitchRange] = useState<PitchRange>(10);
@@ -1913,10 +1923,6 @@ export function PreviewPlayer({
   const [seenLightEpoch, setSeenLightEpoch] = useState(lightEpoch);
   const playerOpen = Boolean(currentId);
   const [lightOpen, setLightOpen] = useState(playerOpen);
-  if (currentId !== heightFor) {
-    setHeightFor(currentId);
-    setHeight(null);
-  }
   if (lightEpoch !== seenLightEpoch) {
     setSeenLightEpoch(lightEpoch);
     setLight(true);
