@@ -336,55 +336,8 @@ function TrackActions({
   const unsorted = listed(actions.unsortedIds, id);
   const opener = actions.openerId === id;
   const closer = actions.closerId === id;
+  /* Same left-to-right order as the setlist row tools (without play/rehearse/energy). */
   const buttons = [
-    {
-      key: "exclude",
-      icon: "exclude" as const,
-      pressed: excluded,
-      label: excluded ? t("crates.player.include") : t("crates.player.exclude"),
-      tip: excluded ? t("crates.player.includeTip") : t("crates.player.excludeTip"),
-      onClick: () => actions.onExclude(id),
-    },
-    {
-      key: "keep",
-      icon: "keep" as const,
-      pressed: kept,
-      label: kept ? t("crates.player.keepClear") : t("crates.player.keep"),
-      tip: kept ? t("crates.player.keepClearTip") : t("crates.player.keepTip"),
-      onClick: () => actions.onKeep(id),
-    },
-    {
-      key: "pin",
-      icon: "pin" as const,
-      pressed: pinned,
-      label: pinned ? t("crates.player.unpin") : t("crates.player.pin"),
-      tip: pinned ? t("crates.player.unpinTip") : t("crates.player.pinTip"),
-      onClick: () => actions.onPin(id),
-    },
-    {
-      key: "unsort",
-      icon: "unsort" as const,
-      pressed: unsorted,
-      label: unsorted ? t("crates.player.unsortClear") : t("crates.player.unsort"),
-      tip: unsorted ? t("crates.player.unsortClearTip") : t("crates.player.unsortTip"),
-      onClick: () => actions.onUnsort(id),
-    },
-    {
-      key: "opener",
-      icon: "opener" as const,
-      pressed: opener,
-      label: opener ? t("crates.player.openerClear") : t("crates.player.opener"),
-      tip: opener ? t("crates.player.openerClearTip") : t("crates.player.openerTip"),
-      onClick: () => actions.onOpener(id),
-    },
-    {
-      key: "closer",
-      icon: "closer" as const,
-      pressed: closer,
-      label: closer ? t("crates.player.closerClear") : t("crates.player.closer"),
-      tip: closer ? t("crates.player.closerClearTip") : t("crates.player.closerTip"),
-      onClick: () => actions.onCloser(id),
-    },
     ...(actions.onMove
       ? [
           {
@@ -437,6 +390,54 @@ function TrackActions({
               ]),
         ]
       : []),
+    {
+      key: "opener",
+      icon: "opener" as const,
+      pressed: opener,
+      label: opener ? t("crates.player.openerClear") : t("crates.player.opener"),
+      tip: opener ? t("crates.player.openerClearTip") : t("crates.player.openerTip"),
+      onClick: () => actions.onOpener(id),
+    },
+    {
+      key: "closer",
+      icon: "closer" as const,
+      pressed: closer,
+      label: closer ? t("crates.player.closerClear") : t("crates.player.closer"),
+      tip: closer ? t("crates.player.closerClearTip") : t("crates.player.closerTip"),
+      onClick: () => actions.onCloser(id),
+    },
+    {
+      key: "keep",
+      icon: "keep" as const,
+      pressed: kept,
+      label: kept ? t("crates.player.keepClear") : t("crates.player.keep"),
+      tip: kept ? t("crates.player.keepClearTip") : t("crates.player.keepTip"),
+      onClick: () => actions.onKeep(id),
+    },
+    {
+      key: "pin",
+      icon: "pin" as const,
+      pressed: pinned,
+      label: pinned ? t("crates.player.unpin") : t("crates.player.pin"),
+      tip: pinned ? t("crates.player.unpinTip") : t("crates.player.pinTip"),
+      onClick: () => actions.onPin(id),
+    },
+    {
+      key: "unsort",
+      icon: "unsort" as const,
+      pressed: unsorted,
+      label: unsorted ? t("crates.player.unsortClear") : t("crates.player.unsort"),
+      tip: unsorted ? t("crates.player.unsortClearTip") : t("crates.player.unsortTip"),
+      onClick: () => actions.onUnsort(id),
+    },
+    {
+      key: "exclude",
+      icon: "exclude" as const,
+      pressed: excluded,
+      label: excluded ? t("crates.player.include") : t("crates.player.exclude"),
+      tip: excluded ? t("crates.player.includeTip") : t("crates.player.excludeTip"),
+      onClick: () => actions.onExclude(id),
+    },
     {
       key: "delete",
       icon: "remove" as const,
