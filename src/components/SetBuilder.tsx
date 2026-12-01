@@ -4970,8 +4970,6 @@ export function SetBuilder() {
                 const isFill = !trimUndoLive.length;
                 const sample = items.slice(0, 3);
                 const rest = items.slice(3);
-                const trackName = (id: string) =>
-                  draft.tracks.find((track) => track.id === id)?.name ?? id;
                 const placeOf = (item: (typeof items)[number]) => {
                   if (typeof item.place === "number" && item.place >= 0) return item.place + 1;
                   if (!isFill) return item.index + 1;
@@ -4981,9 +4979,36 @@ export function SetBuilder() {
                   return idx >= 0 ? idx + 1 : 0;
                 };
                 const row = (item: (typeof items)[number]) => {
-                  const name = trackName(item.id);
+                  const track = draft.tracks.find((entry) => entry.id === item.id);
+                  const name = track?.name ?? item.id;
+                  const playing =
+                    previewTransport.trackId === item.id && previewTransport.playing;
                   return (
                     <li key={item.id}>
+                      {track ? (
+                        <Tip
+                          text={
+                            playing ? t("builder.row.pauseTip") : t("builder.row.playTip")
+                          }
+                        >
+                          <button
+                            type="button"
+                            className={
+                              focusTrackId === item.id
+                                ? "icon-action set-undo-play is-playing"
+                                : "icon-action set-undo-play"
+                            }
+                            onClick={() => toggleTrackPreview(track)}
+                            aria-label={
+                              playing
+                                ? t("builder.row.pauseAria", { name })
+                                : t("builder.row.playAria", { name })
+                            }
+                          >
+                            <ActionIcon name={playing ? "pause" : "play"} />
+                          </button>
+                        </Tip>
+                      ) : null}
                       <span className="set-undo-track">{name}</span>
                       <span className="set-undo-place">
                         {t(isFill ? "builder.trim.fillUndoPlace" : "builder.trim.undoPlace", {
