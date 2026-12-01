@@ -2898,8 +2898,16 @@
 }
 
 .set-shell .set-undo-list li {
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  grid-template-columns: auto minmax(0, 1fr) max-content max-content;
   align-items: center;
+}
+
+.set-shell .set-undo-list .set-undo-play {
+  width: 1.75rem !important;
+  min-width: 1.75rem !important;
+  height: 1.75rem !important;
+  min-height: 1.75rem !important;
+  padding: 0 !important;
 }
 
 .set-shell .set-undo-list .set-undo-one {
@@ -2968,7 +2976,7 @@
 
   .set-shell .set-undo-line,
   .set-shell .set-undo-list li {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     row-gap: 0.1rem;
   }
 
@@ -2978,7 +2986,9 @@
     text-align: left;
   }
 
+  .set-shell .set-undo-list .set-undo-place,
   .set-shell .set-undo-list .set-undo-one {
+    grid-column: 2;
     justify-self: start;
   }
 }
