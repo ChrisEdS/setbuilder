@@ -23,17 +23,17 @@ export function TrackArt({
   fallbackClassName?: string;
 }) {
   const src = url?.trim() || null;
-  const [broken, setBroken] = useState<string | null>(null);
-  const [generation, setGeneration] = useState(0);
   const [seenSrc, setSeenSrc] = useState(src);
-  const attemptsRef = useRef(0);
+  const [broken, setBroken] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [generation, setGeneration] = useState(0);
   const retryTimerRef = useRef<number | null>(null);
 
   if (src !== seenSrc) {
     setSeenSrc(src);
-    setBroken(null);
+    setBroken(false);
+    setAttempts(0);
     setGeneration(0);
-    attemptsRef.current = 0;
   }
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function TrackArt({
     };
   }, [src]);
 
-  if (!src || broken === src) {
+  if (!src || broken) {
     return (
       <div
         className={
@@ -66,18 +66,19 @@ export function TrackArt({
       className={className}
       draggable={false}
       onError={() => {
-        if (attemptsRef.current < 2) {
-          attemptsRef.current += 1;
+        if (attempts < 2) {
+          const nextAttempt = attempts + 1;
+          setAttempts(nextAttempt);
           if (retryTimerRef.current != null) {
             window.clearTimeout(retryTimerRef.current);
           }
           retryTimerRef.current = window.setTimeout(() => {
             retryTimerRef.current = null;
             setGeneration((current) => current + 1);
-          }, 400 * attemptsRef.current);
+          }, 400 * nextAttempt);
           return;
         }
-        setBroken(src);
+        setBroken(true);
       }}
     />
   );
