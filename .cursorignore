@@ -1,0 +1,56 @@
+# Dependencies & Lockfiles (größte Token-Fresser bei Searches)
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+bun.lockb
+
+# Next.js packaged docs (huge; open only when a specific Next API is unclear)
+node_modules/next/dist/docs/
+
+# Next.js & Build Outputs
+.next/
+.next-standalone/
+out/
+dist/
+build/
+.turbo/
+.vercel/
+*.tsbuildinfo
+
+# Desktop app build output
+desktop/node_modules/
+desktop/bundle/
+desktop/dist/
+
+# Test Coverage & Caches
+coverage/
+.nyc_output/
+.jest-cache/
+.eslintcache
+
+# Frozen / huge CSS — search by selector; see .cursor/rules/css.mdc
+src/app/globals.css
+
+# Statische Assets, Medien & große Daten
+public/**/*.png
+public/**/*.jpg
+public/**/*.jpeg
+public/**/*.webp
+public/**/*.svg
+public/**/*.mp4
+public/**/*.pdf
+public/**/*.woff2
+public/essentia/
+public/dev-ui-test-library.json
+docs/screenshots/
+.tmp-screenshot/
+.data/
+**/*.sql
+**/*.csv
+
+# Logs & Environment
+*.log
+npm-debug.log*
+.env*
+!.env.example

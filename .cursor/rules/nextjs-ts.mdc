@@ -1,0 +1,10 @@
+---
+description: TypeScript and Next.js coding standards
+globs: src/**/*.{ts,tsx},app/**/*.{ts,tsx},components/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Next.js & TypeScript Standards
+- Prefer Server Components by default; add `"use client"` only when hooks, browser APIs, or event listeners are required.
+- Use strict TypeScript types; avoid `any`.
+- Keep components modular and small so future edits require minimal file context.

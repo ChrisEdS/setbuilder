@@ -2,6 +2,13 @@
 
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import {
+  Id3GenreField,
+  ID3_COLORS,
+  ID3_GENRE_CATALOG,
+  ID3_GENRE_CHIPS,
+} from "@/components/Id3GenreField";
+import { MixJoinLine } from "@/components/MixJoinLine";
+import {
   createTranslate,
   errorText,
   LocalizedError,
@@ -15,21 +22,17 @@ import {
   transitionHint,
   transitionLabel,
   type MessageKey,
-  type Translate,
 } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/react";
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   useTransition,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { createPortal } from "react-dom";
 import { ConnectionSetup } from "@/components/ConnectionSetup";
 import { FieldNoticeView, type FieldNotice } from "@/components/FieldNotice";
 import { Hint, Tip } from "@/components/Hint";
@@ -134,12 +137,7 @@ import {
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
 import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
-import {
-  decodeStoredDraft,
-  encodeStoredDraft,
-  normalizeDraftTrack,
-  uniqueIncomingDraftTracks,
-} from "@/lib/draft-codec";
+import { uniqueIncomingDraftTracks } from "@/lib/draft-codec";
 import { ActionIcon } from "@/components/ActionIcon";
 import { SourceBadge } from "@/components/SourceBadge";
 import { TrackArt } from "@/components/TrackArt";
@@ -173,7 +171,7 @@ import {
 import { openSetPdfExport } from "@/lib/export-pdf";
 import { pickStreamingMatch } from "@/lib/match-link";
 import { autoInsertAfter, swapIntoSlot } from "@/lib/replace-track";
-import { CAMELOT_CODES, camelotMusicalLabel, mixJoin, parseBpm, relationHint, trackDetailsSummary } from "@/lib/harmonic";
+import { CAMELOT_CODES, camelotMusicalLabel, parseBpm, trackDetailsSummary } from "@/lib/harmonic";
 import { REKORDBOX_COLOR_HEX } from "@/lib/rekordbox-pdb";
 import {
   alternativesPulledIntoPerformance,
@@ -250,529 +248,37 @@ import {
   trackCount,
   trackPlayedMs,
 } from "@/lib/set";
+import { LIST_DENSITY_KEY, writeLocal } from "@/lib/storage-keys";
 import {
-  DRAFT_EVENT,
-  DRAFT_STORAGE_KEY as STORAGE_KEY,
-  DRAFT_STORAGE_KEY_LEGACY,
-  DRAFT_STORAGE_KEY_V3_LEGACY,
-  LIST_DENSITY_KEY,
-  LIST_DENSITY_KEY_LEGACY,
-  readLocal,
-  SETUPS_EVENT,
-  SETUPS_STORAGE_KEY as SETUPS_KEY,
-  SETUPS_STORAGE_KEY_LEGACY,
-  writeLocal,
-} from "@/lib/storage-keys";
-
-type ListDensity = "comfortable" | "compact";
-
-function storedListDensity(): ListDensity {
-  return readLocal(LIST_DENSITY_KEY, LIST_DENSITY_KEY_LEGACY) === "compact"
-    ? "compact"
-    : "comfortable";
-}
-
-function subscribeListDensity(onChange: () => void) {
-  window.addEventListener("setbuilder-list-density", onChange);
-  return () => window.removeEventListener("setbuilder-list-density", onChange);
-}
-
-/** Title, artist, key, and BPM. Same idea as the key-path card filter. */
-function setlistMatch(track: SetTrack, needle: string): boolean {
-  const bpm = (track.bpm ?? "").trim();
-  return [track.name, track.artists.join(" "), track.keyCamelot, bpm, bpm ? `${bpm} bpm` : ""]
-    .join(" ")
-    .toLocaleLowerCase()
-    .includes(needle);
-}
-
-function MixJoinLine({
-  tracks,
-  track,
-}: {
-  tracks: SetTrack[];
-  track: SetTrack;
-}) {
-  const { t } = useI18n();
-  const index = tracks.findIndex((item) => item.id === track.id);
-  const join = index > 0 ? mixJoin(tracks[index - 1], track, t) : null;
-  if (!join) return null;
-  const className = `mix-join harm-${join.relation}`;
-  const title = relationHint(join.relation, t);
-  return (
-    <p className={className} title={title}>
-      {join.label}
-    </p>
-  );
-}
-
-type SearchTrack = {
-  id: string;
-  name: string;
-  uri: string;
-  durationMs: number;
-  artists: string[];
-  album: string;
-  imageUrl: string | null;
-  externalUrl: string;
-  source?: "spotify" | "tidal" | "soundcloud" | "beatport" | "manual";
-};
-
-/** Brief duration in minutes: a short warm-up up to an all-nighter. */
-const MIN_DURATION = 20;
-const MAX_DURATION = 480;
-
-type SavedSetup = {
-  id: string;
-  name: string;
-  savedAt: string;
-  draft: SetDraft;
-};
-
-let cachedRaw: string | null | undefined;
-let cachedDraft: SetDraft = DEFAULT_SET;
-/** Whether the last draft write reached storage (quota, private mode …). */
-let draftPersisted = true;
-
-function normalizeTrack(track: SetTrack): SetTrack {
-  return normalizeDraftTrack(track) ?? track;
-}
-
-function readStoredDraft(): SetDraft {
-  // Storage refused the last write: the session copy is the truth.
-  if (!draftPersisted) return cachedDraft;
-  try {
-    const raw =
-      readLocal(STORAGE_KEY, DRAFT_STORAGE_KEY_LEGACY) ??
-      localStorage.getItem(DRAFT_STORAGE_KEY_V3_LEGACY);
-    if (raw === cachedRaw) return cachedDraft;
-    cachedRaw = raw;
-    if (!raw) {
-      cachedDraft = DEFAULT_SET;
-      return cachedDraft;
-    }
-    const parsed = decodeStoredDraft(raw);
-    if (!parsed) {
-      cachedDraft = DEFAULT_SET;
-      return cachedDraft;
-    }
-    cachedDraft = parsed;
-    const cleanRaw = JSON.stringify(cachedDraft);
-    if (cleanRaw !== raw) {
-      writeLocal(STORAGE_KEY, cleanRaw);
-      cachedRaw = cleanRaw;
-    }
-    return cachedDraft;
-  } catch {
-    cachedDraft = DEFAULT_SET;
-    return cachedDraft;
-  }
-}
-
-function subscribeDraft(onStoreChange: () => void) {
-  const handler = () => onStoreChange();
-  window.addEventListener("storage", handler);
-  window.addEventListener(DRAFT_EVENT, handler);
-  return () => {
-    window.removeEventListener("storage", handler);
-    window.removeEventListener(DRAFT_EVENT, handler);
-  };
-}
-
-type AuthNote = { status: "ok" | "error"; code: string };
-
-// Only the raw result of the OAuth return is cached; the text is made at render time in the current language.
-let authNoteCache: AuthNote | null | undefined;
-
-function readAuthNote(): AuthNote | null {
-  if (authNoteCache !== undefined) return authNoteCache;
-  const params = new URLSearchParams(window.location.search);
-  const auth = params.get("auth");
-  if (auth === "ok") {
-    authNoteCache = { status: "ok", code: "" };
-  } else if (auth === "error") {
-    authNoteCache = { status: "error", code: params.get("message") || "" };
-  } else {
-    authNoteCache = null;
-  }
-  return authNoteCache;
-}
-
-function authFailureText(code: string, t: Translate): string {
-  if (!code) return t("builder.auth.spotifyFailed", { message: t("common.unknown") });
-  if (code === "invalid_state") return t("builder.auth.invalidState");
-  if (code === "tidal_state") return t("builder.auth.tidalState");
-  if (code.startsWith("tidal_")) {
-    return t("builder.auth.tidalFailed", { error: code.slice("tidal_".length) });
-  }
-  return t("builder.auth.spotifyFailed", { message: code });
-}
-
-function authNoteText(note: AuthNote, t: Translate): string {
-  return note.status === "ok" ? t("builder.auth.ok") : authFailureText(note.code, t);
-}
-
-const EMPTY_SETUPS: SavedSetup[] = [];
-let setupsRaw: string | null = null;
-let setupsSnap: SavedSetup[] = EMPTY_SETUPS;
-
-function readSetupsSnapshot(): SavedSetup[] {
-  let raw = "[]";
-  try {
-    raw = readLocal(SETUPS_KEY, SETUPS_STORAGE_KEY_LEGACY) || "[]";
-  } catch {
-    // storage blocked: no saved setups
-  }
-  if (raw === setupsRaw) return setupsSnap;
-  setupsRaw = raw;
-  try {
-    const parsed = JSON.parse(raw) as SavedSetup[];
-    setupsSnap = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    setupsSnap = [];
-  }
-  return setupsSnap;
-}
-
-function subscribeSetups(onStoreChange: () => void) {
-  window.addEventListener(SETUPS_EVENT, onStoreChange);
-  return () => window.removeEventListener(SETUPS_EVENT, onStoreChange);
-}
-
-function writeSetups(setups: SavedSetup[]): boolean {
-  const raw = JSON.stringify(setups);
-  let stored = true;
-  try {
-    writeLocal(SETUPS_KEY, raw);
-  } catch {
-    stored = false;
-  }
-  // The list follows the change either way; the caller says when it did not persist.
-  setupsRaw = raw;
-  setupsSnap = setups;
-  window.dispatchEvent(new Event(SETUPS_EVENT));
-  return stored;
-}
-
-function persistDraft(draft: SetDraft) {
-  const raw = encodeStoredDraft(draft);
-  try {
-    writeLocal(STORAGE_KEY, raw);
-    draftPersisted = true;
-  } catch {
-    // The set keeps working for this session; the UI is told below.
-    draftPersisted = false;
-  }
-  cachedRaw = raw;
-  cachedDraft = draft;
-  window.dispatchEvent(new Event(DRAFT_EVENT));
-}
-
-type NoticeScope =
-  | "connect"
-  | "settings"
-  | "library"
-  | "crate"
-  | "playlist"
-  | "beatport"
-  | "export";
-
-/** Skip status paints that would redraw the whole page on every file. */
-function shouldPaint(stamp: { at: number }, final: boolean): boolean {
-  const now = Date.now();
-  if (!final && now - stamp.at < 400) return false;
-  stamp.at = now;
-  return true;
-}
-
-
-const ID3_COLORS = [
-  { id: 1, key: "library.filter.color.pink" },
-  { id: 2, key: "library.filter.color.red" },
-  { id: 3, key: "library.filter.color.orange" },
-  { id: 4, key: "library.filter.color.yellow" },
-  { id: 5, key: "library.filter.color.green" },
-  { id: 6, key: "library.filter.color.aqua" },
-  { id: 7, key: "library.filter.color.blue" },
-  { id: 8, key: "library.filter.color.purple" },
-] as const;
-
-/** One-click genre chips — names rekordbox already uses in most DJ crates. */
-const ID3_GENRE_CHIPS = [
-  "House",
-  "Tech House",
-  "Bounce",
-  "Techno",
-  "Melodic Techno",
-  "Deep House",
-  "Organic House",
-  "Downtempo",
-  "Progressive House",
-  "Trance",
-  "Drum & Bass",
-  "Afro House",
-  "Indie Dance",
-  "Hard Techno",
-] as const;
-
-const ID3_GENRE_CATALOG = [
-  ...ID3_GENRE_CHIPS,
-  "Ambient",
-  "Breaks",
-  "Disco",
-  "Dubstep",
-  "Electronica",
-  "Garage",
-  "Hip Hop",
-  "Jazz",
-  "Melodic House",
-  "Minimal",
-  "Peak Time Techno",
-  "Pop",
-  "R&B",
-  "Soul",
-] as const;
-
-function Id3GenreField({
-  value,
-  suggestions,
-  ariaLabel,
-  placeholder,
-  onChange,
-}: {
-  value: string;
-  suggestions: readonly string[];
-  ariaLabel: string;
-  placeholder: string;
-  onChange: (value: string) => void;
-}) {
-  const listId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
-  const query = value.trim().toLowerCase();
-  const matches = useMemo(() => {
-    if (!query) return [...suggestions];
-    const exact = suggestions.some((name) => name.toLowerCase() === query);
-    if (exact) return [...suggestions];
-    return suggestions.filter((name) => name.toLowerCase().includes(query));
-  }, [query, suggestions]);
-  const showMenu = open && matches.length > 0 && box != null;
-
-  function placeFrom(el: HTMLElement) {
-    const rect = el.getBoundingClientRect();
-    const width = Math.min(18 * 16, Math.max(rect.width, 11 * 16));
-    const height = Math.min(Math.max(matches.length, 1), 8) * 28 + 8;
-    const gap = 4;
-    const below = rect.bottom + gap;
-    const top =
-      window.innerHeight - below < height && rect.top - gap - height > 8
-        ? rect.top - gap - height
-        : below;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    setBox({ top, left, width });
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onMove = () => {
-      const el = inputRef.current;
-      if (el) placeFrom(el);
-    };
-    window.addEventListener("resize", onMove);
-    window.addEventListener("scroll", onMove, true);
-    return () => {
-      window.removeEventListener("resize", onMove);
-      window.removeEventListener("scroll", onMove, true);
-    };
-  }, [open, matches.length]);
-
-  function pick(name: string) {
-    onChange(name);
-    setOpen(false);
-  }
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        role="combobox"
-        aria-expanded={showMenu}
-        aria-controls={showMenu ? listId : undefined}
-        aria-autocomplete="list"
-        aria-activedescendant={
-          showMenu && matches[active] ? `${listId}-opt-${active}` : undefined
-        }
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        aria-label={ariaLabel}
-        onFocus={(event) => {
-          setActive(0);
-          setOpen(true);
-          placeFrom(event.currentTarget);
-        }}
-        onClick={(event) => {
-          setOpen(true);
-          placeFrom(event.currentTarget);
-        }}
-        onChange={(event) => {
-          onChange(event.target.value);
-          setActive(0);
-          setOpen(true);
-          placeFrom(event.currentTarget);
-        }}
-        onBlur={() => setOpen(false)}
-        onKeyDown={(event) => {
-          if (matches.length === 0) return;
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setOpen(true);
-            setActive((index) => Math.min(matches.length - 1, open ? index + 1 : 0));
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            setOpen(true);
-            setActive((index) => Math.max(0, index - 1));
-          } else if (event.key === "Enter" && open) {
-            event.preventDefault();
-            const name = matches[active];
-            if (name) pick(name);
-          } else if (event.key === "Escape") {
-            setOpen(false);
-          }
-        }}
-      />
-      {showMenu
-        ? createPortal(
-            <ul
-              id={listId}
-              className="id3-genre-suggest"
-              role="listbox"
-              aria-label={ariaLabel}
-              style={{
-                position: "fixed",
-                zIndex: 200,
-                top: box.top,
-                left: box.left,
-                width: box.width,
-                maxHeight: "12.5rem",
-                margin: 0,
-                padding: "0.2rem 0",
-                overflowX: "hidden",
-                overflowY: "auto",
-                listStyle: "none",
-                background: "#161616",
-                color: "#f4f4f4",
-                border: "1px solid rgba(255, 255, 255, 0.16)",
-                borderRadius: 8,
-                boxShadow: "0 14px 32px rgba(0, 0, 0, 0.5)",
-                boxSizing: "border-box",
-              }}
-              onMouseDown={(event) => event.preventDefault()}
-            >
-              {matches.map((name, index) => (
-                <li key={name} role="presentation" style={{ margin: 0, padding: 0 }}>
-                  <button
-                    type="button"
-                    id={`${listId}-opt-${index}`}
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={index === active}
-                    className={
-                      "id3-genre-suggest-item" + (index === active ? " is-active" : "")
-                    }
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      margin: 0,
-                      padding: "0.28rem 0.65rem",
-                      border: 0,
-                      borderRadius: 0,
-                      background: index === active ? "#2c2c2c" : "transparent",
-                      color: "#f4f4f4",
-                      fontFamily: "inherit",
-                      fontSize: "0.75rem",
-                      fontWeight: 400,
-                      letterSpacing: "inherit",
-                      lineHeight: 1.3,
-                      textAlign: "left",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      cursor: "pointer",
-                    }}
-                    onMouseEnter={() => setActive(index)}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      pick(name);
-                    }}
-                  >
-                    {name}
-                  </button>
-                </li>
-              ))}
-            </ul>,
-            document.body,
-          )
-        : null}
-    </>
-  );
-}
-
-function historyLibraryRows(sets: RekordboxStickSet[]): LibraryRow[] {
-  const rows: LibraryRow[] = [];
-  for (const set of sets) {
-    if (set.kind !== "history") continue;
-    for (const track of set.tracks) {
-      rows.push({
-        artist: track.artist,
-        title: track.title,
-        key: track.keyCamelot || track.keyRaw,
-        bpm: track.bpm,
-        energy: track.energyLevel,
-        rating: track.rating,
-        color: track.color,
-        genre: track.genre,
-        comment: track.comment,
-        stick: track,
-      });
-    }
-  }
-  return rows;
-}
-
-function poolOffer(count: number, performanceCount: number): PoolOffer {
-  if (count < 2) return { ready: false, reason: "missing" };
-  if (count <= performanceCount) return { ready: false, reason: "small" };
-  return { ready: true, count };
-}
-
-function moveTab<T extends string>(
-  event: ReactKeyboardEvent<HTMLElement>,
-  ids: readonly T[],
-  current: T,
-  select: (id: T) => void,
-) {
-  const key = event.key;
-  if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") {
-    return;
-  }
-  event.preventDefault();
-  const index = Math.max(0, ids.indexOf(current));
-  const nextIndex =
-    key === "Home"
-      ? 0
-      : key === "End"
-        ? ids.length - 1
-        : key === "ArrowRight"
-          ? (index + 1) % ids.length
-          : (index - 1 + ids.length) % ids.length;
-  select(ids[nextIndex]);
-  const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-  buttons[nextIndex]?.focus();
-}
+  isDraftPersisted,
+  normalizeTrack,
+  persistDraft,
+  readStoredDraft,
+  subscribeDraft,
+} from "@/lib/set-builder-draft";
+import {
+  EMPTY_SETUPS,
+  readSetupsSnapshot,
+  subscribeSetups,
+  writeSetups,
+  type SavedSetup,
+} from "@/lib/set-builder-setups";
+import {
+  authNoteText,
+  historyLibraryRows,
+  MAX_DURATION,
+  MIN_DURATION,
+  moveTab,
+  poolOffer,
+  readAuthNote,
+  setlistMatch,
+  shouldPaint,
+  storedListDensity,
+  subscribeListDensity,
+  type ListDensity,
+  type NoticeScope,
+  type SearchTrack,
+} from "@/components/set-builder-helpers";
 
 export function SetBuilder() {
   const { t } = useI18n();
@@ -1118,7 +624,7 @@ export function SetBuilder() {
 
   const persisted = useSyncExternalStore(
     subscribeDraft,
-    () => draftPersisted,
+    () => isDraftPersisted(),
     () => true,
   );
 

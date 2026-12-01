@@ -1,0 +1,11 @@
+---
+description: Edit i18n message catalogs without loading whole dictionaries
+globs: src/lib/i18n/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# i18n catalogs
+
+- Do not read entire message files (`messages/builder.ts`, `library.ts`, …). Search for the exact key (`rg 'builder\.row\.why' src/lib/i18n`) and edit only that entry.
+- Keep DE/EN pairs in sync for the same key; change no neighboring keys.
+- Prefer adding keys next to related ones instead of reshuffling catalogs.

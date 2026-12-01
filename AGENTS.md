@@ -8,4 +8,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-New SETBUILDER visual rules belong in `src/app/ui-system.css`. Leave `src/app/globals.css` frozen unless a bug cannot be fixed in the UI system file.
+New SETBUILDER visual rules belong in `src/app/ui-system.css`. Leave `src/app/globals.css` frozen unless a bug cannot be fixed in the UI system file. Search CSS by selector; do not load whole stylesheets.

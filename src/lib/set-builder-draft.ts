@@ -1,0 +1,82 @@
+import {
+  decodeStoredDraft,
+  encodeStoredDraft,
+  normalizeDraftTrack,
+} from "@/lib/draft-codec";
+import {
+  DRAFT_EVENT,
+  DRAFT_STORAGE_KEY as STORAGE_KEY,
+  DRAFT_STORAGE_KEY_LEGACY,
+  DRAFT_STORAGE_KEY_V3_LEGACY,
+  readLocal,
+  writeLocal,
+} from "@/lib/storage-keys";
+import { DEFAULT_SET, type SetDraft, type SetTrack } from "@/lib/set";
+
+let cachedRaw: string | null | undefined;
+let cachedDraft: SetDraft = DEFAULT_SET;
+/** Whether the last draft write reached storage (quota, private mode …). */
+let draftPersisted = true;
+
+export function normalizeTrack(track: SetTrack): SetTrack {
+  return normalizeDraftTrack(track) ?? track;
+}
+
+export function isDraftPersisted(): boolean {
+  return draftPersisted;
+}
+
+export function readStoredDraft(): SetDraft {
+  // Storage refused the last write: the session copy is the truth.
+  if (!draftPersisted) return cachedDraft;
+  try {
+    const raw =
+      readLocal(STORAGE_KEY, DRAFT_STORAGE_KEY_LEGACY) ??
+      localStorage.getItem(DRAFT_STORAGE_KEY_V3_LEGACY);
+    if (raw === cachedRaw) return cachedDraft;
+    cachedRaw = raw;
+    if (!raw) {
+      cachedDraft = DEFAULT_SET;
+      return cachedDraft;
+    }
+    const parsed = decodeStoredDraft(raw);
+    if (!parsed) {
+      cachedDraft = DEFAULT_SET;
+      return cachedDraft;
+    }
+    cachedDraft = parsed;
+    const cleanRaw = JSON.stringify(cachedDraft);
+    if (cleanRaw !== raw) {
+      writeLocal(STORAGE_KEY, cleanRaw);
+      cachedRaw = cleanRaw;
+    }
+    return cachedDraft;
+  } catch {
+    cachedDraft = DEFAULT_SET;
+    return cachedDraft;
+  }
+}
+
+export function subscribeDraft(onStoreChange: () => void) {
+  const handler = () => onStoreChange();
+  window.addEventListener("storage", handler);
+  window.addEventListener(DRAFT_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(DRAFT_EVENT, handler);
+  };
+}
+
+export function persistDraft(draft: SetDraft) {
+  const raw = encodeStoredDraft(draft);
+  try {
+    writeLocal(STORAGE_KEY, raw);
+    draftPersisted = true;
+  } catch {
+    // The set keeps working for this session; the UI is told below.
+    draftPersisted = false;
+  }
+  cachedRaw = raw;
+  cachedDraft = draft;
+  window.dispatchEvent(new Event(DRAFT_EVENT));
+}
