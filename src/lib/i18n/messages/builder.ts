@@ -59,7 +59,7 @@ const de = {
   "builder.ready.filesAck": "{count} Titel ohne Datei in dieser Sitzung.",
   "builder.ready.reselectStick": "Stick-Ordner erneut wählen",
   "builder.ready.reselectStickTip":
-    "Denselben Ordner wählen, von dem das Set kommt — dann sind die Dateien wieder in der Sitzung.",
+    "Denselben Stick verbinden, von dem das Set kommt — in der Live-App den Volume-Stick, sonst denselben Ordner.",
   "builder.ready.reselectStickBusy": "Lese den Stick…",
   "builder.ready.keys": "{count} Titel ohne Key.",
   "builder.ready.energy": "{count} Titel ohne Energie.",
@@ -987,7 +987,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.ready.filesAck": "{count} tracks have no file in this session.",
   "builder.ready.reselectStick": "Choose stick folder again",
   "builder.ready.reselectStickTip":
-    "Pick the same folder the set came from — then the files are back in this session.",
+    "Reconnect the same stick the set came from — the volume in the Live app, or the same folder otherwise.",
   "builder.ready.reselectStickBusy": "Reading the stick…",
   "builder.ready.keys": "{count} tracks have no key.",
   "builder.ready.energy": "{count} tracks have no energy.",

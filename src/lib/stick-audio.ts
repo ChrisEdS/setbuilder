@@ -289,6 +289,20 @@ export function stickFileInSession(filePath: string): boolean {
   return Boolean(lookupRemembered(path, stickAudioBaseName(path), "any"));
 }
 
+/**
+ * Gig-ready / write gate: session File blobs, or a Live desktop volume that
+ * serves audio by path (hydrateStickMedia is intentionally a no-op there).
+ */
+export function stickFileAvailableForGig(
+  filePath: string,
+  options: { stickReady: boolean; desktopVolume: boolean },
+): boolean {
+  const path = filePath.trim();
+  if (!path) return false;
+  if (stickFileInSession(path)) return true;
+  return options.stickReady && options.desktopVolume;
+}
+
 function findRememberedFile(
   filePath: string,
   filename: string,
