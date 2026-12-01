@@ -433,19 +433,20 @@ export function rehydrateStickCovers(draft: SetDraft, library: StickTrack[]): Se
 
 /**
  * Cover for a rekordbox artwork path.
- * A folder pick wins when that JPEG is already in memory. Otherwise the saved
- * Pioneer volume is served by the local artwork route — a directory handle is
- * not an image URL the page can request. `volumeName` is for tests.
+ * A saved Pioneer volume uses the local artwork route — it survives server
+ * restarts and revoked blob URLs. Folder picks (no volume name) still use the
+ * JPEG already in memory. `volumeName` is for tests.
  */
 export function coverUrl(artworkPath: string | undefined, volumeName?: string | null): string | null {
   if (!artworkPath) return null;
+  const volume = volumeName === undefined ? readSavedVolumeName() : volumeName;
+  if (volume) {
+    const viaVolume = volumeArtworkUrl(volume, artworkPath);
+    if (viaVolume) return viaVolume;
+  }
   // Prefer the larger _m variant (a1_m.jpg), fall back to the 80px original.
   const large = artworkPath.replace(/(\.[a-z]+)$/i, "_m$1");
-  const remembered = stickArtworkUrl(large) || stickArtworkUrl(artworkPath);
-  if (remembered) return remembered;
-  const volume = volumeName === undefined ? readSavedVolumeName() : volumeName;
-  if (!volume) return null;
-  return volumeArtworkUrl(volume, artworkPath);
+  return stickArtworkUrl(large) || stickArtworkUrl(artworkPath);
 }
 
 /** file path → cover URL for stick tracks that actually have an artwork path. */
