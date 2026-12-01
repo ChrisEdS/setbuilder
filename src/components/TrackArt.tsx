@@ -25,13 +25,18 @@ export function TrackArt({
   const src = url?.trim() || null;
   const [broken, setBroken] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
+  const [seenSrc, setSeenSrc] = useState(src);
   const attemptsRef = useRef(0);
   const retryTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    attemptsRef.current = 0;
+  if (src !== seenSrc) {
+    setSeenSrc(src);
     setBroken(null);
     setGeneration(0);
+    attemptsRef.current = 0;
+  }
+
+  useEffect(() => {
     return () => {
       if (retryTimerRef.current != null) {
         window.clearTimeout(retryTimerRef.current);
