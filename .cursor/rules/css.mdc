@@ -1,0 +1,26 @@
+---
+description: Token-saving CSS workflow and class map for SETBUILDER
+globs: src/app/**/*.css,src/**/*.css
+alwaysApply: false
+---
+
+# CSS rules (token-saving)
+
+- Never open `globals.css` or `ui-system.css` whole. Search by selector (`rg '\.classname' src/app`) and read only the matching line range.
+- New SETBUILDER visual rules go in `src/app/ui-system.css`. Leave `src/app/globals.css` frozen unless a bug cannot be fixed in the UI system file.
+- Prefer editing the smallest matching rule block; do not reformat or rewrite large CSS regions.
+
+## Class roots (where to search)
+
+| Prefix | Area |
+|---|---|
+| `set-`, `builder-`, `hero-` | Shell / hero / builder chrome |
+| `crate-`, `role-`, `phase-`, `planb-` | Role crates & phases |
+| `library-`, `search-`, `result-` | Library browser |
+| `stick-`, `setup-`, `setups-` | Stick import / connection |
+| `timeline-`, `track-`, `harm-`, `harmonic-`, `curve-`, `energy-` | Setlist / key / energy path |
+| `preview-`, `deck-`, `overlap-`, `join-` | Preview / join deck |
+| `replace-`, `guide-`, `id3-`, `gig-` | Menus / drawers / tags / export |
+| `explain-`, `panel-`, `btn-`, `tip-`, `banner-` | Shared chrome |
+
+`ui-system.css` mostly scopes under `.set-shell …` and `.preview-…`.

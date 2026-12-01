@@ -1,0 +1,16 @@
+---
+description: Core workflow and token-saving guidelines for this Next.js project
+alwaysApply: true
+---
+
+# Project & Workflow Rules
+- Stack: TypeScript, Next.js (App Router), React. App code lives under `src/`.
+- Be concise in explanations. Output only relevant code diffs or changed sections unless asked for full files.
+- Before reading multiple files, check the directory structure first and read only targeted files or line ranges.
+- Never run `npm run build` just to check types. Run `npx tsc --noEmit` instead.
+- When running tests or linters, execute them ONLY on modified files with minimal output. Do not run the full suite unless asked.
+  - Tests use the Node test runner (not Vitest): `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=DEP0205 --import ./scripts/test-register.mjs --test --test-reporter=dot <file.test.ts>`
+  - Lint: `npx eslint <file>`
+- Do not modify or read lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`).
+- Do not read `node_modules/next/dist/docs/` for routine app changes. Only open a specific guide there when an API, convention, or deprecation in this Next.js version is unclear.
+- Prefer `@path` plus a line range over loading giant files (`SetBuilder.tsx`, CSS, i18n catalogs) whole.
