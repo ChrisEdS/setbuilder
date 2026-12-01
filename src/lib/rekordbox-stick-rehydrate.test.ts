@@ -129,7 +129,12 @@ test("rehydrateStickCovers uses Collection artwork files, not the MP3 path", () 
     }),
   ]);
   assert.ok(next.tracks[0].imageUrl?.startsWith("blob:"));
-  assert.ok(coverUrl("/PIONEER/Artwork/00001/a1.jpg", "LE_BACKUP")?.startsWith("blob:"));
+  // A named volume prefers the stable artwork route over an in-memory blob.
+  assert.equal(
+    coverUrl("/PIONEER/Artwork/00001/a1.jpg", "LE_BACKUP"),
+    "/api/desktop/artwork?name=LE_BACKUP&path=PIONEER%2FArtwork%2F00001%2Fa1.jpg",
+  );
+  assert.ok(coverUrl("/PIONEER/Artwork/00001/a1.jpg", null)?.startsWith("blob:"));
   rememberStickFiles([]);
 });
 

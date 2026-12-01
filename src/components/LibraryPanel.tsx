@@ -26,6 +26,7 @@ import { rankFitsAfter } from "@/lib/replace-track";
 import { Tip } from "@/components/Hint";
 import { RekordboxStick, type StickStatusSlice } from "@/components/RekordboxStick";
 import { StickReloadBanner } from "@/components/StickReloadBanner";
+import { TrackArt } from "@/components/TrackArt";
 import { REKORDBOX_COLOR_HEX } from "@/lib/rekordbox-pdb";
 import type { RekordboxStickSet } from "@/lib/rekordbox-stick";
 import {
@@ -147,23 +148,12 @@ function playlistPickerLabels(rows: LibraryRow[]): string[] {
 
 /** Stick cover between play and title. Missing art keeps the setlist note tile. */
 function LibraryRowCover({ artworkPath }: { artworkPath?: string }) {
-  const url = coverUrl(artworkPath);
-  const [broken, setBroken] = useState<string | null>(null);
-  if (!url || broken === url) {
-    return <span className="library-row-cover art-fallback sm" aria-hidden="true" />;
-  }
   return (
-    // Blob URLs from the stick folder; next/image cannot load them.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <TrackArt
+      url={coverUrl(artworkPath)}
+      size={28}
       className="library-row-cover"
-      src={url}
-      alt=""
-      width={28}
-      height={28}
-      draggable={false}
-      decoding="async"
-      onError={() => setBroken(url)}
+      fallbackClassName="library-row-cover art-fallback sm"
     />
   );
 }
