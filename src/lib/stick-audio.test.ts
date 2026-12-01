@@ -10,6 +10,7 @@ import {
   rememberStickFiles,
   stickArtworkUrl,
   stickAudioUrl,
+  stickFileAvailableForGig,
   stickFileCount,
   stickFileInSession,
   type StickFileRef,
@@ -61,4 +62,37 @@ test("addRememberedStickFiles keeps audio already in the session", () => {
   assert.ok(stickArtworkUrl("/PIONEER/Artwork/00005/a90_m.jpg")?.startsWith("blob:"));
   forgetStickFiles();
   assert.equal(getStickMediaEpoch(), mediaEpoch + 1);
+});
+
+test("stickFileAvailableForGig accepts desktop volume paths without session Files", () => {
+  forgetStickFiles();
+  assert.equal(
+    stickFileAvailableForGig("/Contents/Night Drive.mp3", {
+      stickReady: true,
+      desktopVolume: true,
+    }),
+    true,
+  );
+  assert.equal(
+    stickFileAvailableForGig("/Contents/Night Drive.mp3", {
+      stickReady: true,
+      desktopVolume: false,
+    }),
+    false,
+  );
+  assert.equal(
+    stickFileAvailableForGig("", { stickReady: true, desktopVolume: true }),
+    false,
+  );
+  const mp3 = fileWithPath("Night Drive.mp3", "Contents/Night Drive.mp3", [0xff, 0xfb, 1]);
+  rememberStickFiles([mp3]);
+  assert.equal(
+    stickFileAvailableForGig("/Contents/Night Drive.mp3", {
+      stickReady: false,
+      desktopVolume: false,
+    }),
+    true,
+  );
+  assert.equal(stickFileInSession("/Contents/Night Drive.mp3"), true);
+  forgetStickFiles();
 });

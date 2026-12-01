@@ -95,15 +95,16 @@ import {
   subscribeStickHandle,
   type PersistableDir,
 } from "@/lib/stick-session";
-import { desktopVolumeName, savedVolumeHandle } from "@/lib/stick-volume-client";
+import { desktopVolumeName, savedVolumeHandle, saveVolumeName } from "@/lib/stick-volume-client";
 import { probeStickAlive } from "@/lib/stick-alive";
 import {
   getStickFilesEpoch,
   rememberStickFiles,
   stickFileCount,
-  stickFileInSession,
+  stickFileAvailableForGig,
   subscribeStickFiles,
 } from "@/lib/stick-audio";
+import { isSafeVolumeName } from "@/lib/stick-volumes";
 import {
   applyCoverUrls,
   applyEnergyLevels,
@@ -368,6 +369,8 @@ export function SetBuilder() {
     analyzingEnergy || workQueue.energyBusy;
   const setEnergyCoverage = stickEnergyCoverage(draft.tracks);
   const [stickReady, setStickReady] = useState(false);
+  /** Bumps after gig-ready stick reselect so checks re-read volume handles. */
+  const [stickAccessTick, setStickAccessTick] = useState(0);
   const [stickLostOpen, setStickLostOpen] = useState(false);
   const stickLostOpenRef = useRef(false);
   stickLostOpenRef.current = stickLostOpen;
@@ -2102,6 +2105,17 @@ export function SetBuilder() {
     // Epoch bumps after rememberStickFiles / hydrateStickMedia; keep it read so
     // fileInSession results refresh when the session store changes.
     void stickFilesEpoch;
+    void stickHandleEpoch;
+    void stickAccessTick;
+    const root =
+      savedVolumeHandle() ??
+      (stickRootRef.current as PersistableDir | null);
+    // Live desktop volumes skip hydrateStickMedia; paths are served by the API.
+    const desktopVolume = Boolean(
+      savedVolumeHandle() ||
+        (root &&
+          (desktopVolumeName(root) || isSafeVolumeName(root.name ?? ""))),
+    );
     return pendingTake
       ? assessGigReady({
           tracks: draft.tracks,
@@ -2111,11 +2125,23 @@ export function SetBuilder() {
               : pendingTake === "xml" || pendingTake === "m3u"
                 ? "desk"
                 : "booth",
-          fileInSession: stickFileInSession,
+          fileInSession: (filePath) =>
+            stickFileAvailableForGig(filePath, {
+              stickReady,
+              desktopVolume,
+            }),
           health: stickHealth,
         })
       : [];
-  }, [pendingTake, draft.tracks, stickHealth, stickFilesEpoch]);
+  }, [
+    pendingTake,
+    draft.tracks,
+    stickHealth,
+    stickFilesEpoch,
+    stickHandleEpoch,
+    stickReady,
+    stickAccessTick,
+  ]);
 
   /** Re-pick the stick folder so gig-ready file paths match this session again. */
   async function reselectStickForGigReady() {
@@ -2128,12 +2154,21 @@ export function SetBuilder() {
     await enqueueWork(
       async () => {
         const stick = await readStickFromHandle(handle);
-        await hydrateStickMedia(handle, mediaPathsForDraft(draft, stick.library));
+        const hydrated = await hydrateStickMedia(
+          handle,
+          mediaPathsForDraft(draft, stick.library),
+        );
+        // hydrateStickMedia is a no-op for Pioneer volume names; keep the
+        // Live volume handle so gig-ready can treat paths as available.
+        if (!hydrated && isSafeVolumeName(handle.name ?? "")) {
+          saveVolumeName(handle.name.trim());
+        }
         setLibraryRows(stickLibraryRows(stick.library, stick.sets));
         adoptStickSets(stick.sets);
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         setStickReady(true);
+        setStickAccessTick((tick) => tick + 1);
       },
       {
         operation: "stick-reconnect",

@@ -45,6 +45,17 @@ test("stick write blocks when a performance file is not in the session", () => {
   assert.equal(gigReadyBlocks(checks), true);
 });
 
+test("stick write continues when the Live volume supplies paths without session Files", () => {
+  const checks = ready({
+    action: "stick",
+    tracks: [track({ filePath: "/Contents/a.mp3" }), track({ filePath: "/Contents/b.mp3" })],
+    // Same predicate SetBuilder uses for a connected desktop volume.
+    fileInSession: (path) => Boolean(path.trim()),
+  });
+  assert.equal(checks.find((item) => item.id === "files"), undefined);
+  assert.equal(gigReadyBlocks(checks), false);
+});
+
 test("booth and desk exports only acknowledge missing files", () => {
   for (const action of ["booth", "desk"] as const) {
     const checks = ready({
