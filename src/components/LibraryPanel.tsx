@@ -20,10 +20,22 @@ import {
 } from "@/lib/key-import";
 import { parseRekordboxFile } from "@/lib/rekordbox";
 import { enqueueWork } from "@/lib/work-queue";
-import { CAMELOT_CODES } from "@/lib/harmonic";
+import { CAMELOT_CODES, camelotColor } from "@/lib/harmonic";
 import { boundOf, matchesLibraryFilter } from "@/lib/library-filter";
 import { rankFitsAfter } from "@/lib/replace-track";
 import { Tip } from "@/components/Hint";
+import { StructureMiniWave } from "@/components/PhraseMap";
+import { collapsePhraseBands, type PhraseBand } from "@/lib/phrase-map";
+import { learnMagicRules } from "@/lib/magic-cue";
+import { setLearnedMagicRules } from "@/lib/magic-preset-store";
+import { queuePreviewSeekMs } from "@/lib/preview-seek";
+import { toTrackCues } from "@/lib/anlz-cues";
+import {
+  readRememberedBeatGrid,
+  readRememberedHotCues,
+  readRememberedPhrases,
+  rekordboxTrackId,
+} from "@/lib/stick-cues";
 import { RekordboxStick, type StickStatusSlice } from "@/components/RekordboxStick";
 import { StickReloadBanner } from "@/components/StickReloadBanner";
 import { TrackArt } from "@/components/TrackArt";
@@ -108,6 +120,49 @@ const EXAMPLE = `Artist,Title,Key,BPM
 Floating Points,Ratio - Edit,8A,122
 Kleintierschaukel,Motomia,9A,118
 Crussen,Breakfast in the Hut,Am,120`;
+
+function stickPdbId(stick: StickTrack | undefined): number {
+  if (!stick) return 0;
+  const numbered = Number(stick.id);
+  if (Number.isFinite(numbered) && numbered > 0) return numbered;
+  return rekordboxTrackId({ id: stick.id, uri: stick.filePath }) ?? 0;
+}
+
+function formatRowTime(ms: number): string {
+  if (!(ms > 0)) return "—";
+  const total = Math.round(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function LibraryRowStructure({
+  row,
+  onJump,
+}: {
+  row: LibraryRow;
+  onJump?: (timeMs: number) => void;
+}) {
+  const [bands, setBands] = useState<PhraseBand[] | null>(null);
+  const filePath = row.stick?.filePath ?? "";
+  const stickId = row.stick?.id ?? "";
+  const pdbId = stickPdbId(row.stick);
+  useEffect(() => {
+    let cancel = false;
+    if (!filePath) return;
+    void (async () => {
+      const beats = await readRememberedBeatGrid(pdbId, filePath).catch(() => null);
+      if (cancel || !beats?.length) return;
+      const phrases = await readRememberedPhrases(pdbId, beats, filePath).catch(() => null);
+      if (cancel || !phrases?.length) return;
+      setBands(collapsePhraseBands(phrases, beats));
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [filePath, stickId, pdbId]);
+  return <StructureMiniWave bands={bands ?? []} durationMs={row.stick?.durationMs ?? 0} onJump={onJump} />;
+}
 
 /** Fills `{name}` placeholders of a translated text with elements (code, strong …). */
 function rich(text: string, parts: Record<string, ReactNode>): ReactNode[] {
@@ -227,6 +282,8 @@ export function LibraryBrowser({
   const [atDraft, setAtDraft] = useState<string | null>(null);
   const [addPhase, setAddPhase] = useState<SetPhaseId>("open");
   const [addRole, setAddRole] = useState<TrackRole>("groove");
+  const [learnNote, setLearnNote] = useState<string | null>(null);
+  const [learnBusy, setLearnBusy] = useState(false);
   const setSongs = performanceTracks(draft.tracks);
   const songInSet = (id: string | null | undefined) =>
     Boolean(id && setSongs.some((track) => track.id === id));
@@ -237,6 +294,44 @@ export function LibraryBrowser({
   const afterIndex = afterTrack ? setSongs.findIndex((track) => track.id === afterTrack.id) : -1;
   const afterShown =
     afterDraft ?? (afterTrack && afterIndex >= 0 ? trackPlaceLabel(afterTrack, afterIndex) : "");
+
+  async function learnMagicFromPlaylist() {
+    if (!playlistFilter || learnBusy) return;
+    setLearnBusy(true);
+    setLearnNote(t("crates.player.magicBusy"));
+    try {
+      const pool = rows.filter((row) =>
+        (row.playlists ?? []).some((name) => name === playlistFilter || name.endsWith(` / ${playlistFilter}`)),
+      );
+      const loaded = await Promise.all(
+        pool.map(async (row) => {
+          const path = row.stick?.filePath;
+          if (!path) return null;
+          const pdbId = stickPdbId(row.stick);
+          const beats = await readRememberedBeatGrid(pdbId, path).catch(() => null);
+          if (!beats?.length) return null;
+          const [phrases, cues] = await Promise.all([
+            readRememberedPhrases(pdbId, beats, path).catch(() => null),
+            readRememberedHotCues(pdbId, path).catch(() => null),
+          ]);
+          if (!phrases?.length || !cues?.length) return null;
+          const named = toTrackCues(cues);
+          return { cues: named, phrases, beats };
+        }),
+      );
+      const samples = loaded.filter((sample): sample is NonNullable<typeof sample> => sample != null);
+      const cueCount = samples.reduce((sum, sample) => sum + sample.cues.length, 0);
+      const rules = learnMagicRules(samples);
+      if (!rules.length) {
+        setLearnNote(t("crates.player.magicLearnNone"));
+        return;
+      }
+      setLearnedMagicRules(rules, samples.length);
+      setLearnNote(t("crates.player.magicLearnDone", { songs: String(samples.length), cues: String(cueCount) }));
+    } finally {
+      setLearnBusy(false);
+    }
+  }
 
   function choosePlaceMode(mode: PlaceMode) {
     setPlaceMode(mode);
@@ -392,7 +487,7 @@ export function LibraryBrowser({
     () => draft.tracks.find((track) => track.id === fitTo) ?? null,
     [draft.tracks, fitTo],
   );
-  const rankedLibrary = useMemo(() => {
+  const filteredRows = useMemo(() => {
     const trimmed = deferredQuery.trim();
     const q = trimmed.toLowerCase();
     const exactPlaylist = playlistOptions.find((name) => name === trimmed);
@@ -412,7 +507,7 @@ export function LibraryBrowser({
           (row.playlists ?? []).some((name) => name.toLowerCase().includes(q)),
       );
     }
-    list = list.filter((row) =>
+    return list.filter((row) =>
       matchesLibraryFilter(row, {
         key: deferredKeyFilter,
         bpmMin: boundOf(deferredBpmMin),
@@ -425,17 +520,9 @@ export function LibraryBrowser({
         comment: deferredComment,
       }),
     );
-    if (fitReference) {
-      return rankFitsAfter(list, fitReference, (raw) => parseKeyValue(raw) || raw, t).map(
-        (item) => item.row,
-      );
-    }
-    return list.slice(0, LIBRARY_BROWSE_CAP);
   }, [
     rows,
     deferredQuery,
-    fitReference,
-    t,
     playlistOptions,
     deferredKeyFilter,
     deferredBpmMin,
@@ -447,10 +534,15 @@ export function LibraryBrowser({
     deferredGenre,
     deferredComment,
   ]);
-
-  const fitPageCount = fitReference
-    ? Math.max(1, Math.ceil(rankedLibrary.length / FIT_PAGE_SIZE))
-    : 1;
+  const fitRanked = useMemo(
+    () =>
+      fitReference
+        ? rankFitsAfter(filteredRows, fitReference, (raw) => parseKeyValue(raw) || raw, t)
+        : [],
+    [filteredRows, fitReference, t],
+  );
+  const browseLibrary = filteredRows.slice(0, LIBRARY_BROWSE_CAP);
+  const matchPageCount = Math.max(1, Math.ceil(fitRanked.length / FIT_PAGE_SIZE));
   const fitPage =
     fitPageState.fitTo === fitTo &&
     fitPageState.query === deferredQuery &&
@@ -458,14 +550,11 @@ export function LibraryBrowser({
     fitPageState.rows === rows
       ? fitPageState.page
       : 0;
-  const safeFitPage = fitReference ? Math.min(fitPage, fitPageCount - 1) : 0;
-  const filteredLibrary = fitReference
-    ? rankedLibrary.slice(
-        safeFitPage * FIT_PAGE_SIZE,
-        safeFitPage * FIT_PAGE_SIZE + FIT_PAGE_SIZE,
-      )
-    : rankedLibrary;
-  const canShowMoreMatches = Boolean(fitReference) && rankedLibrary.length > FIT_PAGE_SIZE;
+  const safeFitPage = fitReference ? Math.min(fitPage, matchPageCount - 1) : 0;
+  const matchLibrary = fitReference
+    ? fitRanked.slice(safeFitPage * FIT_PAGE_SIZE, safeFitPage * FIT_PAGE_SIZE + FIT_PAGE_SIZE)
+    : [];
+  const canShowMoreMatches = Boolean(fitReference) && fitRanked.length > FIT_PAGE_SIZE;
   const stickFilesEpoch = useSyncExternalStore(
     subscribeStickFiles,
     getStickFilesEpoch,
@@ -476,7 +565,7 @@ export function LibraryBrowser({
     getStickHandleEpoch,
     () => 0,
   );
-  const artworkKey = filteredLibrary
+  const artworkKey = [...browseLibrary, ...matchLibrary.map((item) => item.row)]
     .map((row) => row.stick?.artworkPath?.trim() || "")
     .filter(Boolean)
     .join("\0");
@@ -490,6 +579,12 @@ export function LibraryBrowser({
       .getElementById(`${searchHintsId}-opt-${suggestIndex}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [suggestOpen, suggestIndex, searchHintsId]);
+
+  function playLibraryRow(row: LibraryRow, timeMs?: number) {
+    if (!onPlayTrack) return;
+    if (timeMs != null) queuePreviewSeekMs(timeMs);
+    onPlayTrack(libraryTrackToSetTrack(row, addPhase, addRole, t));
+  }
 
   if (rows.length === 0) return null;
 
@@ -616,6 +711,14 @@ export function LibraryBrowser({
                 </label>
               </Tip>
             ) : null}
+            {playlistFilter ? (
+              <Tip text={t("crates.player.magicLearnTip")} disabled={learnBusy}>
+                <button type="button" className="btn ghost" disabled={learnBusy} onClick={() => void learnMagicFromPlaylist()}>
+                  {t("crates.player.magicLearn")}
+                </button>
+              </Tip>
+            ) : null}
+            {learnNote ? <p className="library-learn-note">{learnNote}</p> : null}
             {onAddTrack ? (
               <label className="library-add-fit" title={t("library.add.fitsTip")}>
                 {t("library.add.fits")}
@@ -833,14 +936,19 @@ export function LibraryBrowser({
           </div>
           ) : null}
         </div>
+        <div className={fitReference ? "library-work is-split" : "library-work"}>
         <ul className="library-list">
-          {filteredLibrary.map((row, index) => {
+          {browseLibrary.map((row, index) => {
             const already = inSet.has(`${row.artist || "Unknown"}|${row.title}`.toLowerCase());
             const canPlay =
               Boolean(onPlayTrack) && Boolean(row.stick?.filePath) && stickFileCount() > 0;
             const playing = playingId === libraryRowTrackId(row);
+            const keyTone = camelotColor(row.key);
             return (
-              <li key={`${row.artist}-${row.title}-${safeFitPage}-${index}`}>
+              <li
+                key={`${row.artist}-${row.title}-${index}`}
+                className={playing ? "is-selected" : undefined}
+              >
                 {onPlayTrack ? (
                   <button
                     type="button"
@@ -858,19 +966,19 @@ export function LibraryBrowser({
                           ? t("library.row.play")
                           : t("library.row.playDisabled")
                     }
-                    onClick={() => onPlayTrack(libraryTrackToSetTrack(row, addPhase, addRole, t))}
+                    onClick={() => playLibraryRow(row)}
                   >
                     {playing ? "❚❚" : "▶"}
                   </button>
                 ) : null}
                 <LibraryRowCover artworkPath={row.stick?.artworkPath} />
+                <LibraryRowStructure
+                  row={row}
+                  onJump={canPlay ? (timeMs) => playLibraryRow(row, timeMs) : undefined}
+                />
+                <span className="library-row-index">{index + 1}</span>
                 <div className="library-row-copy">
                   <strong>{row.title}</strong>
-                  <em>
-                    {row.key || "—"}
-                    {row.bpm ? ` · ${row.bpm}` : ""}
-                    {row.energy != null ? ` · E${row.energy}` : ""}
-                  </em>
                   {row.color != null && row.color >= 1 && row.color <= 8 ? (
                     <span
                       className="library-row-color"
@@ -890,6 +998,14 @@ export function LibraryBrowser({
                   ) : null}
                   <span>{row.artist || t("common.unknown")}</span>
                 </div>
+                <span className="library-row-time">{formatRowTime(row.stick?.durationMs ?? 0)}</span>
+                <span className="library-row-bpm">{row.bpm || "—"}</span>
+                <span
+                  className="library-row-key"
+                  style={keyTone ? { color: keyTone.solid } : undefined}
+                >
+                  {row.key || "—"}
+                </span>
                 {onAddTrack ? (
                   <button
                     type="button"
@@ -917,42 +1033,107 @@ export function LibraryBrowser({
             );
           })}
         </ul>
-        {fitReference && rankedLibrary.length > 0 ? (
-          <div className="library-more">
-            {canShowMoreMatches ? (
-              <Tip text={t("library.add.moreMatchesTip")}>
-                <button
-                  type="button"
-                  className="btn ghost library-more-btn"
-                  aria-label={t("library.add.moreMatchesAria", {
-                    page: safeFitPage + 1,
-                    pages: fitPageCount,
+        {fitReference ? (
+          <aside className="library-match">
+            <header>
+              <strong>{t("library.match.title")}</strong>
+              <span>
+                {t("library.match.reference", {
+                  name: fitReference.name,
+                  bpm: fitReference.bpm || "—",
+                  key: fitReference.keyCamelot || "—",
+                })}
+              </span>
+            </header>
+            {matchLibrary.length === 0 ? (
+              <p>{t("library.match.empty")}</p>
+            ) : (
+              <ul className="library-match-list">
+                {matchLibrary.map((item) => {
+                  const row = item.row;
+                  const already = inSet.has(`${row.artist || "Unknown"}|${row.title}`.toLowerCase());
+                  const canPlay =
+                    Boolean(onPlayTrack) && Boolean(row.stick?.filePath) && stickFileCount() > 0;
+                  return (
+                    <li key={`${row.artist}-${row.title}-match`}>
+                      <strong>{row.title}</strong>
+                      <em>
+                        {row.key || "—"}
+                        {row.bpm ? ` · ${row.bpm}` : ""}
+                      </em>
+                      <span>{row.artist || t("common.unknown")}</span>
+                      {item.text ? <span>{item.text}</span> : null}
+                      <div className="library-match-actions">
+                        {onPlayTrack ? (
+                          <button
+                            type="button"
+                            className="lib-play"
+                            disabled={!canPlay}
+                            aria-label={t("library.row.playAria", { title: row.title })}
+                            onClick={() => playLibraryRow(row)}
+                          >
+                            ▶
+                          </button>
+                        ) : null}
+                        {onAddTrack ? (
+                          <button
+                            type="button"
+                            className="btn ghost lib-add"
+                            disabled={already || placeBlocked}
+                            onClick={() => {
+                              const place = addPlace();
+                              if (!place) return;
+                              onAddTrack(libraryTrackToSetTrack(row, addPhase, addRole, t), place);
+                            }}
+                          >
+                            {already ? t("library.row.inSet") : t("library.row.add")}
+                          </button>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {fitRanked.length > 0 ? (
+              <div className="library-more">
+                {canShowMoreMatches ? (
+                  <Tip text={t("library.add.moreMatchesTip")}>
+                    <button
+                      type="button"
+                      className="btn ghost library-more-btn"
+                      aria-label={t("library.add.moreMatchesAria", {
+                        page: safeFitPage + 1,
+                        pages: matchPageCount,
+                      })}
+                      onClick={() =>
+                        setFitPageState({
+                          page: (safeFitPage + 1) % matchPageCount,
+                          fitTo,
+                          query: deferredQuery,
+                          filterKey: deferredFilterKey,
+                          rows,
+                        })
+                      }
+                    >
+                      <span className="library-more-icon" aria-hidden="true">
+                        ↻
+                      </span>
+                      {t("library.add.moreMatches")}
+                    </button>
+                  </Tip>
+                ) : null}
+                <span className="library-more-count">
+                  {t("library.add.matchCount", {
+                    shown: matchLibrary.length,
+                    total: fitRanked.length,
                   })}
-                  onClick={() =>
-                    setFitPageState({
-                      page: (safeFitPage + 1) % fitPageCount,
-                      fitTo,
-                      query: deferredQuery,
-                      filterKey: deferredFilterKey,
-                      rows,
-                    })
-                  }
-                >
-                  <span className="library-more-icon" aria-hidden="true">
-                    ↻
-                  </span>
-                  {t("library.add.moreMatches")}
-                </button>
-              </Tip>
+                </span>
+              </div>
             ) : null}
-            <span className="library-more-count">
-              {t("library.add.matchCount", {
-                shown: filteredLibrary.length,
-                total: rankedLibrary.length,
-              })}
-            </span>
-          </div>
+          </aside>
         ) : null}
+        </div>
       </div>
     </div>
   );

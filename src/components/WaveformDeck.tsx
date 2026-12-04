@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
+import { PhraseOverview, PhrasePads, phraseBandsOf } from "@/components/PhraseMap";
 import {
   beatLoopWindow,
   loopRegionBox,
@@ -16,13 +17,18 @@ import { useI18n } from "@/lib/i18n/react";
 import {
   beatsFromBpm,
   snapCueTime,
-  structureCues,
   type AnlzBeat,
-  type StructureCueLabel,
-  type StructurePass,
   type AnlzPhrase,
-  type PhraseName,
 } from "@/lib/anlz-cues";
+import { magicCues, magicToTrackCues, learnedPreset, type MagicPreset } from "@/lib/magic-cue";
+import { getLearnedMagicRules, subscribeLearnedMagic } from "@/lib/magic-preset-store";
+import {
+  PHRASE_COLOR,
+  PHRASE_KEY,
+  ROLE_KEY,
+  bandAt,
+  barsRemaining,
+} from "@/lib/phrase-map";
 import {
   GRID_HOLD_DELAY_MS,
   GRID_HOLD_FIRST_MS,
@@ -87,74 +93,16 @@ function prepareCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D | nu
   return ctx;
 }
 
-const PHRASE_KEY: Record<PhraseName, MessageKey> = {
-  intro: "crates.player.phrase.intro",
-  intro1: "crates.player.phrase.intro1",
-  intro2: "crates.player.phrase.intro2",
-  up1: "crates.player.phrase.up1",
-  up2: "crates.player.phrase.up2",
-  up3: "crates.player.phrase.up3",
-  down: "crates.player.phrase.down",
-  chorus: "crates.player.phrase.chorus",
-  chorus1: "crates.player.phrase.chorus1",
-  chorus2: "crates.player.phrase.chorus2",
-  outro: "crates.player.phrase.outro",
-  outro1: "crates.player.phrase.outro1",
-  outro2: "crates.player.phrase.outro2",
-  verse1: "crates.player.phrase.verse1",
-  verse2: "crates.player.phrase.verse2",
-  verse3: "crates.player.phrase.verse3",
-  verse4: "crates.player.phrase.verse4",
-  verse5: "crates.player.phrase.verse5",
-  verse6: "crates.player.phrase.verse6",
-  bridge: "crates.player.phrase.bridge",
+const MAGIC_PASS_KEY: Record<MagicPreset["id"], MessageKey> = {
+  mix: "crates.player.structure.pass.play",
+  out: "crates.player.structure.pass.skip",
+  custom: "crates.player.magic.learned",
 };
 
-const STRUCTURE_KEY: Record<StructureCueLabel, MessageKey> = {
-  start: "crates.player.structure.start",
-  entry: "crates.player.structure.entry",
-  build: "crates.player.structure.build",
-  verse: "crates.player.structure.verse",
-  drop: "crates.player.structure.drop",
-  dropEnd: "crates.player.structure.dropEnd",
-  drop2: "crates.player.structure.drop2",
-  break: "crates.player.structure.break",
-  bridge: "crates.player.structure.bridge",
-  outro: "crates.player.structure.outro",
-};
-
-const STRUCTURE_PASS_KEY: Record<StructurePass, MessageKey> = {
-  play: "crates.player.structure.pass.play",
-  skip: "crates.player.structure.pass.skip",
-};
-
-const STRUCTURE_PASS_ARIA: Record<StructurePass, MessageKey> = {
-  play: "crates.player.structure.pass.playAria",
-  skip: "crates.player.structure.pass.skipAria",
-};
-
-/** Flat phrase ribbon. Each name is one color, clearer than the wave and quieter than the saturated A–H cue flags. */
-const PHRASE_COLOR: Record<PhraseName, string> = {
-  intro: "#3e76b3",
-  intro1: "#326394",
-  intro2: "#5c94c8",
-  up1: "#c47a3c",
-  up2: "#a8642c",
-  up3: "#d4965e",
-  down: "#9eb33a",
-  chorus: "#c44e76",
-  chorus1: "#d47894",
-  chorus2: "#a43c60",
-  outro: "#6e59b2",
-  outro1: "#8a78c4",
-  outro2: "#6454a4",
-  verse1: "#4a9a6c",
-  verse2: "#3d8860",
-  verse3: "#347854",
-  verse4: "#62b084",
-  verse5: "#2c6848",
-  verse6: "#7ec49e",
-  bridge: "#3c8498",
+const MAGIC_PASS_ARIA: Record<MagicPreset["id"], MessageKey> = {
+  mix: "crates.player.magic.mixAria",
+  out: "crates.player.magic.outAria",
+  custom: "crates.player.magic.learnedAria",
 };
 
 /** Share of the deck given to the beat-grid lane. Cue flags sit just under it. */
@@ -509,6 +457,8 @@ export function WaveformDeck({
   onPlay,
   onPause,
   onCues,
+  onMagicAll,
+  magicBusy = false,
   notice,
 }: {
   src: string;
@@ -564,6 +514,8 @@ export function WaveformDeck({
   onPlay: (seconds: number) => void;
   onPause: () => void;
   onCues: (cues: TrackCue[]) => void;
+  onMagicAll?: (preset: MagicPreset) => void;
+  magicBusy?: boolean;
   notice: string | null;
 }) {
   const { t } = useI18n();
@@ -572,6 +524,8 @@ export function WaveformDeck({
   const cueRowRef = useRef<HTMLDivElement>(null);
   const elapsedRef = useRef<HTMLSpanElement>(null);
   const playheadRef = useRef<HTMLSpanElement>(null);
+  const overviewHeadRef = useRef<HTMLSpanElement>(null);
+  const phraseLeftRef = useRef<HTMLSpanElement>(null);
   const [bands, setBands] = useState<WaveformBands | null>(null);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
@@ -593,8 +547,11 @@ export function WaveformDeck({
   const [editing, setEditing] = useState<number | null>(null);
   const [cueUndo, setCueUndo] = useState<TrackCue[] | null>(null);
   const [structureNote, setStructureNote] = useState<string | null>(null);
-  const [structurePass, setStructurePass] = useState<StructurePass | null>(null);
+  const [magicOn, setMagicOn] = useState(true);
+  const [magicPass, setMagicPass] = useState<MagicPreset["id"]>("mix");
+  const [magicOffset, setMagicOffset] = useState(0);
   const [litSlots, setLitSlots] = useState<number[] | null>(null);
+  const learnedRules = useSyncExternalStore(subscribeLearnedMagic, getLearnedMagicRules, getLearnedMagicRules);
   const litShow = useRef<number | null>(null);
   const litClear = useRef<number | null>(null);
   const [undoSession, setUndoSession] = useState(cueSession);
@@ -610,7 +567,9 @@ export function WaveformDeck({
     setUndoSession(cueSession);
     setCueUndo(null);
     setStructureNote(null);
-    setStructurePass(null);
+    setMagicOn(true);
+    setMagicPass("mix");
+    setMagicOffset(0);
     setLitSlots(null);
     setGridOpen(false);
     setCanResetGrid(false);
@@ -643,6 +602,31 @@ export function WaveformDeck({
   const beatPendingRef = useRef<number | null>(null);
   const fromFile = Boolean(beats && beats.length > 0);
   const gridMarks = useMemo(() => (fromFile && beats ? beats : []), [fromFile, beats]);
+  const phraseBands = useMemo(() => phraseBandsOf(phrases, gridMarks), [phrases, gridMarks]);
+  const magicPreset = useMemo<MagicPreset>(() => {
+    if (magicPass === "custom" && learnedRules?.length) return learnedPreset(learnedRules);
+    if (magicPass === "out") return { id: "out", pass: "skip" };
+    return { id: "mix", pass: "play" };
+  }, [learnedRules, magicPass]);
+  const overlay = useMemo(
+    () => (magicOn ? magicCues(phrases, gridMarks, quantize, magicPreset, magicOffset) : []),
+    [magicOn, phrases, gridMarks, quantize, magicPreset, magicOffset],
+  );
+  const overlayCues = useMemo(() => magicToTrackCues(overlay, (key) => t(key)), [overlay, t]);
+  const overlayRef = useRef(overlayCues);
+  const magicOnRef = useRef(magicOn);
+  const phraseClockRef = useRef<(seconds: number) => string>(() => "");
+  const phraseLeftText = useCallback(
+    (seconds: number) => {
+      const band = bandAt(phraseBands, seconds * 1000);
+      if (!band) return "";
+      return t("crates.player.phraseLeft", {
+        section: t(ROLE_KEY[band.role]),
+        bars: String(barsRemaining(band.endMs, seconds * 1000, gridMarks)),
+      });
+    },
+    [phraseBands, gridMarks, t],
+  );
   const drawn = useMemo(
     () => (fromFile && beats ? beats : fallback ? beatsFromBpm(Number.parseFloat(bpm), span * 1000) : []),
     [fromFile, beats, fallback, bpm, span],
@@ -652,13 +636,16 @@ export function WaveformDeck({
     if (!playing) timeRef.current = currentTime;
     zoomRef.current = zoom;
     viewRef.current = viewStart;
+    overlayRef.current = overlayCues;
+    magicOnRef.current = magicOn;
+    phraseClockRef.current = phraseLeftText;
     const lead = trackLead(drawn, bpm);
     padRef.current = span > 0 ? lead.pad / span : 0;
     firstRef.current = span > 0 ? lead.first / span : 0;
     gridRef.current = { marks: gridMarks, fromFile, quantize, editable: fromFile && gridEditable };
     drawRef.current = { marks: drawn, fromFile };
     compareRef.current = compareBeats ?? [];
-  }, [span, currentTime, playing, zoom, viewStart, gridMarks, fromFile, quantize, drawn, bpm, gridEditable, compareBeats]);
+  }, [span, currentTime, playing, zoom, viewStart, gridMarks, fromFile, quantize, drawn, bpm, gridEditable, compareBeats, overlayCues, phraseLeftText, magicOn]);
 
   useEffect(() => {
     if (!src) return;
@@ -751,6 +738,10 @@ export function WaveformDeck({
       const left = durationSpan <= 0 ? 0 : ((seconds / durationSpan - winNow.start) / winNow.span) * 100;
       if (playheadRef.current) playheadRef.current.style.left = `${left}%`;
       if (elapsedRef.current) elapsedRef.current.textContent = formatTime(seconds);
+      if (overviewHeadRef.current) {
+        overviewHeadRef.current.style.left = durationSpan <= 0 ? "0%" : `${(seconds / durationSpan) * 100}%`;
+      }
+      if (phraseLeftRef.current) phraseLeftRef.current.textContent = phraseClockRef.current(seconds);
     }
     function follow(seconds: number) {
       if (holdRef.current || zoomRef.current <= 1 || spanRef.current <= 0) return;
@@ -835,6 +826,11 @@ export function WaveformDeck({
       if (!raw || number < 1 || number > CUE_SLOT_COUNT) return;
       event.preventDefault();
       const slot = number - 1;
+      const magicCue = overlayRef.current.find((cue) => cue.slot === slot);
+      if (magicOnRef.current) {
+        if (magicCue) runCue(magicCue);
+        return;
+      }
       const existing = cues.find((cue) => cue.slot === slot);
       if (existing) {
         runCue(existing);
@@ -939,6 +935,14 @@ export function WaveformDeck({
   }
 
   function setPad(slot: number) {
+    const magicCue = overlayCues.find((cue) => cue.slot === slot);
+    if (magicOn) {
+      if (magicCue) {
+        if (playTimer.current) window.clearTimeout(playTimer.current);
+        playTimer.current = window.setTimeout(() => runCue(magicCue), 180);
+      }
+      return;
+    }
     const existing = cues.find((cue) => cue.slot === slot);
     if (existing) {
       if (playTimer.current) window.clearTimeout(playTimer.current);
@@ -1023,50 +1027,48 @@ export function WaveformDeck({
     });
   }
 
-  function namedStructure(next: ReturnType<typeof structureCues>) {
-    return next.map((cue) => ({ slot: cue.slot, timeMs: cue.timeMs, name: t(STRUCTURE_KEY[cue.label]) }));
-  }
-
-  function sameCues(
-    left: Array<{ slot: number; timeMs: number; name: string }>,
-    right: Array<{ slot: number; timeMs: number; name: string }>,
-  ) {
-    return (
-      left.length === right.length &&
-      left.every((cue) => right.some((item) => item.slot === cue.slot && item.timeMs === cue.timeMs && item.name === cue.name))
-    );
-  }
-
-  function placeStructure() {
+  function cycleMagic() {
     if (!phrasesReady) return;
-    const passes: StructurePass[] = ["play", "skip"];
-    const layouts = passes
-      .map((pass) => ({ pass, cues: namedStructure(structureCues(phrases, gridMarks, quantize, pass)) }))
-      .filter((layout, index, all) => layout.cues.length > 0 && all.findIndex((other) => sameCues(other.cues, layout.cues)) === index);
-    if (!layouts.length) {
-      const alreadyExplained = !light && Boolean(phraseNote || gridNote);
-      if (!alreadyExplained) setStructureNote(t("crates.player.structureMissing"));
+    if (!phrases?.length) {
+      if (!light && !phraseNote && !gridNote) setStructureNote(t("crates.player.structureMissing"));
       return;
     }
-    const current = structurePass ? layouts.findIndex((layout) => layout.pass === structurePass) : -1;
-    const next = layouts[(current + 1) % layouts.length];
-    if (!next) return;
-    setStructurePass(next.pass);
-    revealStructure(next.cues.map((cue) => cue.slot));
-    if (sameCues(next.cues, cues)) {
-      setStructureNote(layouts.length < 2 ? t("crates.player.structure.onlyOne") : null);
+    if (!magicOn) {
+      setMagicOn(true);
+      setMagicPass("mix");
+      revealStructure(magicCues(phrases, gridMarks, quantize, { id: "mix", pass: "play" }, magicOffset).map((cue) => cue.slot));
+      setStructureNote(null);
       return;
     }
+    if (magicPass === "mix") {
+      setMagicPass("out");
+      revealStructure(magicCues(phrases, gridMarks, quantize, { id: "out", pass: "skip" }, magicOffset).map((cue) => cue.slot));
+      return;
+    }
+    if (magicPass === "out" && learnedRules?.length) {
+      setMagicPass("custom");
+      revealStructure(
+        magicCues(phrases, gridMarks, quantize, learnedPreset(learnedRules), magicOffset).map((cue) => cue.slot),
+      );
+      return;
+    }
+    setMagicOn(false);
+    setMagicPass("mix");
+    setLitSlots(null);
+  }
+
+  function saveMagic() {
+    if (!overlayCues.length) return;
     setCueUndo((undo) => undo ?? cues.map((cue) => ({ ...cue })));
+    onCues(overlayCues);
     setStructureNote(null);
-    onCues(next.cues);
+    revealStructure(overlayCues.map((cue) => cue.slot));
   }
 
   function undoStructure() {
     if (!cueUndo) return;
     onCues(cueUndo.map((cue) => ({ ...cue })));
     setCueUndo(null);
-    setStructurePass(null);
     setStructureNote(null);
   }
 
@@ -1116,6 +1118,9 @@ export function WaveformDeck({
         <div className="preview-clock preview-tool-group">
           <span ref={elapsedRef} className="preview-clock-now">{formatTime(currentTime)}</span>
           <span className="preview-clock-total">{formatTime(span)}</span>
+          <span ref={phraseLeftRef} className="preview-phrase-left">
+            {phraseLeftText(currentTime)}
+          </span>
         </div>
         <div className="preview-tool-cluster">
           <div className="preview-tool-group preview-step">
@@ -1154,18 +1159,55 @@ export function WaveformDeck({
                 Q
               </button>
             </Tip>
-            <Tip text={t("crates.player.structureTip")} disabled={!phrasesReady}>
+            <Tip text={t("crates.player.magicTip")} disabled={!phrasesReady}>
               <button
                 type="button"
-                className={["preview-structure", litSlots?.length ? "is-structure" : ""].filter(Boolean).join(" ")}
-                aria-pressed={structurePass != null}
-                aria-label={structurePass ? t(STRUCTURE_PASS_ARIA[structurePass]) : t("crates.player.structure")}
+                className={["preview-structure", magicOn ? "is-structure" : ""].filter(Boolean).join(" ")}
+                aria-pressed={magicOn}
+                aria-label={magicOn ? t(MAGIC_PASS_ARIA[magicPass]) : t("crates.player.magic")}
                 disabled={!phrasesReady}
-                onClick={placeStructure}
+                onClick={cycleMagic}
               >
-                {structurePass ? t(STRUCTURE_PASS_KEY[structurePass]) : t("crates.player.structure")}
+                {magicOn ? t(MAGIC_PASS_KEY[magicPass]) : t("crates.player.magic")}
               </button>
             </Tip>
+            {magicOn ? (
+              <>
+                <Tip text={t("crates.player.magicOffsetTip")}>
+                  <button
+                    type="button"
+                    aria-label={t("crates.player.magicOffsetEarlier")}
+                    onClick={() => setMagicOffset((value) => value - 4)}
+                  >
+                    −4
+                  </button>
+                </Tip>
+                <span className="preview-magic-offset" title={t("crates.player.magicOffsetTip")}>
+                  {magicOffset > 0 ? `+${magicOffset}` : String(magicOffset)}
+                </span>
+                <Tip text={t("crates.player.magicOffsetTip")}>
+                  <button
+                    type="button"
+                    aria-label={t("crates.player.magicOffsetLater")}
+                    onClick={() => setMagicOffset((value) => value + 4)}
+                  >
+                    +4
+                  </button>
+                </Tip>
+                <Tip text={t("crates.player.magicSaveTip")} disabled={!overlayCues.length}>
+                  <button type="button" disabled={!overlayCues.length} onClick={saveMagic}>
+                    {t("crates.player.magicSave")}
+                  </button>
+                </Tip>
+                {onMagicAll ? (
+                  <Tip text={t("crates.player.magicAllTip")} disabled={magicBusy || !overlayCues.length}>
+                    <button type="button" disabled={magicBusy || !overlayCues.length} onClick={() => onMagicAll(magicPreset)}>
+                      {t("crates.player.magicAll")}
+                    </button>
+                  </Tip>
+                ) : null}
+              </>
+            ) : null}
             {cueUndo ? (
               <Tip text={t("crates.player.structureUndoTip")}>
                 <button type="button" aria-label={t("crates.player.structureUndo")} onClick={undoStructure}>
@@ -1314,6 +1356,14 @@ export function WaveformDeck({
       </div>
       <div className={pitchOpen ? "preview-wave-stack is-pitch-open" : undefined}>
       <div className={["preview-wave-row", light ? "is-light" : ""].filter(Boolean).join(" ")}>
+      <PhraseOverview
+        bands={phraseBands}
+        durationMs={span * 1000}
+        playheadRef={overviewHeadRef}
+        labeled={!light}
+        onJump={(timeMs) => onPlay(timeMs / 1000)}
+        onSeek={(timeMs) => onSeek(timeMs / 1000)}
+      />
       <div
         ref={stageRef}
         className={["preview-wave-stage", zoom > 1 ? "is-zoomed" : "", light ? "is-light" : "", gridOpen ? "is-grid" : ""].filter(Boolean).join(" ")}
@@ -1408,7 +1458,29 @@ export function WaveformDeck({
           );
         })}
         <span ref={playheadRef} className="preview-playhead" style={{ left: `${playhead}%` }} />
-        {shown.map((cue) => {
+        {overlayCues.map((cue) => {
+          const x = place(cue.timeMs / 1000);
+          if (x < -2 || x > 102) return null;
+          return (
+            <button
+              key={`magic-${cue.slot}`}
+              type="button"
+              className={litSlots?.includes(cue.slot) ? "preview-cue-mark is-magic is-structure" : "preview-cue-mark is-magic"}
+              style={{ left: `${x}%`, ...cueTone(cue.slot) }}
+              title={cue.name}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPlay(cue.timeMs / 1000);
+              }}
+            >
+              <i />
+              <em>
+                <span>{cue.name}</span>
+              </em>
+            </button>
+          );
+        })}
+        {magicOn ? null : shown.map((cue) => {
           const x = place(cue.timeMs / 1000);
           if (x < -2 || x > 102) return null;
           return (
@@ -1462,9 +1534,11 @@ export function WaveformDeck({
         })}
       </div>
       <div className={["preview-cue-block", light && !cuesOpen ? "is-collapsed" : ""].filter(Boolean).join(" ")}>
+      <PhrasePads bands={phraseBands} currentMs={currentTime * 1000} onJump={(timeMs) => onPlay(timeMs / 1000)} />
       <div ref={cueRowRef} className="preview-cue-row" role="group" aria-label={t("crates.player.cueName", { letter: "A–H" })}>
         {Array.from({ length: CUE_SLOT_COUNT }, (_, slot) => {
-          const cue = shown.find((item) => item.slot === slot);
+          const magicCue = overlayCues.find((item) => item.slot === slot);
+          const cue = magicOn && magicCue ? magicCue : shown.find((item) => item.slot === slot);
           const letter = cueLetter(slot);
           const custom = cue && cue.name.trim() && cue.name.trim() !== letter ? cue.name.trim() : "";
           const when = cue ? formatTime(cue.timeMs / 1000) : "";
@@ -1497,21 +1571,21 @@ export function WaveformDeck({
                     aria-label={padLabel}
                     onClick={() => setPad(slot)}
                     onDoubleClick={() => {
-                      if (!cue) return;
+                      if (!cue || magicOn) return;
                       if (playTimer.current) window.clearTimeout(playTimer.current);
                       setEditing(slot);
                     }}
                   >
                     {cue ? (
                       <span className="preview-cue-face">
-                        <b>{letter}</b>
-                        <small>{custom || when}</small>
+                        <b>{magicOn && custom ? custom : letter}</b>
+                        <small>{magicOn ? when : custom || when}</small>
                       </span>
                     ) : null}
                   </button>
                 </Tip>
               )}
-              {cue ? (
+              {cue && !magicOn ? (
                 <Tip as="span" text={t("crates.player.cueDelete", { letter })}>
                   <button
                     type="button"

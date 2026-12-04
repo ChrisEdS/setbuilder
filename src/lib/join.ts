@@ -288,6 +288,39 @@ export function phraseAlignedStartMs(
   );
 }
 
+/**
+ * Place the incoming mix-in on the end of the outgoing section that contains
+ * the mix start, then snap both times to a downbeat when a grid is there.
+ */
+export function phraseSyncAnchors(input: {
+  outgoingPhrases: readonly AnlzPhrase[] | null | undefined;
+  incomingPhrases: readonly AnlzPhrase[] | null | undefined;
+  outgoingStartMs: number;
+  incomingCueMs: number;
+  outgoingBeats: readonly AnlzBeat[] | null;
+  incomingBeats: readonly AnlzBeat[] | null;
+  outgoingBpm: number;
+  incomingBpm: number;
+}): { outStartMs: number; inStartMs: number } {
+  const outStart = Math.max(0, input.outgoingStartMs);
+  const inCue = Math.max(0, input.incomingCueMs);
+  const outPhrase = phraseAt(input.outgoingPhrases, outStart);
+  const inPhrase = incomingMixPhrase(input.incomingPhrases ?? [], inCue);
+  if (!outPhrase || !inPhrase) {
+    return { outStartMs: outStart, inStartMs: inCue };
+  }
+  const untilEnd = Math.max(0, outPhrase.endMs - outStart);
+  let inStart = inPhrase.timeMs - untilEnd;
+  let nextOut = outStart;
+  if (inStart < 0) {
+    nextOut = outStart - inStart;
+    inStart = 0;
+  }
+  const snappedOut = nearestDownbeatMs(input.outgoingBeats, nextOut, input.outgoingBpm) ?? nextOut;
+  const snappedIn = nearestDownbeatMs(input.incomingBeats, inStart, input.incomingBpm) ?? inStart;
+  return { outStartMs: Math.max(0, snappedOut), inStartMs: Math.max(0, snappedIn) };
+}
+
 /** Whole bars left in this remaining file time at the played BPM. */
 export function mixBarsLeft(remainingMs: number, bpm: number): number {
   if (!(bpm > 0) || !(remainingMs > 0)) return 0;

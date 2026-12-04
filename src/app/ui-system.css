@@ -3210,7 +3210,7 @@
 }
 
 /* Library tracks: one line. Title, key, artist and the add button stay inside the row. */
-.set-shell .library-browser > .library-list {
+.set-shell .library-browser .library-list {
   display: flex !important;
   flex-direction: column !important;
   row-gap: 0 !important;
@@ -3219,7 +3219,7 @@
   max-width: 100%;
 }
 
-.set-shell .library-browser > .library-list > li {
+.set-shell .library-browser .library-list > li {
   display: flex !important;
   flex-flow: row nowrap !important;
   align-items: center !important;
@@ -3236,7 +3236,137 @@
   box-sizing: border-box;
 }
 
-.set-shell .library-browser > .library-list > li > .lib-play {
+.set-shell .library-browser .library-list > li.is-selected {
+  background: color-mix(in srgb, var(--ui-focus) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-focus) 45%, transparent);
+}
+
+.set-shell .library-browser > .library-work {
+  min-width: 0;
+}
+
+.set-shell .library-browser > .library-work.is-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+  gap: 0.75rem;
+  align-items: start;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .set-shell .library-browser > .library-work.is-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.set-shell .library-match {
+  min-width: 0;
+  padding: 0.55rem 0.65rem 0.7rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-card-radius);
+  background: var(--ui-surface-raised);
+}
+
+.set-shell .library-match > header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-bottom: 0.45rem;
+}
+
+.set-shell .library-match > header strong {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.set-shell .library-match > header span {
+  color: var(--ui-muted);
+  font-size: 0.72rem;
+}
+
+.set-shell .library-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-shell .library-match-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.2rem 0.4rem;
+  padding: 0.28rem 0.2rem;
+  border-radius: 0.35rem;
+}
+
+.set-shell .library-match-list > li > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+}
+
+.set-shell .library-match-list > li > em {
+  color: var(--ui-muted);
+  font-size: 0.68rem;
+  font-style: normal;
+}
+
+.set-shell .library-match-list > li > span {
+  grid-column: 1 / -1;
+  color: var(--ui-muted);
+  font-size: 0.68rem;
+}
+
+.set-shell .library-match > p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.75rem;
+}
+
+.set-shell .library-match-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.set-shell .library-learn-note {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.72rem;
+}
+
+.set-shell .library-structure-mini {
+  position: relative;
+  flex: 0 0 4.4rem;
+  align-self: center;
+  width: 4.4rem;
+  height: 1.05rem;
+  overflow: hidden;
+  border-radius: 0.2rem;
+  background: #121212;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.set-shell .library-structure-mini.is-empty {
+  background: transparent;
+  box-shadow: none;
+}
+
+.set-shell .library-structure-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: block;
+  cursor: pointer;
+}
+
+.set-shell .library-browser .library-list > li > .lib-play {
   flex: 0 0 1.5rem;
   align-self: center !important;
   display: inline-flex !important;
@@ -3252,7 +3382,7 @@
   line-height: 1;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-cover {
+.set-shell .library-browser .library-list > li > .library-row-cover {
   flex: 0 0 1.75rem;
   align-self: center !important;
   width: 1.75rem;
@@ -3264,7 +3394,7 @@
 }
 
 /* Same note tile as the setlist (art-fallback sm), locked to the 28px library cover box. */
-.set-shell .library-browser > .library-list > li > .library-row-cover.art-fallback {
+.set-shell .library-browser .library-list > li > .library-row-cover.art-fallback {
   width: 1.75rem !important;
   height: 1.75rem !important;
   min-width: 1.75rem;
@@ -3272,7 +3402,7 @@
   border-radius: var(--radius-sm);
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy {
+.set-shell .library-browser .library-list > li > .library-row-copy {
   display: flex !important;
   flex-flow: row nowrap !important;
   align-self: center !important;
@@ -3285,7 +3415,7 @@
   line-height: 1;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy strong {
+.set-shell .library-browser .library-list > li > .library-row-copy strong {
   display: block;
   flex: 0 1 auto;
   min-width: 0;
@@ -3296,13 +3426,13 @@
   line-height: 1;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy em {
+.set-shell .library-browser .library-list > li > .library-row-copy em {
   flex: 0 0 auto;
   white-space: nowrap;
   line-height: 1;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy span {
+.set-shell .library-browser .library-list > li > .library-row-copy span {
   flex: 1 1 auto !important;
   min-width: 0;
   overflow: hidden;
@@ -3311,7 +3441,7 @@
   line-height: 1;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy > .library-row-color {
+.set-shell .library-browser .library-list > li > .library-row-copy > .library-row-color {
   flex: 0 0 auto !important;
   align-self: center;
   width: 8px;
@@ -3322,7 +3452,38 @@
   text-overflow: clip;
 }
 
-.set-shell .library-browser > .library-list > li > .library-row-copy > .library-row-stars {
+.set-shell .library-browser .library-list > li > .library-row-index,
+.set-shell .library-browser .library-list > li > .library-row-time,
+.set-shell .library-browser .library-list > li > .library-row-bpm,
+.set-shell .library-browser .library-list > li > .library-row-key {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--ui-muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.set-shell .library-browser .library-list > li > .library-row-index {
+  flex-basis: 1.35rem;
+  font-size: 0.68rem;
+}
+
+.set-shell .library-browser .library-list > li > .library-row-time {
+  flex-basis: 2.35rem;
+}
+
+.set-shell .library-browser .library-list > li > .library-row-bpm {
+  flex-basis: 2.1rem;
+}
+
+.set-shell .library-browser .library-list > li > .library-row-key {
+  flex-basis: 2rem;
+  font-weight: 650;
+}
+
+.set-shell .library-browser .library-list > li > .library-row-copy > .library-row-stars {
   flex: 0 0 auto !important;
   align-self: center;
   min-width: 0;
@@ -3336,7 +3497,7 @@
   white-space: nowrap;
 }
 
-.set-shell .library-browser > .library-list > li > .lib-add {
+.set-shell .library-browser .library-list > li > .lib-add {
   flex: 0 0 auto;
   align-self: center !important;
   display: inline-flex !important;
@@ -4774,6 +4935,129 @@
   touch-action: none;
 }
 
+.preview-player .preview-phrase-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0 0.28rem;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  color: #fff;
+  font: inherit;
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.preview-player .preview-phrase-band > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-player .preview-overview-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  pointer-events: none;
+}
+
+.preview-player .preview-phrase-left {
+  margin-left: 0.45rem;
+  color: var(--ui-muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.preview-player .preview-magic-offset {
+  min-width: 1.6rem;
+  text-align: center;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+
+.preview-player .preview-cue-mark.is-magic em span {
+  font-size: 0.55rem;
+  letter-spacing: 0;
+}
+
+.preview-player .preview-phrase-pads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  width: 100%;
+  min-width: 0;
+  margin: 0.28rem 0 0.4rem;
+}
+
+.preview-player .preview-phrase-pad {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28rem;
+  min-height: 1.35rem;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--phrase-color, #fff) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--phrase-color, #fff) 22%, transparent);
+  color: #fff;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preview-player .preview-phrase-pad > small {
+  font-size: 0.62rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.preview-player .preview-phrase-pad.is-current {
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
+.preview-player .preview-phrase-meter {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  width: 4.5rem;
+  min-width: 3.5rem;
+}
+
+.preview-player .preview-phrase-meter > i {
+  display: block;
+  height: 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--phrase-color, #888) 28%, transparent);
+  overflow: hidden;
+}
+
+.preview-player .preview-phrase-meter > i::after {
+  content: "";
+  display: block;
+  width: var(--phrase-fill, 0%);
+  height: 100%;
+  background: var(--phrase-color, #888);
+}
+
 .preview-player .preview-wave-overview canvas,
 .preview-player .preview-wave-stage canvas {
   position: absolute;
@@ -5499,6 +5783,16 @@
   height: 7px;
   opacity: 0.9;
   pointer-events: none;
+}
+
+.preview-player .preview-join-overview .preview-phrase-band {
+  top: 0;
+  bottom: auto;
+  height: 0.85rem;
+  opacity: 0.95;
+  font-size: 0.5rem;
+  pointer-events: none;
+  padding: 0 0.2rem;
 }
 
 .preview-player .preview-join-stage {

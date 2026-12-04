@@ -26,6 +26,7 @@ import {
   phaseAlignedStartMs,
   phraseAlignedStartMs,
   phraseAt,
+  phraseSyncAnchors,
   overlapFromEndDrag,
   quantizeSlipMs,
   resyncIncomingMs,
@@ -363,6 +364,36 @@ test("phrase at the mix is the band that contains the time", () => {
   const phrases = [phrase("outro", 0, 16_000), phrase("chorus", 16_000, 32_000)];
   assert.equal(phraseAt(phrases, 8_000)?.name, "outro");
   assert.equal(phraseAt(phrases, 16_000)?.name, "chorus");
+});
+
+test("phrase sync lands the incoming mix-in on the outgoing section end", () => {
+  const beats = Array.from({ length: 40 }, (_, index) => downbeat(index * 2_000));
+  const outgoing = [phrase("verse1", 0, 16_000), phrase("outro", 16_000, 32_000)];
+  const incoming = [phrase("intro", 0, 8_000), phrase("chorus", 8_000, 24_000)];
+  const synced = phraseSyncAnchors({
+    outgoingPhrases: outgoing,
+    incomingPhrases: incoming,
+    outgoingStartMs: 8_000,
+    incomingCueMs: 0,
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+  });
+  assert.equal(synced.outStartMs, 16_000);
+  assert.equal(synced.inStartMs, 0);
+  const lead = phraseSyncAnchors({
+    outgoingPhrases: outgoing,
+    incomingPhrases: [phrase("intro", 8_000, 16_000), phrase("chorus", 16_000, 24_000)],
+    outgoingStartMs: 8_000,
+    incomingCueMs: 8_000,
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+  });
+  assert.equal(lead.outStartMs, 8_000);
+  assert.equal(lead.inStartMs, 0);
 });
 
 test("phrase lock sits the incoming intro on the outgoing outro", () => {

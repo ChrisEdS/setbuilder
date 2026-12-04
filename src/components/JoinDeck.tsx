@@ -10,9 +10,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { barJump, type AnlzBeat, type AnlzPhrase, type PhraseName } from "@/lib/anlz-cues";
+import { barJump, type AnlzBeat, type AnlzPhrase } from "@/lib/anlz-cues";
 import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
+import { PhraseMeter } from "@/components/PhraseMap";
 import {
   beatLoopWindow,
   loopRegionBox,
@@ -22,7 +23,6 @@ import {
   type BeatLoop,
   type BeatLoopBars,
 } from "@/lib/beat-loop";
-import type { MessageKey } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/react";
 import {
   cueStartMs,
@@ -43,6 +43,7 @@ import {
   overlapFromEndDrag,
   pairedIncomingStartMs,
   phraseAt,
+  phraseSyncAnchors,
   quantizeSlipMs,
   resyncIncomingMs,
   sharedJoinView,
@@ -69,6 +70,16 @@ import { savedVolumeHandle } from "@/lib/stick-volume-client";
 import { loadWaveformBands, readAudioSource } from "@/lib/waveform-load";
 import { WAVE_ZOOM_MIN, waveformLoudest, type WaveformBands } from "@/lib/waveform";
 import { cueColor, cueLetter } from "@/lib/set";
+import {
+  PHRASE_COLOR,
+  PHRASE_KEY,
+  ROLE_COLOR,
+  ROLE_KEY,
+  collapsePhraseBands,
+  phraseBoxStyle,
+  phraseDisplayRole,
+  phraseProgress,
+} from "@/lib/phrase-map";
 
 export type JoinHandle = {
   toggle: () => void;
@@ -652,52 +663,6 @@ function OverviewCues({
   );
 }
 
-const PHRASE_KEY: Record<PhraseName, MessageKey> = {
-  intro: "crates.player.phrase.intro",
-  intro1: "crates.player.phrase.intro1",
-  intro2: "crates.player.phrase.intro2",
-  up1: "crates.player.phrase.up1",
-  up2: "crates.player.phrase.up2",
-  up3: "crates.player.phrase.up3",
-  down: "crates.player.phrase.down",
-  chorus: "crates.player.phrase.chorus",
-  chorus1: "crates.player.phrase.chorus1",
-  chorus2: "crates.player.phrase.chorus2",
-  outro: "crates.player.phrase.outro",
-  outro1: "crates.player.phrase.outro1",
-  outro2: "crates.player.phrase.outro2",
-  verse1: "crates.player.phrase.verse1",
-  verse2: "crates.player.phrase.verse2",
-  verse3: "crates.player.phrase.verse3",
-  verse4: "crates.player.phrase.verse4",
-  verse5: "crates.player.phrase.verse5",
-  verse6: "crates.player.phrase.verse6",
-  bridge: "crates.player.phrase.bridge",
-};
-
-const PHRASE_COLOR: Record<PhraseName, string> = {
-  intro: "#3e76b3",
-  intro1: "#326394",
-  intro2: "#5c94c8",
-  up1: "#c47a3c",
-  up2: "#a8642c",
-  up3: "#d4965e",
-  down: "#9eb33a",
-  chorus: "#c44e76",
-  chorus1: "#d47894",
-  chorus2: "#a43c60",
-  outro: "#6e59b2",
-  outro1: "#8a78c4",
-  outro2: "#6454a4",
-  verse1: "#4a9a6c",
-  verse2: "#3d8860",
-  verse3: "#347854",
-  verse4: "#62b084",
-  verse5: "#2c6848",
-  verse6: "#7ec49e",
-  bridge: "#3c8498",
-};
-
 async function loadStickGrid(
   id: string,
   uri: string | undefined,
@@ -720,12 +685,35 @@ async function loadStickGrid(
   return { beats: beats?.length ? beats : null, phrases };
 }
 
-function phraseBox(phrase: AnlzPhrase, durationMs: number): CSSProperties | null {
-  if (!(durationMs > 0)) return null;
-  const left = Math.max(0, phrase.timeMs / durationMs);
-  const right = Math.min(1, phrase.endMs / durationMs);
-  if (!(right > left)) return null;
-  return { left: `${left * 100}%`, width: `${Math.max(0.3, (right - left) * 100)}%`, background: PHRASE_COLOR[phrase.name] };
+function JoinPhraseBands({
+  phrases,
+  beats,
+  durationMs,
+  prefix,
+  label,
+}: {
+  phrases: readonly AnlzPhrase[] | null | undefined;
+  beats: readonly AnlzBeat[] | null | undefined;
+  durationMs: number;
+  prefix: string;
+  label: (role: ReturnType<typeof phraseDisplayRole>, bars: number) => string;
+}) {
+  return collapsePhraseBands(phrases, beats).map((band) => {
+    const box = phraseBoxStyle(band.timeMs, band.endMs, durationMs);
+    if (!box) return null;
+    const title = label(band.role, band.bars);
+    const wide = parseFloat(box.width) >= 8;
+    return (
+      <i
+        key={`${prefix}-${band.timeMs}`}
+        className="preview-phrase-band"
+        title={title}
+        style={{ ...box, background: ROLE_COLOR[band.role] }}
+      >
+        {wide ? <span>{title}</span> : null}
+      </i>
+    );
+  });
 }
 
 export function JoinDeck({
@@ -1759,6 +1747,25 @@ export function JoinDeck({
     else applySyncOn();
   }
 
+  function onPhraseSync() {
+    const anchors = phraseSyncAnchors({
+      outgoingPhrases: outPhraseList,
+      incomingPhrases,
+      outgoingStartMs: plan.outStartMs,
+      incomingCueMs: chosenIn,
+      outgoingBeats: outGrid,
+      incomingBeats,
+      outgoingBpm: outBpm,
+      incomingBpm: inBpm,
+    });
+    setOutCueMs(anchors.outStartMs);
+    setInCueMs(anchors.inStartMs);
+    setInFree(true);
+    if (!sync && canSync) applySyncOn();
+    const remaining = Math.max(0, outgoingDurationMs - anchors.outStartMs);
+    if (remaining > 0 && remaining < overlapMs) onOverlap(Math.round(remaining));
+  }
+
   const syncTip = !sync
     ? t("crates.player.joinSyncOff")
     : plan.phase
@@ -1886,18 +1893,13 @@ export function JoinDeck({
             onPointerDown={(event) => onOverviewDown("out", event)}
           >
             <canvas ref={outOverview} aria-hidden="true" />
-            {(outPhraseList ?? []).map((phrase) => {
-              const box = phraseBox(phrase, outgoingDurationMs);
-              if (!box) return null;
-              return (
-                <i
-                  key={`out-${phrase.beat}`}
-                  className="preview-phrase"
-                  title={t(PHRASE_KEY[phrase.name])}
-                  style={box}
-                />
-              );
-            })}
+            <JoinPhraseBands
+              phrases={outPhraseList}
+              beats={outGrid}
+              durationMs={outgoingDurationMs}
+              prefix="out"
+              label={(role, bars) => `${t(ROLE_KEY[role])} ${bars}`}
+            />
             <span
               className="preview-join-window"
               ref={outWindowRef}
@@ -1965,18 +1967,13 @@ export function JoinDeck({
             onPointerDown={(event) => onOverviewDown("in", event)}
           >
             <canvas ref={inOverview} aria-hidden="true" />
-            {(incomingPhrases ?? []).map((phrase) => {
-              const box = phraseBox(phrase, incomingDurationMs);
-              if (!box) return null;
-              return (
-                <i
-                  key={`in-${phrase.beat}`}
-                  className="preview-phrase"
-                  title={t(PHRASE_KEY[phrase.name])}
-                  style={box}
-                />
-              );
-            })}
+            <JoinPhraseBands
+              phrases={incomingPhrases}
+              beats={incomingBeats}
+              durationMs={incomingDurationMs}
+              prefix="in"
+              label={(role, bars) => `${t(ROLE_KEY[role])} ${bars}`}
+            />
             <span
               className="preview-join-window"
               ref={inWindowRef}
@@ -2013,6 +2010,16 @@ export function JoinDeck({
         >
           {t("crates.player.joinSync")}
         </button>
+        <Tip text={t("crates.player.joinPhraseSyncTip")} disabled={!outPhraseList?.length || !incomingPhrases?.length}>
+          <button
+            type="button"
+            disabled={!outPhraseList?.length || !incomingPhrases?.length}
+            aria-label={t("crates.player.joinPhraseSync")}
+            onClick={onPhraseSync}
+          >
+            {t("crates.player.joinPhraseSync")}
+          </button>
+        </Tip>
         <span className="preview-join-offset">
         <span className="preview-join-grid">
           <Tip text={t("crates.player.joinGridBackTip")} disabled={!(incomingDurationMs > 0)}>
@@ -2112,6 +2119,26 @@ export function JoinDeck({
               })
             : null}
         </span>
+        <PhraseMeter
+          outgoing={
+            outPhraseNow
+              ? {
+                  progress: phraseProgress(plan.outStartMs, outPhraseNow.timeMs, outPhraseNow.endMs),
+                  color: PHRASE_COLOR[outPhraseNow.name],
+                  label: t(PHRASE_KEY[outPhraseNow.name]),
+                }
+              : null
+          }
+          incoming={
+            inPhraseNow
+              ? {
+                  progress: phraseProgress(plan.inStartMs, inPhraseNow.timeMs, inPhraseNow.endMs),
+                  color: PHRASE_COLOR[inPhraseNow.name],
+                  label: t(PHRASE_KEY[inPhraseNow.name]),
+                }
+              : null
+          }
+        />
         </div>
         <div className="preview-join-mix-group preview-join-cross-group">
           <BeatLoopRow
