@@ -87,6 +87,8 @@ const de = {
     "Dieser Eintrag steht nicht in der Stick-Datenbank. Es wurde nichts verändert.",
   "exports.stickWrite.playlistAmbiguous":
     "Dieser Eintrag ist in der Stick-Datenbank nicht eindeutig. Es wurde nichts verändert.",
+  "exports.stickWrite.libraryUnwritable":
+    "Die Player-Bibliothek auf dem Stick lässt sich nicht mit derselben Playlist schreiben. Es wurde nichts verändert.",
 } as const;
 
 const en: Record<keyof typeof de, string> = {
@@ -169,6 +171,8 @@ const en: Record<keyof typeof de, string> = {
     "This entry is not in the stick database. Nothing was changed.",
   "exports.stickWrite.playlistAmbiguous":
     "This entry is not unique in the stick database. Nothing was changed.",
+  "exports.stickWrite.libraryUnwritable":
+    "The player library on this stick cannot take the same playlist. Nothing was changed.",
 };
 
 export const exports_ = { de, en };

@@ -108,6 +108,10 @@ async function sampleLibrary(): Promise<Uint8Array> {
     "INSERT INTO djmdPlaylist (ID, Seq, Name, Attribute, ParentID, usn, rb_local_usn, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ["1", 1, "Existing", 0, "root", 5, 5, "2020-01-01 00:00:00", "2020-01-01 00:00:00"],
   );
+  db.run(
+    "INSERT INTO djmdSongPlaylist (ID, PlaylistID, ContentID, TrackNo, usn, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ["100", "1", "12", 1, 5, "2020-01-01 00:00:00", "2020-01-01 00:00:00"],
+  );
   const bytes = db.export();
   db.close();
   return bytes;
@@ -125,9 +129,17 @@ test("a playlist lands on the matching paths and leaves the other rows alone", a
   assert.deepEqual(missed, { status: "untouched" });
   assert.deepEqual(source, before);
 
-  const written = await applyOneLibraryPlaylists(
+  const partial = await applyOneLibraryPlaylists(
     source,
     [{ name: "SETBUILDER - Friday", paths: ["/Night Drive.mp3", "/missing.mp3", "/Morning Light.mp3"] }],
+    now,
+  );
+  assert.deepEqual(partial, { status: "untouched" });
+  assert.deepEqual(source, before);
+
+  const written = await applyOneLibraryPlaylists(
+    source,
+    [{ name: "SETBUILDER - Friday", paths: ["/Night Drive.mp3", "/Morning Light.mp3"] }],
     now,
   );
   assert.equal(written.status, "written");
@@ -187,18 +199,20 @@ async function deviceLibrary(): Promise<Uint8Array> {
     name TEXT,
     image_id INTEGER,
     attribute INTEGER,
-    playlist_id_parent INTEGER
+    playlist_id_parent INTEGER,
+    keep_flag INTEGER
   )`);
   db.run(`CREATE TABLE playlist_content (
     playlist_id INTEGER,
     content_id INTEGER,
-    sequenceNo INTEGER
+    sequenceNo INTEGER,
+    keep_flag INTEGER
   )`);
   db.run("INSERT INTO content (content_id, path) VALUES (10, '/Contents/Night Drive.mp3'), (11, '/Contents/Morning Light.mp3'), (12, '/Contents/Nope.mp3')");
   db.run(
-    "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent) VALUES (1, 1, 'Existing', NULL, 0, NULL)",
+    "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent, keep_flag) VALUES (1, 1, 'Existing', NULL, 0, 0, 7)",
   );
-  db.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo) VALUES (1, 12, 1)");
+  db.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo, keep_flag) VALUES (1, 12, 1, 3)");
   const bytes = db.export();
   db.close();
   return bytes;
@@ -213,8 +227,14 @@ test("a device-library playlist is joined by path and other rows stay", async ()
   assert.deepEqual(missed, { status: "untouched" });
   assert.deepEqual(source, before);
 
-  const written = await applyOneLibraryPlaylists(source, [
+  const partial = await applyOneLibraryPlaylists(source, [
     { name: "SETBUILDER - Friday", paths: ["/Night Drive.mp3", "/missing.mp3", "/Morning Light.mp3"] },
+  ]);
+  assert.deepEqual(partial, { status: "untouched" });
+  assert.deepEqual(source, before);
+
+  const written = await applyOneLibraryPlaylists(source, [
+    { name: "SETBUILDER - Friday", paths: ["/Night Drive.mp3", "/Morning Light.mp3"] },
   ]);
   assert.equal(written.status, "written");
   if (written.status !== "written") return;
@@ -225,17 +245,19 @@ test("a device-library playlist is joined by path and other rows stay", async ()
     locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
   });
   const db = new SQL.Database(written.bytes);
-  const lists = db.exec("SELECT playlist_id, name, attribute FROM playlist ORDER BY playlist_id");
+  const lists = db.exec(
+    "SELECT playlist_id, name, attribute, playlist_id_parent, keep_flag FROM playlist ORDER BY playlist_id",
+  );
   assert.deepEqual(lists[0]?.values, [
-    [1, "Existing", 0],
-    [2, "SETBUILDER - Friday", 0],
+    [1, "Existing", 0, 0, 7],
+    [2, "SETBUILDER - Friday", 0, 0, 7],
   ]);
   const songs = db.exec(
-    "SELECT content_id, sequenceNo FROM playlist_content WHERE playlist_id = 2 ORDER BY sequenceNo",
+    "SELECT content_id, sequenceNo, keep_flag FROM playlist_content WHERE playlist_id = 2 ORDER BY sequenceNo",
   );
   assert.deepEqual(songs[0]?.values, [
-    [10, 1],
-    [11, 2],
+    [10, 1, 3],
+    [11, 2, 3],
   ]);
   const kept = db.exec("SELECT content_id FROM playlist_content WHERE playlist_id = 1");
   assert.deepEqual(kept[0]?.values, [[12]]);
@@ -288,6 +310,7 @@ async function reservedDeviceLibrary(): Promise<Uint8Array> {
   db.run(
     "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent) VALUES (1, 1, 'Existing', NULL, 0, NULL)",
   );
+  db.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo) VALUES (1, 10, 1)");
   const bytes = db.export();
   db.close();
   return bytes;
@@ -318,8 +341,13 @@ test("a reserved player library keeps its page reserve and the playlist survives
   const db = new SQL.Database(opened);
   const names = db.exec("SELECT name FROM playlist ORDER BY playlist_id");
   assert.deepEqual(names[0]?.values, [["Existing"], ["SETBUILDER - Friday"]]);
-  const songs = db.exec("SELECT content_id, sequenceNo FROM playlist_content ORDER BY sequenceNo");
-  assert.deepEqual(songs[0]?.values, [[10, 1]]);
+  const songs = db.exec(
+    "SELECT playlist_id, content_id, sequenceNo FROM playlist_content ORDER BY playlist_id, sequenceNo",
+  );
+  assert.deepEqual(songs[0]?.values, [
+    [1, 10, 1],
+    [2, 10, 1],
+  ]);
   db.close();
   assert.deepEqual(logical, before);
 });

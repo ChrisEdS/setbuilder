@@ -520,10 +520,12 @@ export function StickWriteDialog({
             <p className="modal-status stick-write-status">
               {ejected
                 ? t("library.stickWrite.ejected")
-                : t("library.stickWrite.done", {
-                    name: step.result.playlistName,
-                    count: step.result.trackCount,
-                  })}
+                : step.result.trackCount > 0
+                  ? t("library.stickWrite.done", {
+                      name: step.result.playlistName,
+                      count: step.result.trackCount,
+                    })
+                  : t("library.stickWrite.noneFound")}
             </p>
             <details className="stick-safety-fold">
               <summary>{t("library.stickWrite.safetyMore")}</summary>

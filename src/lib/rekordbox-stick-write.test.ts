@@ -23,7 +23,8 @@ import {
   type DirLike,
   type FileLike,
 } from "./rekordbox-stick-write.ts";
-import { addPlaylistToPdb, deletePlaylistFromPdb } from "./rekordbox-pdb-write.ts";
+import { addPlaylistToPdb, deletePlaylistFromPdb, PdbWriteError } from "./rekordbox-pdb-write.ts";
+import { encryptOneLibrary } from "./onelibrary-write.ts";
 import { fixture } from "./testing/pdb-fixture.ts";
 
 // ---- an in-memory file system that behaves like the File System Access API --------------------
@@ -308,32 +309,135 @@ test("writes the playlist, keeps a verified backup and leaves the rest alone", a
   assert.equal(await latestBackupName(root), done.backupName);
 });
 
-test("an unreadable player library stays byte for byte and the playlist still lands in export.pdb", async () => {
+test("an unreadable player library leaves export.pdb unchanged", async () => {
   const { root, db, rekordbox } = stick();
+  const before = db.data.slice();
   const lib = new MemFile("exportLibrary.db", {});
   lib.data = new Uint8Array([1, 2, 3, 4]);
   rekordbox.files.set("exportLibrary.db", lib);
-  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 6, 0));
-  assert.equal(done.library, "untouched");
-  assert.equal(done.libraryTrackCount, 0);
-  assert.equal(done.libraryBackupName, null);
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 6, 0)),
+    (error: unknown) =>
+      error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryUnwritable",
+  );
+  assert.deepEqual(db.data, before);
   assert.deepEqual([...(rekordbox.files.get("exportLibrary.db")?.data ?? [])], [1, 2, 3, 4]);
-  const after = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer);
-  assert.ok(after.playlists.some((item) => item.name === "SETBUILDER - Friday"));
 });
 
-test("an open player library (non-empty wal) is not rewritten", async () => {
-  const { root, rekordbox } = stick();
+test("an open player library (non-empty wal) leaves export.pdb unchanged", async () => {
+  const { root, db, rekordbox } = stick();
+  const before = db.data.slice();
   const lib = new MemFile("exportLibrary.db", {});
   lib.data = new Uint8Array([1, 2, 3, 4]);
   rekordbox.files.set("exportLibrary.db", lib);
   const wal = new MemFile("exportLibrary.db-wal", {});
   wal.data = new Uint8Array([1]);
   rekordbox.files.set("exportLibrary.db-wal", wal);
-  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 7, 0));
-  assert.equal(done.library, "untouched");
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 7, 0)),
+    /offen/,
+  );
+  assert.deepEqual(db.data, before);
   assert.deepEqual([...(rekordbox.files.get("exportLibrary.db")?.data ?? [])], [1, 2, 3, 4]);
   assert.equal(rekordbox.files.has("exportLibrary.db-wal"), true);
+});
+
+async function sealedPlayerLibrary(paths: string[]): Promise<Uint8Array> {
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs({
+    locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
+  });
+  const created = new SQL.Database();
+  created.run("PRAGMA page_size = 4096");
+  created.run("VACUUM");
+  const empty = created.export();
+  created.close();
+  empty[20] = 80;
+  new DataView(empty.buffer, empty.byteOffset, empty.byteLength).setUint16(105, 4096 - 80);
+  const db = new SQL.Database(empty);
+  db.run("CREATE TABLE content (content_id INTEGER PRIMARY KEY, path TEXT)");
+  db.run(`CREATE TABLE playlist (
+    playlist_id INTEGER PRIMARY KEY,
+    sequenceNo INTEGER,
+    name TEXT,
+    image_id INTEGER,
+    attribute INTEGER,
+    playlist_id_parent INTEGER
+  )`);
+  db.run("CREATE TABLE playlist_content (playlist_id INTEGER, content_id INTEGER, sequenceNo INTEGER)");
+  paths.forEach((path, index) => {
+    db.run("INSERT INTO content (content_id, path) VALUES (?, ?)", [index + 10, path]);
+  });
+  db.run(
+    "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent) VALUES (1, 1, 'Existing', NULL, 0, 0)",
+  );
+  db.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo) VALUES (1, 10, 1)");
+  const logical = db.export();
+  db.close();
+  const salt = logical.slice(0, 16);
+  const sealed = await encryptOneLibrary(logical, salt);
+  if (!sealed) throw new Error("seal");
+  return sealed;
+}
+
+test("a player library that can take every title is written with the same count", async () => {
+  const { root, db, rekordbox } = stick();
+  const lib = new MemFile("exportLibrary.db", {});
+  lib.data = await sealedPlayerLibrary([
+    "/Contents/Night Drive.mp3",
+    "/Contents/Morning Light.mp3",
+  ]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 30));
+  assert.equal(done.trackCount, 2);
+  assert.equal(done.library, "written");
+  assert.equal(done.libraryTrackCount, 2);
+  const after = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer);
+  assert.deepEqual(after.playlists.find((item) => item.name === "SETBUILDER - Friday")?.trackIds, [7, 8]);
+});
+
+test("a player library missing a path leaves export.pdb unchanged", async () => {
+  const { root, db, rekordbox } = stick();
+  const before = db.data.slice();
+  const lib = new MemFile("exportLibrary.db", {});
+  lib.data = await sealedPlayerLibrary(["/Contents/Night Drive.mp3"]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const libraryBefore = lib.data.slice();
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 0)),
+    (error: unknown) =>
+      error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryUnwritable",
+  );
+  assert.deepEqual(db.data, before);
+  assert.deepEqual(lib.data, libraryBefore);
+});
+
+test("a player-library write that fails restores export.pdb", async () => {
+  const behaviour: Behaviour = {};
+  const { root, db, rekordbox } = stick(behaviour);
+  const lib = new MemFile("exportLibrary.db", behaviour);
+  lib.data = await sealedPlayerLibrary([
+    "/Contents/Night Drive.mp3",
+    "/Contents/Morning Light.mp3",
+  ]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const before = db.data.slice();
+  const libraryBefore = lib.data.slice();
+  let liveLibraryWrites = 0;
+  behaviour.onCommit = (name, data) => {
+    if (name === "exportLibrary.db") {
+      liveLibraryWrites += 1;
+      if (liveLibraryWrites === 1) throw new Error("disk full");
+    }
+    return data;
+  };
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 9, 0)),
+    (error: unknown) =>
+      error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryUnwritable",
+  );
+  assert.deepEqual(db.data, before);
+  assert.deepEqual(lib.data, libraryBefore);
 });
 
 test("refuses a set with no track on the stick and changes nothing", async () => {
