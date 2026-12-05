@@ -6,6 +6,7 @@ import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
 import { inspectStick, type StickHealth } from "@/lib/stick-health";
 import {
+  latestBackupName,
   planStickWrite,
   prepareStickForPlayers,
   restoreLatestBackup,
@@ -63,6 +64,7 @@ export function StickWriteDialog({
   const [ejecting, setEjecting] = useState(false);
   const [ejected, setEjected] = useState(false);
   const [ejectFailed, setEjectFailed] = useState(false);
+  const [backupName, setBackupName] = useState<string | null>(null);
 
   async function refreshHealth(handle = root.current) {
     if (!handle) return;
@@ -110,6 +112,7 @@ export function StickWriteDialog({
       setEjecting(false);
       setEjected(false);
       setEjectFailed(false);
+      setBackupName(null);
       root.current = null;
       setCanPick(stickPicker() !== null);
       node.showModal();
@@ -120,11 +123,13 @@ export function StickWriteDialog({
         setStep({ kind: "busy", label: "reading" });
         try {
           const checked = inspectStick(handle).catch(() => null);
+          const backup = latestBackupName(handle).catch(() => null);
           setStep({
             kind: "planned",
             plan: await planStickWrite(handle, withHints(tracks, {}), title, altLabel),
           });
           setHealth(await checked);
+          setBackupName(await backup);
         } catch (error) {
           setStep({ kind: "error", text: errorText(error, t) });
           await refreshHealth(handle);
@@ -141,11 +146,13 @@ export function StickWriteDialog({
     setStep({ kind: "busy", label: "reading" });
     try {
       const checked = inspectStick(handle).catch(() => null);
+      const backup = latestBackupName(handle).catch(() => null);
       setStep({
         kind: "planned",
         plan: await planStickWrite(handle, withHints(tracks, nextHints), title, altLabel),
       });
       setHealth(await checked);
+      setBackupName(await backup);
     } catch (error) {
       setStep({ kind: "error", text: errorText(error, t) });
       await refreshHealth(handle);
@@ -188,6 +195,17 @@ export function StickWriteDialog({
     try {
       setStep({ kind: "restored", backup: await restoreLatestBackup(root.current) });
       await refreshHealth(root.current);
+    } catch (error) {
+      setStep({ kind: "error", text: errorText(error, t) });
+    }
+  }
+
+  async function restoreLibrary() {
+    if (!root.current) return;
+    setStep({ kind: "busy", label: "restoring" });
+    try {
+      await restorePlayerLibrary(root.current);
+      await planFrom(root.current);
     } catch (error) {
       setStep({ kind: "error", text: errorText(error, t) });
     }
@@ -379,7 +397,9 @@ export function StickWriteDialog({
                 <p className="stick-warn" role="alert">
                   {t("library.stickWrite.refused", { reason: errorText(plan.refusal, t) })}
                 </p>
-                <p className="modal-info stick-hint">{t("library.stickWrite.healHint")}</p>
+                {!backupName ? (
+                  <p className="modal-info stick-hint">{t("exports.stickWrite.noBackup")}</p>
+                ) : null}
               </>
             ) : plan.alreadyOnStick ? (
               <>
@@ -441,14 +461,6 @@ export function StickWriteDialog({
               <summary>{t("library.stickWrite.safetyMore")}</summary>
               <p className="stick-safety">{t("library.stickWrite.safetyDetails")}</p>
               <p className="modal-info">{t("library.stickWrite.introInfo")}</p>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => void restore()}
-                disabled={ejecting}
-              >
-                {t("library.stickWrite.restore")}
-              </button>
             </details>
           ) : null}
           <div className="stick-actions">
@@ -461,7 +473,29 @@ export function StickWriteDialog({
                 <button type="button" className="btn ghost" onClick={onClose} disabled={ejecting}>
                   {t("library.stickWrite.cancel")}
                 </button>
-                {readyToLeave ? (
+                {plan.refusal ? (
+                  <>
+                    {health?.libraryAside ? (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => void restoreLibrary()}
+                        disabled={ejecting}
+                      >
+                        {t("library.stickHealth.fix.restore")}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void restore()}
+                      disabled={ejecting || !backupName}
+                      title={!backupName ? t("exports.stickWrite.noBackup") : undefined}
+                    >
+                      {t("library.stickWrite.restore")}
+                    </button>
+                  </>
+                ) : readyToLeave ? (
                   <>
                     <button
                       type="button"
@@ -498,7 +532,6 @@ export function StickWriteDialog({
                     onClick={() => void finishWrite(writeSetToStick)}
                     disabled={
                       ejecting ||
-                      Boolean(plan.refusal) ||
                       (!plan.performanceCount && !plan.alternativesCount)
                     }
                   >

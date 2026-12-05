@@ -477,8 +477,6 @@ const de = {
   "library.stickHealth.prepare.opened":
     "rekordbox läuft. SETBUILDER hat nur die App gestartet. Dort den Stick auswerfen (Player-Bibliothek), dann hier Erneut prüfen. Lesen und Messen gehen weiter.",
   "library.stickHealth.prepare.failed": "rekordbox ließ sich nicht öffnen.",
-  "library.stickWrite.healHint":
-    "Nächster Schritt: „Sicherung zurück“ unter „Wie die Sicherung funktioniert“.",
   "library.menu.reset": "Zurücksetzen",
   "library.menu.resetHint":
     "Set leeren und zum Beispiel-Brief zurück. Gespeicherte Setups bleiben.",
@@ -962,8 +960,6 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.prepare.opened":
     "rekordbox is running. SETBUILDER only launched the app. Eject the stick there (player library), then Check again here. Reading and measuring keep working.",
   "library.stickHealth.prepare.failed": "rekordbox could not be opened.",
-  "library.stickWrite.healHint":
-    "Next: “Restore backup” under “How the backup works”.",
   "library.menu.reset": "Reset",
   "library.menu.resetHint":
     "Clear the set and return to the sample brief. Saved setups stay.",
