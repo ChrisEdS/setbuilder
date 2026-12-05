@@ -192,9 +192,9 @@ test("a page with leftover 0x1fff writes rows the player can see", () => {
   assert.deepEqual(added?.trackIds, [7, 8]);
 });
 
-test("a table chain that points at itself is refused and the source stays", () => {
+test("a playlist table chain that points at itself is refused and the source stays", () => {
   const source = fixture();
-  new DataView(source).setUint32(TREE_PAGE * PAGE + 12, 0, true);
+  new DataView(source).setUint32(TREE_PAGE * PAGE + 12, TREE_PAGE, true);
   const copy = new Uint8Array(source).slice();
   assert.throws(
     () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
@@ -203,16 +203,58 @@ test("a table chain that points at itself is refused and the source stays", () =
   assert.deepEqual(new Uint8Array(source), copy);
 });
 
-test("a name that runs into the next row is refused and the source stays", () => {
+test("Pioneer last.next = 0 with empty_candidate set still rewrites a playlist", () => {
+  const source = fixture();
+  const view = new DataView(source);
+  // Track table: Pioneer sets empty_candidate even when last.next is 0.
+  const trackTableAt = 28 + 3 * 16;
+  view.setUint32(trackTableAt + 4, 99, true);
+  // Playlist tree: some exports end the chain with 0 instead of the empty page.
+  view.setUint32(TREE_PAGE * PAGE + 12, 0, true);
+  const result = replacePlaylistInPdb(source, { playlistId: 3, trackIds: [8, 7] });
+  const after = parseRekordboxPdb(result.buffer.slice(0));
+  assert.deepEqual(after.playlists.find((item) => item.id === 3)?.trackIds, [8, 7]);
+});
+
+test("a history table cycle does not block adding a playlist", () => {
+  const source = fixture();
+  new DataView(source).setUint32(HISTORY_PAGE * PAGE + 12, HISTORY_PAGE, true);
+  const result = addPlaylistToPdb(source, { name: "X", trackIds: [7] });
+  const added = parseRekordboxPdb(result.buffer.slice(0)).playlists.find(
+    (playlist) => playlist.id === result.playlistId,
+  );
+  assert.deepEqual(added?.trackIds, [7]);
+});
+
+test("a full tree whose last.next is 0 still grows onto the reserved page", () => {
+  const source = fixture({ fillTree: true });
+  new DataView(source).setUint32(TREE_PAGE * PAGE + 12, 0, true);
+  const result = addPlaylistToPdb(source, { name: "Grown", trackIds: [7] });
+  assert.deepEqual(result.allocated, [{ table: 7, page: TREE_RESERVED }]);
+  const added = parseRekordboxPdb(result.buffer.slice(0)).playlists.find(
+    (playlist) => playlist.name === "Grown",
+  );
+  assert.deepEqual(added?.trackIds, [7]);
+});
+
+test("a name that runs into the next row does not block rewriting a playlist", () => {
   const source = fixture();
   // Claim a 20-byte DeviceSQL string on the first tree row so it overlaps the next row.
   new Uint8Array(source)[TREE_PAGE * PAGE + 0x28 + 20] = (20 << 1) | 1;
   const copy = new Uint8Array(source).slice();
-  assert.throws(
-    () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
-    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.pdbWrite.unsupported",
-  );
+  const result = replacePlaylistInPdb(source, { playlistId: 3, trackIds: [8, 7] });
   assert.deepEqual(new Uint8Array(source), copy);
+  const after = parseRekordboxPdb(result.buffer.slice(0));
+  assert.deepEqual(after.playlists.find((item) => item.id === 3)?.trackIds, [8, 7]);
+});
+
+test("an entry page with drifted free_size still rewrites", () => {
+  const source = fixture();
+  const view = new DataView(source);
+  view.setUint16(ENTRY_LAST * PAGE + 0x1c, 12, true);
+  const result = replacePlaylistInPdb(source, { playlistId: 3, trackIds: [7, 8] });
+  const after = parseRekordboxPdb(result.buffer.slice(0));
+  assert.deepEqual(after.playlists.find((item) => item.id === 3)?.trackIds, [7, 8]);
 });
 
 test("refuses, and changes nothing, when the reserved page is not blank", () => {
