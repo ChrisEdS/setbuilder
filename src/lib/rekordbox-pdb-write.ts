@@ -74,7 +74,7 @@ function unsupported(detail = ""): PdbWriteError {
   return new PdbWriteError(
     "exports.pdbWrite.unsupported",
     { detail: extra },
-    `Diese Stick-Datenbank lässt sich gerade nicht sicher beschreiben — nichts wurde verändert${extra}. Als Nächstes in SETBUILDER: „Sicherung zurück“ (export.pdb) oder „OneLibrary zurücklegen“, dann erneut schreiben. Wenn der Player den Stick nur lesend zeigt: zuerst „Stick reparieren“, danach auswerfen.`,
+    `Diese Stick-Datenbank lässt sich gerade nicht sicher beschreiben — nichts wurde verändert${extra}.`,
   );
 }
 
