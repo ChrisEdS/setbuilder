@@ -48,6 +48,8 @@ export { BACKUP_DIR, SIDECAR_DIR };
 /** Keep enough verified PDB copies that a bad run cannot wipe the last known-good. */
 export const BACKUP_KEEP = 8;
 export const LIBRARY_ASIDE_RE = /^exportLibrary-aside-\d{8}-\d{6}\.db$/;
+export const MP3_BACKUP_RE = /^MP3-\d{8}-\d{6}-/;
+const PDB_BACKUP_RE = /^export-\d{8}-\d{6}\.pdb$/;
 const PDB_TEMP_NAME = "export.pdb.setbuilder-new";
 
 type Writable = {
@@ -503,6 +505,7 @@ export async function planStickWrite(
   const original = await readBytes(location.file);
   const library = parseRekordboxPdb(original.slice(0));
   const staged = stageStickWrite(original, library, tracks, title, alternativesLabel);
+  await pruneStickBackups(root).catch(() => undefined);
   return {
     location,
     library,
@@ -669,7 +672,7 @@ async function commitStickPdb(options: {
       },
     );
   }
-  await pruneBackups(options.root, BACKUP_KEEP);
+  await pruneStickBackups(options.root);
   return { backupName };
 }
 
@@ -707,14 +710,19 @@ function pathsForIds(library: PdbLibrary, ids: number[]): string[] {
 
 const LIBRARY_BACKUP_RE = /^exportLibrary-\d{8}-\d{6}\.db$/;
 
-async function pruneLibraryBackups(root: DirLike): Promise<void> {
+async function pruneNamedBackups(root: DirLike, re: RegExp, keep: number): Promise<string[]> {
   const dir = await resolveBackupDir(root);
-  if (!dir?.keys || !dir.removeEntry) return;
+  if (!dir?.keys || !dir.removeEntry) return [];
   const names: string[] = [];
-  for await (const name of dir.keys()) if (LIBRARY_BACKUP_RE.test(name)) names.push(name);
+  for await (const name of dir.keys()) if (re.test(name)) names.push(name);
   names.sort();
-  const drop = names.slice(0, Math.max(0, names.length - BACKUP_KEEP));
+  const drop = names.slice(0, Math.max(0, names.length - keep));
   for (const name of drop) await dir.removeEntry(name);
+  return drop;
+}
+
+async function pruneLibraryBackups(root: DirLike): Promise<void> {
+  await pruneNamedBackups(root, LIBRARY_BACKUP_RE, BACKUP_KEEP);
 }
 
 type StagedPlayerLibrary =
@@ -1081,16 +1089,34 @@ export async function writeStickSidecars(
   return written;
 }
 
-/** Keeps the newest backups, deletes the rest. */
+/** Keeps the newest PDB backups, deletes the rest. */
 export async function pruneBackups(root: DirLike, keep = BACKUP_KEEP): Promise<string[]> {
+  return pruneNamedBackups(root, PDB_BACKUP_RE, keep);
+}
+
+/**
+ * Full MP3 copies in SETBUILDER-Backup are only needed while a write is in
+ * flight. Drop leftovers; keep `keepName` when rollback could not be verified.
+ */
+export async function pruneMp3Backups(root: DirLike, keepName?: string): Promise<string[]> {
   const dir = await resolveBackupDir(root);
   if (!dir?.keys || !dir.removeEntry) return [];
-  const names: string[] = [];
-  for await (const name of dir.keys()) if (/^export-\d{8}-\d{6}\.pdb$/.test(name)) names.push(name);
-  names.sort();
-  const drop = names.slice(0, Math.max(0, names.length - keep));
+  const drop: string[] = [];
+  for await (const name of dir.keys()) {
+    if (!MP3_BACKUP_RE.test(name) || name === keepName) continue;
+    drop.push(name);
+  }
+  drop.sort();
   for (const name of drop) await dir.removeEntry(name);
   return drop;
+}
+
+/** Newest PDB / library copies stay; leftover MP3 copies go. */
+export async function pruneStickBackups(root: DirLike): Promise<void> {
+  await pruneBackups(root, BACKUP_KEEP);
+  await pruneLibraryBackups(root);
+  await pruneNamedBackups(root, LIBRARY_ASIDE_RE, BACKUP_KEEP);
+  await pruneMp3Backups(root);
 }
 
 async function restoreOriginal(handle: FileLike, original: ArrayBuffer) {

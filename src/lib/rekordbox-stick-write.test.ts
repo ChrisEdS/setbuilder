@@ -13,6 +13,8 @@ import {
   planStickWrite,
   prepareStickForPlayers,
   pruneBackups,
+  pruneMp3Backups,
+  pruneStickBackups,
   restoreBackup,
   restoreLatestBackup,
   deletePlaylistFromStick,
@@ -583,6 +585,46 @@ test("keeps only the newest backups", async () => {
   // Oldest of the BACKUP_KEEP+1 writes must be gone.
   assert.equal(names.includes("export-20261014-030100.pdb"), false);
   assert.deepEqual(await pruneBackups(root, 1), names.slice(0, -1));
+});
+
+test("planStickWrite drops leftover MP3 backups and keeps PDB copies", async () => {
+  const { root } = stick();
+  await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 14, 3, 0, 0));
+  const backup = root.dirs.get(BACKUP_DIR);
+  assert.ok(backup);
+  backup.files.set(
+    "MP3-20261014-030000-Gilsa.mp3",
+    new MemFile("MP3-20261014-030000-Gilsa.mp3", {}),
+  );
+  backup.files.set("ANLZ-0001506B.DAT", new MemFile("ANLZ-0001506B.DAT", {}));
+  await planStickWrite(root, tracks, "Friday");
+  const names: string[] = [];
+  for await (const name of backup.keys()) names.push(name);
+  assert.equal(names.some((name) => name.startsWith("MP3-")), false);
+  assert.ok(names.some((name) => name.startsWith("export-")));
+  assert.ok(names.includes("ANLZ-0001506B.DAT"));
+});
+
+test("pruneStickBackups drops MP3 copies and extra asides", async () => {
+  const { root } = stick();
+  await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 14, 3, 0, 0));
+  const backup = root.dirs.get(BACKUP_DIR);
+  assert.ok(backup);
+  backup.files.set("MP3-20261014-010000-A.mp3", new MemFile("MP3-20261014-010000-A.mp3", {}));
+  backup.files.set("MP3-20261014-020000-B.mp3", new MemFile("MP3-20261014-020000-B.mp3", {}));
+  for (let i = 1; i <= BACKUP_KEEP + 2; i += 1) {
+    const name = `exportLibrary-aside-20261014-03${String(i).padStart(2, "0")}00.db`;
+    backup.files.set(name, new MemFile(name, {}));
+  }
+  await pruneStickBackups(root);
+  const names: string[] = [];
+  for await (const name of backup.keys()) names.push(name);
+  assert.equal(names.some((name) => name.startsWith("MP3-")), false);
+  assert.ok(names.includes("export-20261014-030000.pdb"));
+  const asides = names.filter((name) => name.startsWith("exportLibrary-aside-")).sort();
+  assert.equal(asides.length, BACKUP_KEEP);
+  assert.equal(asides[0], "exportLibrary-aside-20261014-030300.db");
+  assert.deepEqual(await pruneMp3Backups(root), []);
 });
 
 test("updating a set changes its entries and preserves unrelated current database changes", async () => {
