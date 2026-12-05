@@ -4,7 +4,9 @@
  * Safety model, because a broken stick database makes the stick unreadable:
  *  - New rows go into free space of the two playlist tables (tree = table 7, entries = table 8).
  *    When a table is full, ONE new page is taken the way rekordbox does it: the table's
- *    reserved "empty candidate" page.
+ *    reserved "empty candidate" page, if that page is blank. Pioneer often leaves leftover
+ *    bytes there — then a fresh blank page is appended instead, and the dirty page is left
+ *    untouched. Another table's empty candidate is never stolen.
  *  - Deletes clear present bits, then compact each touched page so deleted DeviceSQL name
  *    bytes cannot linger and splice into a later playlist write (garbled "SETyhris" / "BUI").
  *  - A page is only written to when its header agrees with its content (row counts, used and
@@ -695,48 +697,87 @@ class Work {
     ) as ArrayBuffer;
   }
 
+  pageIsBlank(index: number): boolean {
+    if (index < 0 || index >= this.pages) return false;
+    const from = index * this.pageLen;
+    for (let i = 0; i < this.pageLen; i++) if (this.bytes[from + i] !== 0) return false;
+    return true;
+  }
+
+  growOnePage(): number {
+    const index = this.pages;
+    const grown = new Uint8Array(this.bytes.length + this.pageLen);
+    grown.set(this.bytes);
+    this.bytes = grown;
+    this.view = new DataView(grown.buffer);
+    return index;
+  }
+
+  /**
+   * A page at or past EOF that is not another table's empty candidate.
+   * Pioneer dirty reserved pages stay in the file; we never overwrite them.
+   */
+  growPastDirtyReserved(table: TableRef): number {
+    const held = new Set<number>();
+    for (const other of readHeader(this.view).tables.values()) {
+      if (other.type === table.type || !other.empty) continue;
+      held.add(other.empty);
+    }
+    let take = this.pages;
+    const nextUnused = this.view.getUint32(0x0c, true);
+    if (nextUnused > take) take = nextUnused;
+    let hops = 0;
+    while (held.has(take)) {
+      take += 1;
+      if (++hops > 64) throw unsupported("reserved page");
+    }
+    while (this.pages <= take) this.growOnePage();
+    return take;
+  }
+
   /**
    * Takes the table's reserved empty page, the way rekordbox grows a table:
    * the last page already points to it; it becomes the new last page and a fresh
    * page number is reserved as the next empty candidate.
+   *
+   * If that reserved page is already dirty (typical Pioneer export), append a
+   * blank page instead and retarget last.next. The dirty bytes are not touched.
    */
   allocate(table: TableRef): PageState {
-    const { view, pageLen } = this;
+    const pageLen = this.pageLen;
     const reserved = table.empty;
     const lastStart = table.last * pageLen;
     if (!reserved || table.last * pageLen + pageLen > this.bytes.length) {
       throw unsupported("no reserved page");
     }
-    const lastNext = view.getUint32(lastStart + 12, true);
+    const lastNext = this.view.getUint32(lastStart + 12, true);
     // Pioneer often leaves last.next = 0 while empty_candidate is already reserved.
     if (lastNext !== reserved && lastNext !== 0) {
       throw unsupported("no reserved page");
     }
-    if (lastNext === 0) {
-      view.setUint32(lastStart + 12, reserved, true);
+
+    let take: number;
+    if (reserved < this.pages && this.pageIsBlank(reserved)) {
+      take = reserved;
+    } else if (reserved === this.pages) {
+      take = this.growOnePage();
+    } else {
+      take = this.growPastDirtyReserved(table);
+    }
+
+    if (lastNext !== take) {
+      this.view.setUint32(lastStart + 12, take, true);
       this.changed.add(table.last);
     }
 
-    if (reserved < this.pages) {
-      // Reserved and inside the file: must be completely blank.
-      const from = reserved * pageLen;
-      for (let i = 0; i < pageLen; i++) if (this.bytes[from + i] !== 0) throw unsupported("reserved page");
-    } else if (reserved === this.pages) {
-      const grown = new Uint8Array(this.bytes.length + pageLen);
-      grown.set(this.bytes);
-      this.bytes = grown;
-      this.view = new DataView(grown.buffer);
-    } else {
-      throw unsupported("reserved page");
-    }
-
-    const nextUnused = this.view.getUint32(0x0c, true);
-    if (nextUnused <= reserved || nextUnused < this.pages) throw unsupported("reserved page");
+    let nextUnused = this.view.getUint32(0x0c, true);
+    if (nextUnused <= take) nextUnused = take + 1;
+    if (nextUnused < this.pages) nextUnused = this.pages;
     const v = this.view;
     v.setUint32(0x0c, nextUnused + 1, true);
 
-    const start = reserved * pageLen;
-    v.setUint32(start + 4, reserved, true);
+    const start = take * pageLen;
+    v.setUint32(start + 4, take, true);
     v.setUint32(start + 8, table.type, true);
     v.setUint32(start + 12, nextUnused, true);
     v.setUint32(start + 0x10, this.sequence, true);
@@ -744,14 +785,14 @@ class Work {
     v.setUint16(start + 0x1c, pageLen - HEAP, true);
     setRowHighWater(v, start, 0);
 
-    v.setUint32(table.at + 12, reserved, true);
+    v.setUint32(table.at + 12, take, true);
     v.setUint32(table.at + 4, nextUnused, true);
-    table.last = reserved;
+    table.last = take;
     table.empty = nextUnused;
 
-    this.changed.add(reserved);
-    this.allocated.push({ table: table.type, page: reserved });
-    const state = readPage(v, pageLen, reserved, table.type);
+    this.changed.add(take);
+    this.allocated.push({ table: table.type, page: take });
+    const state = readPage(v, pageLen, take, table.type);
     if (!state) throw unsupported("reserved page");
     return state;
   }
@@ -1312,8 +1353,6 @@ export function verifyPdbUpdate(
   const pagesBefore = a.length / pageLen;
   const pagesAfter = b.length / pageLen;
   if (pagesAfter < pagesBefore) throw failed("size");
-  const grown = pagesAfter - pagesBefore;
-  if (grown > expected.allocated.length) throw failed("size");
 
   // Header page: only the sequence, the "next unused page" counter and the table entries
   // of tables that got a page may differ.
@@ -1330,24 +1369,37 @@ export function verifyPdbUpdate(
     if (a[i] !== b[i] && !allowed.has(i)) throw failed("header");
   }
   if (viewAfter.getUint32(0x14, true) <= viewBefore.getUint32(0x14, true)) throw failed("sequence");
-  const addedPages: number[] = [];
-  for (let page = pagesBefore; page < pagesAfter; page++) addedPages.push(page);
-  auditPdbPlaylistPages(after, [...expected.changedPages, ...addedPages]);
+  const allocatedPages = new Set(expected.allocated.map((item) => item.page));
+  const auditPages = [...allocatedPages];
+  for (const page of expected.changedPages) {
+    if (allocatedPages.has(page) || page <= 0 || page >= pagesAfter) continue;
+    const start = page * pageLen;
+    const type = viewAfter.getUint32(start + 8, true);
+    if ((type === TREE || type === ENTRIES) && readPage(viewAfter, pageLen, page, type)) {
+      auditPages.push(page);
+    }
+  }
+  auditPdbPlaylistPages(after, auditPages);
 
   const changedSet = new Set(expected.changedPages);
   for (let page = 1; page < pagesBefore; page++) {
     const from = page * pageLen;
     if (changedSet.has(page)) {
-      verifyChangedPage(a, b, pageLen, page);
+      verifyChangedPage(a, b, pageLen, page, allocatedPages);
       continue;
     }
     for (let i = 0; i < pageLen; i++) {
       if (a[from + i] !== b[from + i]) throw failed(`page ${page}`);
     }
   }
-  // Pages beyond the old end are new; each one must have been announced.
+  // New pages are either the announced allocation or still blank (spacers so
+  // another table's empty candidate is not stolen).
   for (let page = pagesBefore; page < pagesAfter; page++) {
-    if (!expected.allocated.some((item) => item.page === page)) throw failed(`new page ${page}`);
+    if (allocatedPages.has(page)) continue;
+    const from = page * pageLen;
+    for (let i = 0; i < pageLen; i++) {
+      if (b[from + i] !== 0) throw failed(`new page ${page}`);
+    }
   }
   for (const item of expected.allocated) {
     if (item.page >= pagesBefore) continue;
@@ -1382,21 +1434,30 @@ export function verifyPdbUpdate(
   }
 }
 
-function verifyChangedPage(a: Uint8Array, b: Uint8Array, pageLen: number, page: number) {
+function verifyChangedPage(
+  a: Uint8Array,
+  b: Uint8Array,
+  pageLen: number,
+  page: number,
+  allocatedPages: Set<number>,
+) {
   const start = page * pageLen;
   const viewA = new DataView(a.buffer, a.byteOffset, a.byteLength);
   const viewB = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const blank = a.subarray(start, start + pageLen).every((byte) => byte === 0);
   if (blank) return; // a reserved page that was taken: checked by the re-read below
 
-  // Identity: page index and type. Next may change from 0 to the reserved page
-  // when a Pioneer export left last.next empty.
+  // Identity: page index and type. Next may change from 0 (Pioneer) or from a
+  // dirty empty-candidate onto the page that was actually taken.
   for (let i = 0; i < 0x0c; i++) {
     if (a[start + i] !== b[start + i]) throw failed(`page ${page} header`);
   }
   const nextBefore = viewA.getUint32(start + 12, true);
   const nextAfter = viewB.getUint32(start + 12, true);
-  if (nextBefore !== nextAfter && nextBefore !== 0) throw failed(`page ${page} header`);
+  const nextRetargeted = nextBefore !== nextAfter && allocatedPages.has(nextAfter);
+  if (nextBefore !== nextAfter && nextBefore !== 0 && !nextRetargeted) {
+    throw failed(`page ${page} header`);
+  }
   if (a[start + 27] !== b[start + 27]) throw failed(`page ${page} flags`);
   const slotsOf = (view: DataView) =>
     (view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16)) &
@@ -1405,7 +1466,7 @@ function verifyChangedPage(a: Uint8Array, b: Uint8Array, pageLen: number, page: 
   const slotsAfter = slotsOf(viewB);
   if (slotsAfter < slotsBefore) throw failed(`page ${page} rows`);
   if (slotsAfter === slotsBefore) {
-    if (nextBefore === 0 && nextAfter !== nextBefore) {
+    if (nextBefore !== nextAfter && (nextBefore === 0 || nextRetargeted)) {
       for (let i = 0x10; i < pageLen; i++) {
         if (a[start + i] !== b[start + i]) throw failed(`page ${page} header`);
       }

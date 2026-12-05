@@ -19,6 +19,7 @@ import {
   HISTORY_PAGE,
   PAGE,
   TRACK_PAGE,
+  TOTAL_PAGES,
   TREE_PAGE,
   TREE_RESERVED,
   fixture,
@@ -257,15 +258,57 @@ test("an entry page with drifted free_size still rewrites", () => {
   assert.deepEqual(after.playlists.find((item) => item.id === 3)?.trackIds, [7, 8]);
 });
 
-test("refuses, and changes nothing, when the reserved page is not blank", () => {
+test("grows past a dirty reserved page and leaves it untouched", () => {
   const source = fixture({ fillTree: true });
   new Uint8Array(source)[TREE_RESERVED * PAGE + 100] = 1;
   const copy = new Uint8Array(source).slice();
-  assert.throws(
-    () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
-    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.pdbWrite.unsupported",
-  );
+  const result = addPlaylistToPdb(source, { name: "X", trackIds: [7] });
   assert.deepEqual(new Uint8Array(source), copy);
+  assert.ok(result.buffer.byteLength > source.byteLength);
+  assert.equal(result.allocated.length, 1);
+  assert.equal(result.allocated[0]?.table, 7);
+  assert.ok((result.allocated[0]?.page ?? 0) >= TOTAL_PAGES);
+  const after = new Uint8Array(result.buffer);
+  assert.deepEqual(
+    after.slice(TREE_RESERVED * PAGE, (TREE_RESERVED + 1) * PAGE),
+    copy.slice(TREE_RESERVED * PAGE, (TREE_RESERVED + 1) * PAGE),
+  );
+  verifyPdbUpdate(source, result.buffer, {
+    playlistId: result.playlistId,
+    name: result.name,
+    trackIds: [7],
+    changedPages: result.changedPages,
+    allocated: result.allocated,
+  });
+  assert.deepEqual(
+    parseRekordboxPdb(result.buffer.slice(0)).playlists.find((item) => item.name === "X")?.trackIds,
+    [7],
+  );
+});
+
+test("Pioneer last.next = 0 still grows when the reserved page is dirty", () => {
+  const source = fixture({ fillTree: true });
+  const view = new DataView(source);
+  view.setUint32(TREE_PAGE * PAGE + 12, 0, true);
+  new Uint8Array(source)[TREE_RESERVED * PAGE + 80] = 9;
+  const result = addPlaylistToPdb(source, { name: "Grown", trackIds: [7] });
+  assert.equal(result.allocated[0]?.table, 7);
+  assert.ok((result.allocated[0]?.page ?? 0) >= TOTAL_PAGES);
+  assert.equal(new Uint8Array(result.buffer)[TREE_RESERVED * PAGE + 80], 9);
+  assert.equal(
+    new DataView(result.buffer).getUint32(TREE_PAGE * PAGE + 12, true),
+    result.allocated[0]?.page,
+  );
+});
+
+test("retargets last.next away from a dirty empty candidate", () => {
+  const source = fixture({ fillTree: true });
+  new Uint8Array(source)[TREE_RESERVED * PAGE + 40] = 3;
+  const result = addPlaylistToPdb(source, { name: "Retarget", trackIds: [8] });
+  const next = new DataView(result.buffer).getUint32(TREE_PAGE * PAGE + 12, true);
+  assert.equal(next, result.allocated[0]?.page);
+  assert.notEqual(next, TREE_RESERVED);
+  assert.equal(new Uint8Array(result.buffer)[TREE_RESERVED * PAGE + 40], 3);
 });
 
 test("never writes into a page whose header does not match its content", () => {
@@ -279,12 +322,18 @@ test("never writes into a page whose header does not match its content", () => {
   const after = new Uint8Array(result.buffer);
   assert.deepEqual(after.slice(TREE_PAGE * PAGE, (TREE_PAGE + 1) * PAGE), damaged.slice(TREE_PAGE * PAGE, (TREE_PAGE + 1) * PAGE));
 
-  // ...and when there is no clean place either, it refuses.
+  // Dirty reserved + unreadable last page: still grows. The damaged page is not
+  // rewritten — only last.next moves onto the new page.
   new Uint8Array(source)[TREE_RESERVED * PAGE + 100] = 1;
-  assert.throws(
-    () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
-    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.pdbWrite.unsupported",
-  );
+  const grown = addPlaylistToPdb(source, { name: "X", trackIds: [7] });
+  assert.equal(grown.allocated[0]?.table, 7);
+  assert.ok((grown.allocated[0]?.page ?? 0) >= TOTAL_PAGES);
+  assert.equal(new Uint8Array(grown.buffer)[TREE_RESERVED * PAGE + 100], 1);
+  const beforeTree = damaged.slice(TREE_PAGE * PAGE, (TREE_PAGE + 1) * PAGE);
+  const afterTree = new Uint8Array(grown.buffer).slice(TREE_PAGE * PAGE, (TREE_PAGE + 1) * PAGE);
+  assert.deepEqual(afterTree.subarray(0, 12), beforeTree.subarray(0, 12));
+  assert.equal(new DataView(afterTree.buffer, afterTree.byteOffset, afterTree.byteLength).getUint32(12, true), grown.allocated[0]?.page);
+  assert.deepEqual(afterTree.subarray(16), beforeTree.subarray(16));
 });
 
 test("refuses tracks the database does not know", () => {
