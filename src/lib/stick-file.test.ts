@@ -125,12 +125,16 @@ test("verified stick writes restore after a thrown commit", async () => {
   assert.equal(file.commits, 2);
 });
 
-test("verified stick writes copy the original into SETBUILDER-Backup then a sibling temp", async () => {
+test("verified stick writes use a sibling temp and drop the MP3 backup after success", async () => {
   const root = new MemoryDir("stick");
   const contents = new MemoryDir("Contents");
   const live = new MemoryFile([1, 2, 3], "Gilsa.mp3");
   contents.files.set("Gilsa.mp3", live);
   root.dirs.set("Contents", contents);
+  const leftover = new MemoryDir(BACKUP_DIR);
+  leftover.files.set("MP3-20261014-030000-Old.mp3", new MemoryFile([9], "MP3-20261014-030000-Old.mp3"));
+  leftover.files.set("ANLZ-0001506B.DAT", new MemoryFile([8], "ANLZ-0001506B.DAT"));
+  root.dirs.set(BACKUP_DIR, leftover);
   const now = new Date(2026, 10, 30, 1, 2, 3);
   await writeVerifiedStickFileBytes(live, new Uint8Array([4, 5, 6]), {
     root,
@@ -141,13 +145,12 @@ test("verified stick writes copy the original into SETBUILDER-Backup then a sibl
   assert.equal(contents.files.has("Gilsa.mp3.setbuilder-new"), false);
   const backup = root.dirs.get(BACKUP_DIR);
   assert.ok(backup);
-  const names = [...backup.files.keys()];
-  assert.equal(names.length, 1);
-  assert.equal(names[0], "MP3-20261130-010203-Gilsa.mp3");
-  assert.deepEqual([...backup.files.get(names[0])!.data], [1, 2, 3]);
+  assert.equal(backup.files.has("MP3-20261130-010203-Gilsa.mp3"), false);
+  assert.equal(backup.files.has("MP3-20261014-030000-Old.mp3"), false);
+  assert.equal(backup.files.has("ANLZ-0001506B.DAT"), true);
 });
 
-test("verified stick writes restore RAM then the MP3 backup after a failed live commit", async () => {
+test("verified stick writes restore the live file and drop the MP3 backup after a failed commit", async () => {
   const root = new MemoryDir("stick");
   const contents = new MemoryDir("Contents");
   const live = new MemoryFile([1, 2, 3], "Gilsa.mp3");
@@ -163,9 +166,7 @@ test("verified stick writes restore RAM then the MP3 backup after a failed live 
     /commit failed/,
   );
   assert.deepEqual([...live.data], [1, 2, 3]);
-  const backup = root.dirs.get(BACKUP_DIR)?.files.get("MP3-20261130-040506-Gilsa.mp3");
-  assert.ok(backup);
-  assert.deepEqual([...backup.data], [1, 2, 3]);
+  assert.equal(root.dirs.get(BACKUP_DIR)?.files.has("MP3-20261130-040506-Gilsa.mp3"), false);
   assert.equal(contents.files.has("Gilsa.mp3.setbuilder-new"), false);
 });
 

@@ -15,7 +15,7 @@ import {
   rememberArtworkBlob,
   stickArtworkUrl,
 } from "@/lib/stick-audio";
-import { BACKUP_DIR, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
+import { BACKUP_DIR, pruneMp3Backups, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
 import { getStickFile, readBlobBuffer } from "@/lib/stick-busy";
 import {
   loadPersistedStickHandle,
@@ -317,6 +317,7 @@ export async function writeVerifiedStickFileBytes(
   const root = options?.root ?? null;
   const relativePath = (options?.relativePath ?? handle.name).trim();
   let backupHandle: FileLike | null = null;
+  let backupName: string | null = null;
 
   async function restoreLive(): Promise<void> {
     const current = await readHandleBytes(handle).catch(() => null);
@@ -340,8 +341,9 @@ export async function writeVerifiedStickFileBytes(
 
   try {
     if (root) {
+      await pruneMp3Backups(root).catch(() => undefined);
       const backupDir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
-      const backupName = mp3BackupName(relativePath, options?.now ?? new Date());
+      backupName = mp3BackupName(relativePath, options?.now ?? new Date());
       backupHandle = await backupDir.getFileHandle(backupName, { create: true });
       await commitStickFileBytes(backupHandle, original);
       if (!sameBytes(await readHandleBytes(backupHandle), original)) {
@@ -371,15 +373,18 @@ export async function writeVerifiedStickFileBytes(
         throw new Error("The written stick file did not match the expected bytes.");
       }
     }
+    if (root) await pruneMp3Backups(root).catch(() => undefined);
   } catch (error) {
     try {
       await restoreLive();
     } catch (restoreError) {
+      if (root) await pruneMp3Backups(root, backupName ?? undefined).catch(() => undefined);
       throw new AggregateError(
         [error, restoreError],
         "The stick file write failed and rollback could not be verified.",
       );
     }
+    if (root) await pruneMp3Backups(root).catch(() => undefined);
     throw error;
   }
 }
