@@ -54,6 +54,8 @@ import {
 } from "@/lib/stick-cues";
 import { analyzeSourceGrid } from "@/lib/analyze-grid";
 import { barJump, phrasesOnGrid, shiftBeatTimes, type AnlzBeat, type AnlzPhrase } from "@/lib/anlz-cues";
+import { magicCues, magicToTrackCues, type MagicPreset } from "@/lib/magic-cue";
+import { takeQueuedPreviewSeekMs } from "@/lib/preview-seek";
 import { compareBeatGrids } from "@/lib/beatgrid";
 import { gridBpm, gridsEqual, reindexPhrases } from "@/lib/beatgrid-edit";
 import {
@@ -755,6 +757,7 @@ function PreviewDock({
   );
   const [dragging, setDragging] = useState(false);
   const [cueNotice, setCueNotice] = useState<string | null>(null);
+  const [magicBusy, setMagicBusy] = useState(false);
   const [fileBeats, setFileBeats] = useState<AnlzBeat[] | null>(null);
   const [gridMissing, setGridMissing] = useState(false);
   const [gridReading, setGridReading] = useState(false);
@@ -1007,6 +1010,41 @@ function PreviewDock({
       cancel = true;
     };
   }, [cuesKnown, trackKey, trackUri, stickEpoch, filePath]);
+
+  async function applyMagicAll(preset: MagicPreset) {
+    if (magicBusy) return;
+    setMagicBusy(true);
+    setCueNotice(t("crates.player.magicBusy"));
+    try {
+      const lane = performanceTracks(tracks as SetTrack[]);
+      const root = await loadPersistedStickHandle();
+      let count = 0;
+      for (const item of lane) {
+        const path = trackFilePath(item);
+        if (!path) continue;
+        const pdbId = rekordboxTrackId(item) ?? 0;
+        let beats = await readRememberedBeatGrid(pdbId, path).catch(() => null);
+        if (!beats?.length && root) {
+          const read = await readStickBeatGridDetail(root, pdbId, path).catch(() => null);
+          if (read?.beats?.length) beats = read.beats;
+        }
+        if (!beats?.length) continue;
+        let phrases = await readRememberedPhrases(pdbId, beats, path).catch(() => null);
+        if (!phrases && root) phrases = await readStickPhrases(root, pdbId, beats, path).catch(() => null);
+        const overlay = magicCues(phrases, beats, true, preset);
+        if (!overlay.length) continue;
+        const named = magicToTrackCues(overlay, (key) => t(key));
+        onCues?.(item.id, named);
+        if (root && (await stickPermission(root, "readwrite", true))) {
+          await saveStickHotCues(root, pdbId, named, path);
+        }
+        count += 1;
+      }
+      setCueNotice(count ? t("crates.player.magicAllDone", { count: String(count) }) : t("crates.player.magicAllNone"));
+    } finally {
+      setMagicBusy(false);
+    }
+  }
 
   function commitCues(next: TrackCue[]) {
     onCues?.(track.id, next);
@@ -1342,6 +1380,8 @@ function PreviewDock({
     const audio = audioRef.current;
     if (!audio || !src || joinOpenRef.current) return;
     audio.load();
+    const queued = takeQueuedPreviewSeekMs();
+    if (queued != null) audio.currentTime = queued / 1000;
     void audio.play().then(
       () => setPlaying(true),
       () => setPlaying(false),
@@ -1913,6 +1953,8 @@ function PreviewDock({
               canKeepGrid={Boolean(draftGrid?.length) && !gridAnalyzing}
               gridEditable={!draftGrid}
               notice={gridNotice ?? cueNotice}
+              onMagicAll={applyMagicAll}
+              magicBusy={magicBusy}
               onPause={() => {
                 const audio = audioRef.current;
                 if (audio) audio.pause();

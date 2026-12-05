@@ -14,11 +14,16 @@ export function BeatLoopRow({
   deck,
   active,
   ready = true,
+  tag,
+  tagEnd = false,
   onPick,
 }: {
   deck: string;
   active: number | null;
   ready?: boolean;
+  /** Visible A/B next to the stepper in Join. */
+  tag?: string;
+  tagEnd?: boolean;
   onPick: (bars: BeatLoopBars) => void;
 }) {
   const { t } = useI18n();
@@ -44,6 +49,11 @@ export function BeatLoopRow({
 
   return (
     <div className="preview-beat-loop" role="group" aria-label={t("crates.player.beatLoop", { deck })}>
+      {tag && !tagEnd ? (
+        <span className="preview-beat-loop-tag" aria-hidden="true">
+          {tag}
+        </span>
+      ) : null}
       <div className="preview-beat-loop-step">
         <Tip text={ready ? t("crates.player.beatLoopShorter") : blocked} disabled={!ready || shorter == null}>
           <button
@@ -75,6 +85,11 @@ export function BeatLoopRow({
           </button>
         </Tip>
       </div>
+      {tag && tagEnd ? (
+        <span className="preview-beat-loop-tag" aria-hidden="true">
+          {tag}
+        </span>
+      ) : null}
       <span>{t("crates.player.beatLoopBars")}</span>
     </div>
   );
