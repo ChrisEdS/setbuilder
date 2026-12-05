@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { BeatLoopRow } from "@/components/BeatLoopRow";
 import { Tip } from "@/components/Hint";
-import { PhraseOverview, PhrasePads, phraseBandsOf } from "@/components/PhraseMap";
+import { PhraseOverview, phraseBandsOf } from "@/components/PhraseMap";
 import {
   beatLoopWindow,
   loopRegionBox,
@@ -22,13 +22,7 @@ import {
 } from "@/lib/anlz-cues";
 import { magicCues, magicToTrackCues, learnedPreset, type MagicPreset } from "@/lib/magic-cue";
 import { getLearnedMagicRules, subscribeLearnedMagic } from "@/lib/magic-preset-store";
-import {
-  PHRASE_COLOR,
-  PHRASE_KEY,
-  ROLE_KEY,
-  bandAt,
-  barsRemaining,
-} from "@/lib/phrase-map";
+import { ROLE_KEY, bandAt, barsRemaining } from "@/lib/phrase-map";
 import {
   GRID_HOLD_DELAY_MS,
   GRID_HOLD_FIRST_MS,
@@ -865,17 +859,6 @@ export function WaveformDeck({
     return ((seconds / span - win.start) / win.span) * 100;
   }
 
-  function phraseBox(phrase: AnlzPhrase): { left: string; width: string } | null {
-    if (span <= 0) return null;
-    const start = phrase.timeMs / 1000 / span;
-    const end = phrase.endMs / 1000 / span;
-    const left = (start - win.start) / win.span;
-    const right = (end - win.start) / win.span;
-    if (right <= 0 || left >= 1) return null;
-    const clamped = Math.max(0, left);
-    return { left: `${clamped * 100}%`, width: `${(Math.min(1, right) - clamped) * 100}%` };
-  }
-
   function changeZoom(factor: number) {
     const shown = waveformWindow(zoom, viewStart, padRatio);
     let start = shown.start;
@@ -1360,7 +1343,7 @@ export function WaveformDeck({
         bands={phraseBands}
         durationMs={span * 1000}
         playheadRef={overviewHeadRef}
-        labeled={!light}
+        labeled={false}
         onJump={(timeMs) => onPlay(timeMs / 1000)}
         onSeek={(timeMs) => onSeek(timeMs / 1000)}
       />
@@ -1441,22 +1424,6 @@ export function WaveformDeck({
             aria-hidden="true"
           />
         ) : null}
-        {phrases?.map((phrase) => {
-          const box = phraseBox(phrase);
-          if (!box) return null;
-          return (
-            <i
-              key={`zoom-${phrase.beat}`}
-              className="preview-phrase"
-              title={t(PHRASE_KEY[phrase.name])}
-              style={{ ...box, background: PHRASE_COLOR[phrase.name] }}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                onPlay(phrase.timeMs / 1000);
-              }}
-            />
-          );
-        })}
         <span ref={playheadRef} className="preview-playhead" style={{ left: `${playhead}%` }} />
         {overlayCues.map((cue) => {
           const x = place(cue.timeMs / 1000);
@@ -1534,7 +1501,6 @@ export function WaveformDeck({
         })}
       </div>
       <div className={["preview-cue-block", light && !cuesOpen ? "is-collapsed" : ""].filter(Boolean).join(" ")}>
-      <PhrasePads bands={phraseBands} currentMs={currentTime * 1000} onJump={(timeMs) => onPlay(timeMs / 1000)} />
       <div ref={cueRowRef} className="preview-cue-row" role="group" aria-label={t("crates.player.cueName", { letter: "A–H" })}>
         {Array.from({ length: CUE_SLOT_COUNT }, (_, slot) => {
           const magicCue = overlayCues.find((item) => item.slot === slot);
@@ -1544,7 +1510,9 @@ export function WaveformDeck({
           const when = cue ? formatTime(cue.timeMs / 1000) : "";
           const padLabel = !cue
             ? t("crates.player.cuePadSet", { letter })
-            : t("crates.player.cuePadTime", { letter, time: when });
+            : custom
+              ? t("crates.player.cuePadNamed", { letter, name: custom, time: when })
+              : t("crates.player.cuePadTime", { letter, time: when });
           return (
             <span
               key={slot}
@@ -1576,12 +1544,11 @@ export function WaveformDeck({
                       setEditing(slot);
                     }}
                   >
-                    {cue ? (
-                      <span className="preview-cue-face">
-                        <b>{magicOn && custom ? custom : letter}</b>
-                        <small>{magicOn ? when : custom || when}</small>
-                      </span>
-                    ) : null}
+                    <span className={["preview-cue-face", cue ? (custom ? "" : "is-time") : "is-empty"].filter(Boolean).join(" ")}>
+                      <b>{letter}</b>
+                      {custom ? <span className="preview-cue-name">{custom}</span> : null}
+                      {cue ? <small>{when}</small> : null}
+                    </span>
                   </button>
                 </Tip>
               )}

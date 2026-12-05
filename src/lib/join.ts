@@ -207,15 +207,23 @@ export function phaseAlignedStartMs(
   return { startMs: best, phase: true };
 }
 
-const OUT_PHRASES: readonly PhraseName[] = ["outro", "outro1", "outro2", "down"];
 const IN_PHRASES: readonly PhraseName[] = ["intro", "intro1", "intro2", "up1", "up2", "up3"];
-
-function isOutPhrase(name: PhraseName): boolean {
-  return OUT_PHRASES.includes(name);
-}
 
 function isInPhrase(name: PhraseName): boolean {
   return IN_PHRASES.includes(name);
+}
+
+/** Bar length at this time. Grid downbeats first, else four beats of metadata BPM. */
+export function phraseBarMs(
+  beats: readonly AnlzBeat[] | null | undefined,
+  aroundMs: number,
+  bpm: number,
+): number {
+  if (beats?.length) {
+    const bar = actualBeatMs(beats, aroundMs, bpm);
+    if (bar > 0) return bar;
+  }
+  return bpm > 0 ? (60_000 / bpm) * 4 : 0;
 }
 
 /** Phrase that contains this file time, or the last one that started before it. */
@@ -245,9 +253,34 @@ function incomingMixPhrase(phrases: readonly AnlzPhrase[], aroundMs: number): An
 }
 
 /**
- * Keep beat phase, then sit the incoming start on the intro/up that shares
- * the outgoing outro/down at the mix. The phrase offset is whole bars so the
- * grid stays locked.
+ * Bars into the incoming phrase. Same index as the outgoing playhead when that
+ * bar exists; otherwise remaining bars so both sections still end together.
+ */
+export function phraseBarOffset(input: {
+  outgoingStartMs: number;
+  outPhrase: { timeMs: number; endMs: number };
+  inPhrase: { timeMs: number; endMs: number };
+  outBar: number;
+  inBar: number;
+}): number {
+  if (!(input.outBar > 0) || !(input.inBar > 0)) return 0;
+  const offset = Math.max(0, input.outgoingStartMs - input.outPhrase.timeMs);
+  const same = Math.max(0, Math.round(offset / input.outBar));
+  const inCount = Math.max(
+    1,
+    Math.round(Math.max(0, input.inPhrase.endMs - input.inPhrase.timeMs) / input.inBar),
+  );
+  const inMax = Math.max(0, inCount - 1);
+  if (same <= inMax) return same;
+  const outLeft = Math.max(0, (input.outPhrase.endMs - input.outgoingStartMs) / input.outBar);
+  return Math.min(inMax, Math.max(0, Math.round(inCount - outLeft)));
+}
+
+/**
+ * Keep beat phase, then sit the incoming playhead on the same bar index of
+ * its current (or mix-in) section. Whole bars so the grid stays locked.
+ * A shorter incoming section stays inside that phrase instead of overshooting
+ * to the file end.
  */
 export function phraseAlignedStartMs(
   incomingStartMs: number,
@@ -269,17 +302,23 @@ export function phraseAlignedStartMs(
   );
   if (!outgoingPhrases?.length || !incomingPhrases?.length) return beat;
   const outPhrase = phraseAt(outgoingPhrases, outgoingStartMs);
-  const inPhrase = incomingMixPhrase(incomingPhrases, incomingStartMs);
+  const inPhrase =
+    phraseAt(incomingPhrases, incomingStartMs) ?? incomingMixPhrase(incomingPhrases, incomingStartMs);
   if (!outPhrase || !inPhrase) return beat;
-  if (!isOutPhrase(outPhrase.name) && !isInPhrase(inPhrase.name)) return beat;
-  const outBar = actualBeatMs(outgoingBeats ?? [], outgoingStartMs, outgoingBpm);
-  const inBar = actualBeatMs(incomingBeats ?? [], inPhrase.timeMs, incomingBpm);
+  const outBar = phraseBarMs(outgoingBeats, outgoingStartMs, outgoingBpm);
+  const inBar = phraseBarMs(incomingBeats, inPhrase.timeMs, incomingBpm);
   if (!(outBar > 0) || !(inBar > 0)) return beat;
-  const offset = Math.max(0, outgoingStartMs - outPhrase.timeMs);
-  const bars = Math.round(offset / outBar);
-  const target = Math.max(0, inPhrase.timeMs + bars * inBar);
+  const bars = phraseBarOffset({
+    outgoingStartMs,
+    outPhrase,
+    inPhrase,
+    outBar,
+    inBar,
+  });
+  const last = Math.max(inPhrase.timeMs, inPhrase.endMs - inBar);
+  const target = Math.min(Math.max(inPhrase.timeMs, inPhrase.timeMs + bars * inBar), last);
   return phaseAlignedStartMs(
-    target,
+    Math.max(0, target),
     outgoingStartMs,
     outgoingBeats,
     incomingBeats,
@@ -289,8 +328,7 @@ export function phraseAlignedStartMs(
 }
 
 /**
- * Place the incoming mix-in on the end of the outgoing section that contains
- * the mix start, then snap both times to a downbeat when a grid is there.
+ * Phrase Sync: outgoing stays, incoming jumps to the same bar in its section.
  */
 export function phraseSyncAnchors(input: {
   outgoingPhrases: readonly AnlzPhrase[] | null | undefined;
@@ -301,24 +339,20 @@ export function phraseSyncAnchors(input: {
   incomingBeats: readonly AnlzBeat[] | null;
   outgoingBpm: number;
   incomingBpm: number;
-}): { outStartMs: number; inStartMs: number } {
+}): { outStartMs: number; inStartMs: number; phase: boolean } {
   const outStart = Math.max(0, input.outgoingStartMs);
   const inCue = Math.max(0, input.incomingCueMs);
-  const outPhrase = phraseAt(input.outgoingPhrases, outStart);
-  const inPhrase = incomingMixPhrase(input.incomingPhrases ?? [], inCue);
-  if (!outPhrase || !inPhrase) {
-    return { outStartMs: outStart, inStartMs: inCue };
-  }
-  const untilEnd = Math.max(0, outPhrase.endMs - outStart);
-  let inStart = inPhrase.timeMs - untilEnd;
-  let nextOut = outStart;
-  if (inStart < 0) {
-    nextOut = outStart - inStart;
-    inStart = 0;
-  }
-  const snappedOut = nearestDownbeatMs(input.outgoingBeats, nextOut, input.outgoingBpm) ?? nextOut;
-  const snappedIn = nearestDownbeatMs(input.incomingBeats, inStart, input.incomingBpm) ?? inStart;
-  return { outStartMs: Math.max(0, snappedOut), inStartMs: Math.max(0, snappedIn) };
+  const aligned = phraseAlignedStartMs(
+    inCue,
+    outStart,
+    input.outgoingBeats,
+    input.incomingBeats,
+    input.outgoingBpm,
+    input.incomingBpm,
+    input.outgoingPhrases,
+    input.incomingPhrases,
+  );
+  return { outStartMs: outStart, inStartMs: Math.max(0, aligned.startMs), phase: aligned.phase };
 }
 
 /** Whole bars left in this remaining file time at the played BPM. */
@@ -458,8 +492,7 @@ export function joinElapsedWallMs(input: {
     const extra = Number.isFinite(input.endedAgoMs) ? Math.max(0, input.endedAgoMs) : 0;
     return Math.max(0, endElapsed) + extra;
   }
-  const fileNow = duration > 0 ? Math.min(duration, now) : now;
-  return Math.max(0, (fileNow - start) / rate);
+  return Math.max(0, (now - start) / rate);
 }
 
 /**

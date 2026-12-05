@@ -26,6 +26,8 @@ import {
   phaseAlignedStartMs,
   phraseAlignedStartMs,
   phraseAt,
+  phraseBarMs,
+  phraseBarOffset,
   phraseSyncAnchors,
   overlapFromEndDrag,
   quantizeSlipMs,
@@ -366,10 +368,10 @@ test("phrase at the mix is the band that contains the time", () => {
   assert.equal(phraseAt(phrases, 16_000)?.name, "chorus");
 });
 
-test("phrase sync lands the incoming mix-in on the outgoing section end", () => {
+test("phrase sync sits the incoming on the same bar of its section", () => {
   const beats = Array.from({ length: 40 }, (_, index) => downbeat(index * 2_000));
-  const outgoing = [phrase("verse1", 0, 16_000), phrase("outro", 16_000, 32_000)];
-  const incoming = [phrase("intro", 0, 8_000), phrase("chorus", 8_000, 24_000)];
+  const outgoing = [phrase("outro", 0, 16_000)];
+  const incoming = [phrase("intro", 0, 16_000)];
   const synced = phraseSyncAnchors({
     outgoingPhrases: outgoing,
     incomingPhrases: incoming,
@@ -380,20 +382,22 @@ test("phrase sync lands the incoming mix-in on the outgoing section end", () => 
     outgoingBpm: 120,
     incomingBpm: 120,
   });
-  assert.equal(synced.outStartMs, 16_000);
-  assert.equal(synced.inStartMs, 0);
-  const lead = phraseSyncAnchors({
-    outgoingPhrases: outgoing,
-    incomingPhrases: [phrase("intro", 8_000, 16_000), phrase("chorus", 16_000, 24_000)],
+  assert.equal(synced.outStartMs, 8_000);
+  assert.ok(Math.abs(synced.inStartMs - 8_000) < 1);
+  assert.equal(synced.phase, true);
+  const chorus = phraseSyncAnchors({
+    outgoingPhrases: [phrase("chorus", 0, 16_000)],
+    incomingPhrases: [phrase("chorus", 0, 16_000)],
     outgoingStartMs: 8_000,
-    incomingCueMs: 8_000,
+    incomingCueMs: 0,
     outgoingBeats: beats,
     incomingBeats: beats,
     outgoingBpm: 120,
     incomingBpm: 120,
   });
-  assert.equal(lead.outStartMs, 8_000);
-  assert.equal(lead.inStartMs, 0);
+  assert.equal(chorus.outStartMs, 8_000);
+  assert.ok(Math.abs(chorus.inStartMs - 8_000) < 1);
+  assert.equal(chorus.phase, true);
 });
 
 test("phrase lock sits the incoming intro on the outgoing outro", () => {
@@ -407,17 +411,62 @@ test("phrase lock sits the incoming intro on the outgoing outro", () => {
     outgoingDurationMs: 80_000,
     overlapMs: 16_000,
     incomingCueMs: 0,
+    outgoingAnchorMs: 8_000,
     outgoingBpm: 120,
     incomingBpm: 120,
     pitchPercent: 0,
     sync: true,
+    incomingLocked: false,
     outgoingBeats: beats,
     incomingBeats: beats,
     outgoingPhrases: outgoing,
     incomingPhrases: incoming,
   });
   assert.equal(plan.phase, true);
-  assert.ok(plan.inStartMs >= 0);
+  assert.ok(Math.abs(plan.inStartMs - 8_000) < 1);
+});
+
+test("a phrase bar is the grid downbeat spacing", () => {
+  const beats = [downbeat(0), downbeat(2_000), downbeat(4_000)];
+  assert.equal(phraseBarMs(beats, 1_000, 120), 2_000);
+  assert.equal(phraseBarMs(null, 0, 120), 2_000);
+});
+
+test("phrase offset keeps the same bar when the incoming section is long enough", () => {
+  assert.equal(
+    phraseBarOffset({
+      outgoingStartMs: 8_000,
+      outPhrase: { timeMs: 0, endMs: 16_000 },
+      inPhrase: { timeMs: 0, endMs: 16_000 },
+      outBar: 2_000,
+      inBar: 2_000,
+    }),
+    4,
+  );
+});
+
+test("phrase offset stays inside a shorter incoming drop so both still end together", () => {
+  // 48-bar drop at bar 40 (8 bars left) vs 24-bar drop → sit 8 bars before its end.
+  assert.equal(
+    phraseBarOffset({
+      outgoingStartMs: 80_000,
+      outPhrase: { timeMs: 0, endMs: 96_000 },
+      inPhrase: { timeMs: 0, endMs: 48_000 },
+      outBar: 2_000,
+      inBar: 2_000,
+    }),
+    16,
+  );
+});
+
+test("phrase lock does not overshoot a short incoming section to the file end", () => {
+  const beats = Array.from({ length: 80 }, (_, index) => downbeat(index * 2_000));
+  const outgoing = [phrase("chorus", 0, 96_000)];
+  const incoming = [phrase("chorus", 0, 48_000), phrase("outro", 48_000, 64_000)];
+  const aligned = phraseAlignedStartMs(0, 80_000, beats, beats, 120, 120, outgoing, incoming);
+  assert.equal(aligned.phase, true);
+  assert.ok(aligned.startMs < 48_000);
+  assert.ok(Math.abs(aligned.startMs - 32_000) < 1);
 });
 
 test("the heard join lasts at least the configured overlap", () => {
@@ -479,6 +528,27 @@ test("the join clock keeps running after the outgoing file ends", () => {
     }),
     31_000,
   );
+});
+
+test("outgoing loop slip past the file end still advances mix elapsed", () => {
+  assert.equal(
+    joinElapsedWallMs({
+      outgoingNowMs: 34_000,
+      outStartMs: 20_000,
+      outRate: 1,
+      outgoingDurationMs: 30_000,
+      ended: false,
+      endedAgoMs: 0,
+    }),
+    14_000,
+  );
+  const plan = {
+    outStartMs: 20_000,
+    inStartMs: 4_000,
+    outRate: 1,
+    inRate: 1,
+  };
+  assert.equal(resyncIncomingMs(plan, 34_000), 18_000);
 });
 
 test("resync seeks the incoming deck onto the outgoing playhead", () => {

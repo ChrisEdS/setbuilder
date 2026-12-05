@@ -972,10 +972,6 @@ export function LibraryBrowser({
                   </button>
                 ) : null}
                 <LibraryRowCover artworkPath={row.stick?.artworkPath} />
-                <LibraryRowStructure
-                  row={row}
-                  onJump={canPlay ? (timeMs) => playLibraryRow(row, timeMs) : undefined}
-                />
                 <span className="library-row-index">{index + 1}</span>
                 <div className="library-row-copy">
                   <strong>{row.title}</strong>
@@ -1006,6 +1002,10 @@ export function LibraryBrowser({
                 >
                   {row.key || "—"}
                 </span>
+                <LibraryRowStructure
+                  row={row}
+                  onJump={canPlay ? (timeMs) => playLibraryRow(row, timeMs) : undefined}
+                />
                 {onAddTrack ? (
                   <button
                     type="button"

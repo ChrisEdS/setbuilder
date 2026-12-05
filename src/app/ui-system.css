@@ -4926,10 +4926,10 @@
 .preview-player .preview-wave-overview {
   position: relative;
   width: 100%;
-  height: 1.7rem;
-  border-radius: 0.35rem;
-  background: #121212;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  height: 0.85rem;
+  border-radius: 0.45rem 0.45rem 0 0;
+  background: #141414;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   overflow: hidden;
   cursor: pointer;
   touch-action: none;
@@ -4941,14 +4941,14 @@
   bottom: 0;
   z-index: 1;
   margin: 0;
-  padding: 0 0.28rem;
+  padding: 0 0.22rem;
   border: 0;
   border-radius: 0;
   display: flex;
   align-items: center;
   color: #fff;
   font: inherit;
-  font-size: 0.62rem;
+  font-size: 0.5rem;
   font-weight: 650;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -4996,43 +4996,6 @@
   letter-spacing: 0;
 }
 
-.preview-player .preview-phrase-pads {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.28rem;
-  width: 100%;
-  min-width: 0;
-  margin: 0.28rem 0 0.4rem;
-}
-
-.preview-player .preview-phrase-pad {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.28rem;
-  min-height: 1.35rem;
-  padding: 0.12rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--phrase-color, #fff) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--phrase-color, #fff) 22%, transparent);
-  color: #fff;
-  font: inherit;
-  font-size: 0.7rem;
-  font-weight: 650;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.preview-player .preview-phrase-pad > small {
-  font-size: 0.62rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-}
-
-.preview-player .preview-phrase-pad.is-current {
-  box-shadow: inset 0 0 0 1px #fff;
-}
-
 .preview-player .preview-phrase-meter {
   display: flex;
   flex-direction: column;
@@ -5074,7 +5037,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 4;
+  z-index: 5;
   left: clamp(0px, calc(var(--cue-ratio) * 100%), calc(100% - var(--overview-cue)));
   width: var(--overview-cue);
   margin: 0;
@@ -5135,6 +5098,68 @@
   animation: preview-structure-flash 1.5s ease-out 1;
 }
 
+/* rekordbox/Serato overview: colored triangle on the mini-wave, no letter. */
+.preview-player .preview-join-overview .preview-overview-cue {
+  --overview-cue: 0.5rem;
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  z-index: 5;
+  height: 0.45rem;
+  width: var(--overview-cue);
+  left: clamp(0px, calc(var(--cue-ratio) * 100% - 0.25rem), calc(100% - var(--overview-cue)));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cue-color, #fff);
+  cursor: pointer;
+  appearance: none;
+  pointer-events: auto;
+}
+
+.preview-player .preview-join-overview .preview-overview-cue i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--cue-color, currentColor);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
+.preview-player .preview-join-overview .preview-overview-cue em {
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid var(--cue-color, #fff);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.preview-player .preview-join-overview .preview-overview-cue[aria-pressed="true"] i {
+  width: 3px;
+}
+
+.preview-player .preview-join-overview .preview-overview-cue[aria-pressed="true"] em {
+  outline: none;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-bottom-width: 8px;
+  filter: drop-shadow(0 0 0 1px #fff);
+}
+
 .preview-player .preview-wave-window {
   position: absolute;
   top: 0;
@@ -5169,10 +5194,19 @@
 .preview-player .preview-wave-row:not(.is-light) {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0;
   width: 100%;
   height: auto;
   min-width: 0;
+}
+
+.preview-player .preview-wave-row:has(.preview-wave-overview) .preview-wave-stage {
+  border-radius: 0 0 0.45rem 0.45rem;
+  box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.14), inset 1px 0 0 0 rgba(255, 255, 255, 0.14), inset -1px 0 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.preview-player .preview-wave-row.is-light .preview-wave-overview {
+  height: 0.42rem;
 }
 
 .preview-player .preview-wave-row:not(.is-light) .preview-wave-stage {
@@ -5315,7 +5349,7 @@
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
 }
 
-.preview-player .preview-beat-loop > span {
+.preview-player .preview-beat-loop > span:not(.preview-beat-loop-tag) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -5458,6 +5492,33 @@
   min-width: max-content;
 }
 
+.preview-player .preview-join-phrase-sync {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  box-sizing: border-box;
+  height: 1rem;
+  padding: 0 0.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  gap: 0.08rem;
+}
+
+.preview-player .preview-join-phrase-sync .tip {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.preview-player .preview-join-phrase-sync button {
+  height: 100%;
+  min-width: 0;
+  padding: 0 0.28rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 /* Sync, Loop, and Cue are their own pills. Offset (− ms +) is a
    separate stepper, not drawn on top of Sync. Zoom stays at the end. */
 .preview-player .preview-join-offset {
@@ -5531,6 +5592,13 @@
 
 .preview-player .preview-join-cross-group > .preview-beat-loop {
   flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.28rem;
+  width: auto;
+}
+
+.preview-player .preview-join-cross-group > .preview-beat-loop .preview-beat-loop-step {
   width: 5.1rem;
 }
 
@@ -5544,6 +5612,17 @@
   margin-left: 0.45rem;
   padding-left: 0.75rem;
   border-left: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.preview-player .preview-beat-loop-tag {
+  flex: 0 0 0.7rem;
+  width: 0.7rem;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--player-font-join);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  text-align: center;
 }
 
 .preview-player .preview-join-cross-label,
@@ -5788,7 +5867,8 @@
 .preview-player .preview-join-overview .preview-phrase-band {
   top: 0;
   bottom: auto;
-  height: 0.85rem;
+  z-index: 1;
+  height: 0.7rem;
   opacity: 0.95;
   font-size: 0.5rem;
   pointer-events: none;
@@ -6021,84 +6101,54 @@
   background: #fff;
 }
 
+/* Pioneer CDJ hot cue: letter pennant at the top, stem down to the overview. */
 .preview-player .preview-join-wave .preview-cue-mark {
+  top: 0;
   bottom: 1.15rem;
   z-index: 4;
+  width: 1.15rem;
+  transform: translateX(-2px);
   cursor: pointer;
 }
 
 .preview-player .preview-join-wave .preview-cue-mark i {
-  top: 2px;
+  top: 1rem;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+}
+
+.preview-player .preview-join-wave .preview-cue-mark i::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 5px solid var(--cue-color, currentColor);
+  transform: translateX(-50%);
 }
 
 .preview-player .preview-join-wave .preview-cue-mark em {
-  top: 3px;
+  top: 1px;
+  left: 2px;
+  min-width: 1rem;
+  height: 1rem;
+  border-radius: 0 0.2rem 0.2rem 0;
+  font-size: 0.62rem;
 }
 
-.preview-player .preview-join-overview .preview-join-cue {
-  position: absolute;
-  top: 0;
-  z-index: 3;
-  width: 1.15rem;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  transform: translateX(-50%);
-  border: 0;
-  border-radius: 1px;
-  appearance: none;
-  background: transparent;
-  color: transparent;
-  font-size: 0;
-  line-height: 0;
-  overflow: visible;
-  cursor: pointer;
-  opacity: 1;
-  pointer-events: auto;
+.preview-player .preview-join-wave .preview-cue-mark[aria-pressed="true"] i {
+  box-shadow: 0 0 0 1px #fff, 0 0 0 2px rgba(255, 255, 255, 0.45);
 }
 
-.preview-player .preview-join-overview .preview-join-cue::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  z-index: -1;
-  width: 2px;
-  transform: translateX(-50%);
-  background: var(--cue, #fff);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
+.preview-player .preview-join-wave .preview-cue-mark[aria-pressed="true"] em {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
 }
 
-.preview-player .preview-join-overview .preview-join-cue::after {
-  content: attr(data-letter);
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  width: 100%;
-  min-height: 0.9rem;
-  padding: 0.12rem 0;
-  color: #fff;
-  background: var(--cue, #f00);
-  font-size: 0.56rem;
-  font-weight: 700;
-  line-height: 1;
-  text-align: center;
-  text-shadow: 0 0 2px #000, 0 1px 0 #000;
-  pointer-events: auto;
-  cursor: inherit;
-}
-
-.preview-player .preview-join-overview .preview-join-cue[aria-pressed="true"] {
-  background: var(--cue, #fff);
-  opacity: 1;
-}
-
-.preview-player .preview-join-overview .preview-join-cue[aria-pressed="true"]::after {
-  color: #111;
-  text-shadow: none;
-}
 
 .preview-player .preview-pitch {
   display: flex;
@@ -6431,7 +6481,7 @@
   min-width: 0;
   height: 100%;
   margin: 0;
-  padding: 0 0.86rem 0 0.34rem;
+  padding: 0 0.34rem;
   border: 0;
   background: transparent;
   color: inherit;
@@ -6441,43 +6491,71 @@
   cursor: pointer;
 }
 
+.preview-player .preview-cue-pad:has(> .tip:has(> .preview-cue-x)) .preview-cue-jump {
+  padding-right: 0.86rem;
+}
+
 .preview-player .preview-cue-face {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: 1fr;
   align-items: center;
-  column-gap: 0.22rem;
+  column-gap: 0.16rem;
   width: 100%;
   height: 100%;
   min-width: 0;
   line-height: 1;
 }
 
-.preview-player .preview-cue-face b,
-.preview-player .preview-cue-face small {
-  display: block;
-  width: 100%;
-  max-width: 100%;
+.preview-player .preview-cue-face.is-empty {
+  grid-template-columns: auto;
+  justify-content: center;
+}
+
+.preview-player .preview-cue-face.is-time {
+  grid-template-columns: auto auto;
+  justify-content: center;
+  column-gap: 0.18rem;
+}
+
+.preview-player .preview-cue-face b {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 0.72rem;
+  min-width: 0.72rem;
   margin: 0;
   overflow: hidden;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-align: center;
+}
+
+.preview-player .preview-cue-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.56rem;
   font-weight: 750;
+  line-height: 1;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.preview-player .preview-cue-face b {
-  align-self: center;
-  font-size: 0.68rem;
-  line-height: 1;
-}
-
 .preview-player .preview-cue-face small {
-  align-self: center;
-  font-size: 0.56rem;
+  display: block;
+  flex-shrink: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.52rem;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .preview-player .preview-cue-pad input {

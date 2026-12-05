@@ -1,7 +1,6 @@
 "use client";
 
 import type { CSSProperties, Ref } from "react";
-import { Tip } from "@/components/Hint";
 import { useI18n } from "@/lib/i18n/react";
 import {
   ROLE_COLOR,
@@ -35,7 +34,7 @@ export function PhraseOverview({
   onSeek?: (timeMs: number) => void;
 }) {
   const { t } = useI18n();
-  if (!(durationMs > 0)) return null;
+  if (!(durationMs > 0) || !bands.length) return null;
   return (
     <div
       className="preview-wave-overview"
@@ -79,42 +78,6 @@ export function PhraseOverview({
   );
 }
 
-export function PhrasePads({
-  bands,
-  currentMs,
-  onJump,
-}: {
-  bands: readonly PhraseBand[];
-  currentMs: number;
-  onJump: (timeMs: number) => void;
-}) {
-  const { t } = useI18n();
-  if (!bands.length) return null;
-  return (
-    <div className="preview-phrase-pads" role="group" aria-label={t("crates.player.phrasePads")}>
-      {bands.map((band) => {
-        const current = currentMs >= band.timeMs - 1 && currentMs < band.endMs;
-        const label = t(ROLE_KEY[band.role]);
-        return (
-          <Tip key={`${band.role}-${band.timeMs}`} text={`${label} ${band.bars}`}>
-            <button
-              type="button"
-              className={current ? "preview-phrase-pad is-current" : "preview-phrase-pad"}
-              style={{ ["--phrase-color"]: ROLE_COLOR[band.role] } as CSSProperties}
-              aria-current={current ? "true" : undefined}
-              aria-label={`${label} ${band.bars}`}
-              onClick={() => onJump(band.timeMs)}
-            >
-              <b>{label}</b>
-              <small>{band.bars}</small>
-            </button>
-          </Tip>
-        );
-      })}
-    </div>
-  );
-}
-
 export function StructureMiniWave({
   bands,
   durationMs,
@@ -151,18 +114,32 @@ export function StructureMiniWave({
 export function PhraseMeter({
   outgoing,
   incoming,
+  outgoingFillRef,
+  incomingFillRef,
 }: {
   outgoing: { progress: number; color: string; label: string } | null;
   incoming: { progress: number; color: string; label: string } | null;
+  outgoingFillRef?: Ref<HTMLElement | null>;
+  incomingFillRef?: Ref<HTMLElement | null>;
 }) {
   if (!outgoing && !incoming) return null;
   return (
     <span className="preview-phrase-meter" aria-hidden="true">
       {outgoing ? (
-        <i className="preview-phrase-meter-out" title={outgoing.label} style={{ ["--phrase-color"]: outgoing.color, ["--phrase-fill"]: `${outgoing.progress * 100}%` } as CSSProperties} />
+        <i
+          ref={outgoingFillRef}
+          className="preview-phrase-meter-out"
+          title={outgoing.label}
+          style={{ ["--phrase-color"]: outgoing.color, ["--phrase-fill"]: `${outgoing.progress * 100}%` } as CSSProperties}
+        />
       ) : null}
       {incoming ? (
-        <i className="preview-phrase-meter-in" title={incoming.label} style={{ ["--phrase-color"]: incoming.color, ["--phrase-fill"]: `${incoming.progress * 100}%` } as CSSProperties} />
+        <i
+          ref={incomingFillRef}
+          className="preview-phrase-meter-in"
+          title={incoming.label}
+          style={{ ["--phrase-color"]: incoming.color, ["--phrase-fill"]: `${incoming.progress * 100}%` } as CSSProperties}
+        />
       ) : null}
     </span>
   );

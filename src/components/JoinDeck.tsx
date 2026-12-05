@@ -42,8 +42,9 @@ import {
   mixPlayheadMs,
   overlapFromEndDrag,
   pairedIncomingStartMs,
+  phraseAlignedStartMs,
   phraseAt,
-  phraseSyncAnchors,
+  phraseBarMs,
   quantizeSlipMs,
   resyncIncomingMs,
   sharedJoinView,
@@ -236,7 +237,6 @@ function drawBeats(
   const pixelsPerBeat = (Math.abs(second - first) / span) * width;
   const dpr = window.devicePixelRatio || 1;
   const tick = Math.max(1, dpr);
-  const tri = 5 * dpr;
   for (let index = Math.max(0, lo - 1); index < beats.length; index += 1) {
     const beat = beats[index];
     if (!beat || beat.timeMs > viewEndMs) break;
@@ -245,22 +245,13 @@ function drawBeats(
     if (!downbeat && pixelsPerBeat < 6) continue;
     const x = ((beat.timeMs - viewStartMs) / span) * width;
     if (downbeat) {
-      ctx.fillStyle = "#ef4444";
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
       ctx.fillRect(x, 0, tick, height);
-      ctx.beginPath();
-      if (face === "top") {
-        ctx.moveTo(x - tri, 0);
-        ctx.lineTo(x + tri, 0);
-        ctx.lineTo(x, tri);
-      } else {
-        ctx.moveTo(x - tri, height);
-        ctx.lineTo(x + tri, height);
-        ctx.lineTo(x, height - tri);
-      }
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.62)";
+      if (face === "top") ctx.fillRect(x - dpr, 0, tick + 2 * dpr, 3 * dpr);
+      else ctx.fillRect(x - dpr, height - 3 * dpr, tick + 2 * dpr, 3 * dpr);
     } else {
-      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
       ctx.fillRect(x, 0, tick, height);
     }
   }
@@ -401,6 +392,34 @@ function fileMsOf(node: HTMLAudioElement | null, fallbackMs: number): number {
   const ms = node.currentTime * 1000;
   if (ms <= 0 && fallbackMs > JOIN_SEEK_MS) return fallbackMs;
   return ms;
+}
+
+function loopAtPlayhead(
+  playheadMs: number,
+  bars: number,
+  beats: readonly AnlzBeat[] | null | undefined,
+  heardBpm: number,
+  playbackRate: number,
+): BeatLoop | null {
+  return beatLoopWindow({ playheadMs, bars, beats, playedBpm: heardBpm, playbackRate });
+}
+
+/** Keep audio inside the loop. Overshoot wraps; a playhead before the window jumps to the start. */
+function seekNodeIntoLoop(
+  node: HTMLAudioElement | null,
+  loop: BeatLoop,
+  onWrap?: (overshootMs: number) => void,
+): void {
+  if (!node) return;
+  const pos = node.currentTime * 1000;
+  if (Number.isFinite(pos) && pos >= loop.startMs && pos < loop.endMs) return;
+  const wrapped = wrapBeatLoop(pos, loop);
+  if (wrapped != null) {
+    onWrap?.(pos - wrapped);
+    node.currentTime = wrapped / 1000;
+    return;
+  }
+  node.currentTime = loop.startMs / 1000;
 }
 
 function placeLoopRegion(
@@ -638,24 +657,24 @@ function OverviewCues({
       {marks.map((cue) => {
         const letter = cueLetter(cue.slot);
         const pressed = activeMs != null && Math.abs(activeMs - cue.timeMs) < 1;
-        const left = Math.min(100, Math.max(0, (cue.timeMs / durationMs) * 100));
+        const ratio = Math.min(1, Math.max(0, cue.timeMs / durationMs));
         return (
           <button
             key={cue.slot}
             type="button"
-            className="preview-join-cue"
+            className="preview-overview-cue is-pip"
             aria-pressed={pressed}
             aria-label={label(letter)}
-            title={tip}
-            data-letter={letter}
-            style={{ left: `${left}%`, "--cue": cueColor(cue.slot) } as CSSProperties}
+            title={`${letter} · ${tip}`}
+            style={{ ["--cue-ratio"]: String(ratio), ["--cue-color"]: cueColor(cue.slot) } as CSSProperties}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
               onJump(cue.timeMs);
             }}
           >
-            {letter}
+            <i />
+            <em />
           </button>
         );
       })}
@@ -800,6 +819,8 @@ export function JoinDeck({
   const chainCanvas = useRef<HTMLCanvasElement | null>(null);
   const barsRef = useRef<HTMLSpanElement | null>(null);
   const phraseRef = useRef<HTMLSpanElement | null>(null);
+  const meterOutRef = useRef<HTMLElement | null>(null);
+  const meterInRef = useRef<HTMLElement | null>(null);
   const crossInputRef = useRef<HTMLInputElement | null>(null);
   const crossHeld = useRef(false);
   const outBeatsRef = useRef(outgoingBeats);
@@ -1134,8 +1155,9 @@ export function JoinDeck({
         });
         const span = running.outRate > 0 ? running.overlapMs / running.outRate : running.overlapMs;
         const expected = expectedIncomingMs(running.inStartMs, Math.max(0, elapsed), running.inRate);
+        const alignedNow = syncing.current ? resyncIncomingMs(running, outClock) : expected;
         nowOut = running.outStartMs + Math.max(0, elapsed) * running.outRate;
-        nowIn = expected;
+        nowIn = inBeatRef.current ? inFileMs : alignedNow;
         headMsRef.current = { out: outFileMs, inn: inFileMs };
         const syncOn = syncing.current;
         const outAt = joinViewClock({
@@ -1172,14 +1194,13 @@ export function JoinDeck({
             if (!inn.ended) inn.playbackRate = running.inRate;
           } else {
             if (inHoldRef.current === "loop") inHoldRef.current = incomingLoopHold(false);
-            const aligned = syncing.current ? resyncIncomingMs(running, outClock) : expected;
             const actual = inn.currentTime * 1000;
             const holdingOffset = performance.now() < offsetHoldUntil.current;
             if (syncing.current && !holdingOffset && !inn.paused && !inn.ended) {
-              const corrected = driftCorrection(actual, aligned);
+              const corrected = driftCorrection(actual, alignedNow);
               if (corrected != null) inn.currentTime = corrected / 1000;
             }
-            const drift = aligned - inn.currentTime * 1000;
+            const drift = alignedNow - inn.currentTime * 1000;
             if (!inn.ended) {
               inn.playbackRate = syncedIncomingRate(running.inRate, syncing.current && !holdingOffset ? drift : 0, 0);
             }
@@ -1302,6 +1323,22 @@ export function JoinDeck({
           phraseRef.current.style.display = "";
         } else {
           phraseRef.current.style.display = "none";
+        }
+      }
+      if (meterOutRef.current) {
+        if (outPhrase) {
+          meterOutRef.current.style.setProperty("--phrase-fill", `${phraseProgress(nowOut, outPhrase.timeMs, outPhrase.endMs) * 100}%`);
+          meterOutRef.current.style.setProperty("--phrase-color", PHRASE_COLOR[outPhrase.name]);
+        } else {
+          meterOutRef.current.style.setProperty("--phrase-fill", "0%");
+        }
+      }
+      if (meterInRef.current) {
+        if (inPhrase) {
+          meterInRef.current.style.setProperty("--phrase-fill", `${phraseProgress(nowIn, inPhrase.timeMs, inPhrase.endMs) * 100}%`);
+          meterInRef.current.style.setProperty("--phrase-color", PHRASE_COLOR[inPhrase.name]);
+        } else {
+          meterInRef.current.style.setProperty("--phrase-fill", "0%");
         }
       }
       const mixOutEnd = current ? current.outStartMs + heardRef.current : 0;
@@ -1670,19 +1707,23 @@ export function JoinDeck({
     return () => node.removeEventListener("wheel", onWheel);
   }, []);
 
-  function applySyncOn() {
+  function applySyncOn(override?: {
+    incomingCueMs?: number;
+    incomingLocked?: boolean;
+    incomingOffsetMs?: number;
+  }) {
     if (!canSync) return;
     const next = joinPlan({
       outgoingDurationMs,
       overlapMs,
-      incomingCueMs: chosenIn,
+      incomingCueMs: override?.incomingCueMs ?? chosenIn,
       outgoingAnchorMs: outCueMs,
       outgoingBpm: outBpm,
       incomingBpm: inBpm,
       pitchPercent,
       sync: true,
-      incomingLocked: inFree,
-      incomingOffsetMs,
+      incomingLocked: override?.incomingLocked ?? inFree,
+      incomingOffsetMs: override?.incomingOffsetMs ?? incomingOffsetMs,
       outgoingBeats: outGrid,
       incomingBeats,
       outgoingPhrases: outPhraseList,
@@ -1721,6 +1762,7 @@ export function JoinDeck({
         inRate: next.inRate,
         overlapMs: playMs,
       };
+      pairSyncedLoops(next);
       return;
     }
     out.currentTime = Math.max(0, next.outStartMs) / 1000;
@@ -1730,6 +1772,7 @@ export function JoinDeck({
     outPendingRef.current = null;
     inPendingRef.current = null;
     inHoldRef.current = null;
+    pairSyncedLoops(next);
   }
 
   function dropSync() {
@@ -1748,22 +1791,70 @@ export function JoinDeck({
   }
 
   function onPhraseSync() {
-    const anchors = phraseSyncAnchors({
-      outgoingPhrases: outPhraseList,
-      incomingPhrases,
-      outgoingStartMs: plan.outStartMs,
-      incomingCueMs: chosenIn,
-      outgoingBeats: outGrid,
+    if (!outPhraseList?.length || !incomingPhrases?.length) return;
+    const out = outRef.current;
+    const inn = inRef.current;
+    const running = armed.current;
+    const outNow =
+      running && out ? mixPlayheadMs(out.currentTime * 1000, outSlipRef.current) : plan.outStartMs;
+    const inNow = running && inn ? inn.currentTime * 1000 : chosenIn;
+    const aligned = phraseAlignedStartMs(
+      inNow,
+      outNow,
+      outGrid,
       incomingBeats,
-      outgoingBpm: outBpm,
-      incomingBpm: inBpm,
-    });
-    setOutCueMs(anchors.outStartMs);
-    setInCueMs(anchors.inStartMs);
-    setInFree(true);
-    if (!sync && canSync) applySyncOn();
-    const remaining = Math.max(0, outgoingDurationMs - anchors.outStartMs);
-    if (remaining > 0 && remaining < overlapMs) onOverlap(Math.round(remaining));
+      outBpm,
+      inBpm,
+      outPhraseList,
+      incomingPhrases,
+    );
+    setInFree(false);
+    setIncomingOffsetMs(0);
+    if (running && out && inn) {
+      const wall = (outNow - running.outStartMs) / (running.outRate > 0 ? running.outRate : 1);
+      const cue = Math.max(0, aligned.startMs - wall * (running.inRate > 0 ? running.inRate : 1));
+      setInCueMs(cue);
+      if (canSync) {
+        const next = joinPlan({
+          outgoingDurationMs,
+          overlapMs,
+          incomingCueMs: cue,
+          outgoingAnchorMs: outCueMs,
+          outgoingBpm: outBpm,
+          incomingBpm: inBpm,
+          pitchPercent,
+          sync: true,
+          incomingLocked: false,
+          incomingOffsetMs: 0,
+          outgoingBeats: outGrid,
+          incomingBeats,
+          outgoingPhrases: outPhraseList,
+          incomingPhrases,
+        });
+        setSync(true);
+        planRef.current = next;
+        syncing.current = true;
+        inn.playbackRate = next.inRate;
+        running.inRate = next.inRate;
+        running.inStartMs = next.inStartMs;
+        inn.currentTime = resyncIncomingMs(next, outNow) / 1000;
+        pairSyncedLoops(next);
+      } else {
+        inn.currentTime = aligned.startMs / 1000;
+        running.inStartMs = cue;
+        pairSyncedLoops(planRef.current ?? plan);
+      }
+      return;
+    }
+    setInCueMs(aligned.startMs);
+    if (canSync) applySyncOn({ incomingCueMs: aligned.startMs, incomingLocked: false, incomingOffsetMs: 0 });
+  }
+
+  function nudgePhraseBar(direction: 1 | -1) {
+    const around = armed.current && inRef.current ? inRef.current.currentTime * 1000 : plan.inStartMs;
+    const bar = phraseBarMs(incomingBeats, around, inBpm);
+    if (!(bar > 0)) return;
+    nudgeIncomingOffset(direction * bar);
   }
 
   const syncTip = !sync
@@ -1774,22 +1865,72 @@ export function JoinDeck({
   const outPlayed = playedBpm(outBpm, pitchPercent);
   const inPlayed = sync && canSync ? outPlayed : inBpm > 0 ? inBpm : null;
 
+  function outgoingMixHeadMs(nextPlan: JoinPlan): number {
+    const running = armed.current;
+    const out = outRef.current;
+    if (running && out) return mixPlayheadMs(out.currentTime * 1000, outSlipRef.current);
+    const shown = headMsRef.current.out;
+    return Number.isFinite(shown) ? shown : nextPlan.outStartMs;
+  }
+
+  function pairSyncedLoops(nextPlan: JoinPlan, bars?: BeatLoopBars) {
+    const length = bars ?? outBeatRef.current?.bars ?? inBeatRef.current?.bars;
+    if (!length) return;
+    const heard = playedBpm(outBpm, pitchPercent) ?? 0;
+    const incomingHeard = heard > 0 ? heard : inBpm > 0 ? inBpm : 0;
+    const outHead = outgoingMixHeadMs(nextPlan);
+    const inHead = resyncIncomingMs(nextPlan, outHead);
+    const outLoop = loopAtPlayhead(outHead, length, outGrid, heard, nextPlan.outRate);
+    const inLoop = loopAtPlayhead(inHead, length, incomingBeats, incomingHeard, nextPlan.inRate);
+    if (outLoop) {
+      outBeatRef.current = outLoop;
+      outPendingRef.current = null;
+      setOutBeat(outLoop);
+      seekNodeIntoLoop(outRef.current, outLoop, (delta) => {
+        if (armed.current) outSlipRef.current += delta;
+      });
+    }
+    if (inLoop) {
+      inBeatRef.current = inLoop;
+      inPendingRef.current = null;
+      inHoldRef.current = incomingLoopHold(true);
+      setInBeat(inLoop);
+      seekNodeIntoLoop(inRef.current, inLoop);
+    }
+  }
+
+  function clearBeatLoop(side: "out" | "in") {
+    const node = side === "out" ? outRef.current : inRef.current;
+    const here = side === "out" ? headMsRef.current.out : headMsRef.current.inn;
+    if (side === "out") {
+      outBeatRef.current = null;
+      outPendingRef.current = null;
+      setOutBeat(null);
+    } else {
+      inBeatRef.current = null;
+      inPendingRef.current = null;
+      inHoldRef.current = incomingLoopHold(false);
+      setInBeat(null);
+    }
+    if (node && Number.isFinite(here)) node.currentTime = here / 1000;
+  }
+
   function armBeatLoop(side: "out" | "in", bars: BeatLoopBars) {
+    if (syncing.current && canSync) {
+      const mine = side === "out" ? outBeatRef.current : inBeatRef.current;
+      if (mine?.bars === bars) {
+        clearBeatLoop("out");
+        clearBeatLoop("in");
+        return;
+      }
+      pairSyncedLoops(planRef.current ?? plan, bars);
+      const node = side === "out" ? outRef.current : inRef.current;
+      if (armed.current && hearingRef.current && node?.paused) void node.play();
+      return;
+    }
     const existing = side === "out" ? outBeatRef.current : inBeatRef.current;
     if (existing?.bars === bars) {
-      const node = side === "out" ? outRef.current : inRef.current;
-      const here = side === "out" ? headMsRef.current.out : headMsRef.current.inn;
-      if (side === "out") {
-        outBeatRef.current = null;
-        outPendingRef.current = null;
-        setOutBeat(null);
-      } else {
-        inBeatRef.current = null;
-        inPendingRef.current = null;
-        inHoldRef.current = incomingLoopHold(false);
-        setInBeat(null);
-      }
-      if (node && Number.isFinite(here)) node.currentTime = here / 1000;
+      clearBeatLoop(side);
       return;
     }
     const played = side === "out" ? (outPlayed ?? 0) : (inPlayed ?? 0);
@@ -1815,13 +1956,10 @@ export function JoinDeck({
       inPendingRef.current = null;
       inHoldRef.current = incomingLoopHold(true);
     }
-    if (!node) return;
-    const pos = node.currentTime * 1000;
-    const wrapped = wrapBeatLoop(pos, next);
-    if (wrapped == null) return;
-    if (side === "out" && armed.current) outSlipRef.current += pos - wrapped;
-    node.currentTime = wrapped / 1000;
-    if (armed.current && hearingRef.current && node.paused) void node.play();
+    seekNodeIntoLoop(node, next, (delta) => {
+      if (side === "out" && armed.current) outSlipRef.current += delta;
+    });
+    if (armed.current && hearingRef.current && node?.paused) void node.play();
   }
   const outPhraseNow = phraseAt(outPhraseList, plan.outStartMs);
   const inPhraseNow = phraseAt(incomingPhrases, plan.inStartMs);
@@ -1849,7 +1987,7 @@ export function JoinDeck({
             title={t("crates.player.joinMute", { name: outgoingName })}
             onClick={() => setOutMuted((on) => !on)}
           >
-            1
+            A
           </button>
         </div>
         <div className="preview-join-body">
@@ -1936,7 +2074,7 @@ export function JoinDeck({
             title={t("crates.player.joinMute", { name: incomingName })}
             onClick={() => setInMuted((on) => !on)}
           >
-            2
+            B
           </button>
         </div>
         <div className="preview-join-body">
@@ -2010,16 +2148,38 @@ export function JoinDeck({
         >
           {t("crates.player.joinSync")}
         </button>
-        <Tip text={t("crates.player.joinPhraseSyncTip")} disabled={!outPhraseList?.length || !incomingPhrases?.length}>
-          <button
-            type="button"
-            disabled={!outPhraseList?.length || !incomingPhrases?.length}
-            aria-label={t("crates.player.joinPhraseSync")}
-            onClick={onPhraseSync}
-          >
-            {t("crates.player.joinPhraseSync")}
-          </button>
-        </Tip>
+        <span className="preview-join-phrase-sync">
+          <Tip text={t("crates.player.joinNudgeEarlierTip")} disabled={!outPhraseList?.length || !incomingPhrases?.length}>
+            <button
+              type="button"
+              disabled={!outPhraseList?.length || !incomingPhrases?.length}
+              aria-label={t("crates.player.joinNudgeEarlier")}
+              onClick={() => nudgePhraseBar(-1)}
+            >
+              −
+            </button>
+          </Tip>
+          <Tip text={t("crates.player.joinPhraseSyncTip")} disabled={!outPhraseList?.length || !incomingPhrases?.length}>
+            <button
+              type="button"
+              disabled={!outPhraseList?.length || !incomingPhrases?.length}
+              aria-label={t("crates.player.joinPhraseSync")}
+              onClick={onPhraseSync}
+            >
+              {t("crates.player.joinPhraseSync")}
+            </button>
+          </Tip>
+          <Tip text={t("crates.player.joinNudgeLaterTip")} disabled={!outPhraseList?.length || !incomingPhrases?.length}>
+            <button
+              type="button"
+              disabled={!outPhraseList?.length || !incomingPhrases?.length}
+              aria-label={t("crates.player.joinNudgeLater")}
+              onClick={() => nudgePhraseBar(1)}
+            >
+              +
+            </button>
+          </Tip>
+        </span>
         <span className="preview-join-offset">
         <span className="preview-join-grid">
           <Tip text={t("crates.player.joinGridBackTip")} disabled={!(incomingDurationMs > 0)}>
@@ -2138,16 +2298,18 @@ export function JoinDeck({
                 }
               : null
           }
+          outgoingFillRef={meterOutRef}
+          incomingFillRef={meterInRef}
         />
         </div>
         <div className="preview-join-mix-group preview-join-cross-group">
           <BeatLoopRow
             deck={outgoingName}
+            tag="A"
             active={outBeat?.bars ?? null}
             ready={outLoopReady}
             onPick={(bars) => armBeatLoop("out", bars)}
           />
-          <span className="preview-join-cross-end" aria-hidden="true">A</span>
           <span className="preview-join-cross-rail">
             <input
               ref={crossInputRef}
@@ -2170,9 +2332,10 @@ export function JoinDeck({
               }}
             />
           </span>
-          <span className="preview-join-cross-end" aria-hidden="true">B</span>
           <BeatLoopRow
             deck={incomingName}
+            tag="B"
+            tagEnd
             active={inBeat?.bars ?? null}
             ready={inLoopReady}
             onPick={(bars) => armBeatLoop("in", bars)}
