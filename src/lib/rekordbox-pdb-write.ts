@@ -180,6 +180,134 @@ function tableChain(view: DataView, pageLen: number, table: TableRef): number[] 
   return chain;
 }
 
+/** Player-visible high-water: rows − 1, and 0x1fff only on an empty page. */
+function rowHighWater(rows: number): number {
+  return rows > 0 ? rows - 1 : 0x1fff;
+}
+
+function setRowHighWater(view: DataView, start: number, rows: number) {
+  view.setUint16(start + 0x22, rowHighWater(rows), true);
+}
+
+function pageRowCount(view: DataView, start: number): number {
+  const bitfield =
+    view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16);
+  return (bitfield >> 13) & 0x7ff;
+}
+
+function assertRowHighWater(view: DataView, start: number, detail: string) {
+  const rows = pageRowCount(view, start);
+  const high = view.getUint16(start + 0x22, true);
+  if (high !== rowHighWater(rows)) throw failed(detail);
+}
+
+/**
+ * Every table chain must be a simple walk: no cycles, each next page is the same
+ * table type, and the last page points at the reserved empty candidate.
+ */
+function assertTableChains(view: DataView): void {
+  const { pageLen, tables, pages } = readHeader(view);
+  for (const table of tables.values()) {
+    if (!table.first) continue;
+    const seen = new Set<number>();
+    let index = table.first;
+    let steps = 0;
+    while (index > 0 && index < pages) {
+      if (seen.has(index)) throw unsupported();
+      seen.add(index);
+      const start = index * pageLen;
+      if (view.getUint32(start + 8, true) !== table.type) throw unsupported();
+      const next = view.getUint32(start + 12, true);
+      if (index === table.last) {
+        if (table.empty && next !== table.empty) throw unsupported();
+        if (!table.empty && next === index) throw unsupported();
+        break;
+      }
+      if (!next || next === index || seen.has(next) || next === table.empty) throw unsupported();
+      if (next >= pages) throw unsupported();
+      if (view.getUint32(next * pageLen + 8, true) !== table.type) throw unsupported();
+      index = next;
+      if (++steps > pages) throw unsupported();
+    }
+    if (table.last && !seen.has(table.last)) throw unsupported();
+  }
+}
+
+/** DeviceSQL (and fixed) payloads must end before the next present row on that page. */
+function assertStringsStayInRows(view: DataView, pageLen: number, page: PageState, type: number) {
+  const start = page.start;
+  const offsets: number[] = [];
+  for (let slot = 0; slot < page.slots; slot++) {
+    const group = Math.floor(slot / 16);
+    const bit = 1 << (slot % 16);
+    if ((view.getUint16(presentAddress(pageLen, start, group), true) & bit) === 0) continue;
+    offsets.push(view.getUint16(slotAddress(pageLen, start, slot), true));
+  }
+  offsets.sort((a, b) => a - b);
+  for (let i = 0; i < offsets.length; i++) {
+    const offset = offsets[i]!;
+    const size = rowPayloadBytes(view, start, HEAP + offset, pageLen, type);
+    if (size < 1) throw unsupported();
+    const limit = i + 1 < offsets.length ? offsets[i + 1]! : page.used;
+    if (offset + size > limit) throw unsupported();
+  }
+}
+
+const PLAYLIST_TABLES = new Set([TREE, ENTRIES, HISTORY, HISTORY_ENTRIES]);
+
+/** Refuse the whole write when the file is not safe for a player to walk. */
+function assertSafeToWrite(view: DataView): void {
+  const { pageLen, tables } = readHeader(view);
+  assertTableChains(view);
+  for (const table of tables.values()) {
+    if (!PLAYLIST_TABLES.has(table.type)) continue;
+    for (const index of tableChain(view, pageLen, table)) {
+      const page = readPage(view, pageLen, index, table.type);
+      if (!page) continue;
+      assertStringsStayInRows(view, pageLen, page, table.type);
+    }
+  }
+}
+
+function playlistEntryRows(
+  view: DataView,
+  pageLen: number,
+  table: TableRef,
+  playlistId: number,
+): Array<{ index: number; trackId: number }> {
+  const rows: Array<{ index: number; trackId: number }> = [];
+  for (const pageIndex of tableChain(view, pageLen, table)) {
+    const start = pageIndex * pageLen;
+    for (const row of presentRows(view, pageLen, pageIndex)) {
+      if (row + 12 > start + pageLen) continue;
+      if (view.getUint32(row + 8, true) !== playlistId) continue;
+      rows.push({
+        index: view.getUint32(row, true),
+        trackId: view.getUint32(row + 4, true),
+      });
+    }
+  }
+  rows.sort((a, b) => a.index - b.index);
+  return rows;
+}
+
+function assertDensePlaylistEntries(
+  view: DataView,
+  playlistId: number,
+  trackIds: number[],
+): void {
+  const { pageLen, tables } = readHeader(view);
+  const entries = tables.get(ENTRIES);
+  if (!entries) throw unsupported();
+  const rows = playlistEntryRows(view, pageLen, entries, playlistId);
+  if (
+    rows.length !== trackIds.length ||
+    rows.some((row, i) => row.index !== i + 1 || row.trackId !== trackIds[i])
+  ) {
+    throw unsupported();
+  }
+}
+
 /** Present rows of a page, read-only and forgiving: used to collect ids. */
 function presentRows(view: DataView, pageLen: number, pageIndex: number): number[] {
   const start = pageIndex * pageLen;
@@ -403,10 +531,7 @@ class Work {
     view.setUint8(start + 24, bitfield & 0xff);
     view.setUint8(start + 25, (bitfield >> 8) & 0xff);
     view.setUint8(start + 26, (bitfield >> 16) & 0xff);
-    // On untouched pages this field is "rows - 1"; keep that relation.
-    if (page.rows > 0 && view.getUint16(start + 0x22, true) === page.rows - 1) {
-      view.setUint16(start + 0x22, rows - 1, true);
-    }
+    setRowHighWater(view, start, rows);
     if (page.sequence <= this.headerSequence) {
       view.setUint32(start + 0x10, this.sequence, true);
     }
@@ -433,9 +558,7 @@ class Work {
     this.view.setUint8(page.start + 24, bitfield & 0xff);
     this.view.setUint8(page.start + 25, (bitfield >> 8) & 0xff);
     this.view.setUint8(page.start + 26, (bitfield >> 16) & 0xff);
-    if (page.rows > 0 && this.view.getUint16(page.start + 0x22, true) === page.rows - 1) {
-      this.view.setUint16(page.start + 0x22, Math.max(0, rows - 1), true);
-    }
+    setRowHighWater(this.view, page.start, rows);
     if (page.sequence <= this.headerSequence) {
       this.view.setUint32(page.start + 0x10, this.sequence, true);
     }
@@ -540,6 +663,7 @@ class Work {
     v.setUint32(start + 0x10, this.sequence, true);
     this.bytes[start + 27] = 0x34;
     v.setUint16(start + 0x1c, pageLen - HEAP, true);
+    setRowHighWater(v, start, 0);
 
     v.setUint32(table.at + 12, reserved, true);
     v.setUint32(table.at + 4, nextUnused, true);
@@ -573,6 +697,7 @@ function place(
 }
 
 export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): AddPlaylistResult {
+  assertSafeToWrite(new DataView(source));
   const work = new Work(source);
   const { pageLen } = work;
   const { tables } = readHeader(work.view);
@@ -635,6 +760,8 @@ export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): 
   place(work, tree, states(treeChain, TREE), [padded(treeBytes)]);
   place(work, entries, states(entryChain, ENTRIES), entryRows);
   work.view.setUint32(0x14, work.sequence, true);
+  assertSafeToWrite(work.view);
+  assertDensePlaylistEntries(work.view, playlistId, trackIds);
 
   const changedPages = [...work.changed].sort((a, b) => a - b);
   const result: AddPlaylistResult = {
@@ -662,6 +789,7 @@ export function replacePlaylistInPdb(
   source: ArrayBuffer,
   input: { playlistId: number; trackIds: number[] },
 ): ReplacePlaylistResult {
+  assertSafeToWrite(new DataView(source));
   const library = parseRekordboxPdb(source.slice(0));
   const playlist = library.playlists.find(
     (item) => item.kind === "playlist" && item.id === input.playlistId,
@@ -722,6 +850,8 @@ export function replacePlaylistInPdb(
   const writableStates = states.slice().reverse();
   place(work, entries, writableStates, rows);
   work.view.setUint32(0x14, work.sequence, true);
+  assertSafeToWrite(work.view);
+  assertDensePlaylistEntries(work.view, input.playlistId, input.trackIds);
   const result: ReplacePlaylistResult = {
     buffer: work.toBuffer(),
     playlistId: input.playlistId,
@@ -805,6 +935,7 @@ export function deletePlaylistFromPdb(
   source: ArrayBuffer,
   input: DeletePlaylistInput,
 ): DeletePlaylistResult {
+  assertSafeToWrite(new DataView(source));
   const library = parseRekordboxPdb(source.slice(0));
   const matches = library.playlists.filter(
     (item) => item.kind === input.kind && item.id === input.playlistId,
@@ -880,6 +1011,7 @@ export function deletePlaylistFromPdb(
     compacted.set(drop.state.index, type);
   }
   work.view.setUint32(0x14, work.sequence, true);
+  assertSafeToWrite(work.view);
   const result: DeletePlaylistResult = {
     buffer: work.toBuffer(),
     playlistId: target.id,
@@ -946,6 +1078,7 @@ export function auditPdbPlaylistPages(buffer: ArrayBuffer, pageIndexes: number[]
     if (type !== TREE && type !== ENTRIES) throw failed("page type");
     if ((view.getUint8(start + 27) & 0x40) !== 0) throw failed("page header");
     if (!readPage(view, pageLen, page, type)) throw failed("page header");
+    assertRowHighWater(view, start, "page header");
   }
 }
 
@@ -990,6 +1123,11 @@ export function verifyPdbReplacement(
   ).length;
   if (sameNameAfter !== sameNameBefore) throw failed("duplicate playlist");
   auditPdbPlaylistPages(after, changedPageIndexes(new Uint8Array(before), new Uint8Array(after), headerAfter.pageLen));
+  try {
+    assertDensePlaylistEntries(new DataView(after), expected.playlistId, expected.trackIds);
+  } catch {
+    throw failed("replacement playlist");
+  }
 }
 
 export type ExpectedDeletion = {
@@ -1069,6 +1207,7 @@ function verifyCompactedDeletePage(a: Uint8Array, b: Uint8Array, pageLen: number
   }
   const type = viewB.getUint32(start + 8, true);
   if (!readPage(viewB, pageLen, page, type)) throw failed(`page ${page} consistency`);
+  assertRowHighWater(viewB, start, `page ${page} rows`);
 }
 
 /**
@@ -1153,6 +1292,11 @@ export function verifyPdbUpdate(
   ) {
     throw failed("new playlist");
   }
+  try {
+    assertDensePlaylistEntries(viewAfter, expected.playlistId, expected.trackIds);
+  } catch {
+    throw failed("new playlist");
+  }
 }
 
 function verifyChangedPage(a: Uint8Array, b: Uint8Array, pageLen: number, page: number) {
@@ -1192,6 +1336,7 @@ function verifyChangedPage(a: Uint8Array, b: Uint8Array, pageLen: number, page: 
   // The header must still describe the page exactly.
   const type = viewB.getUint32(start + 8, true);
   if (!readPage(viewB, pageLen, page, type)) throw failed(`page ${page} consistency`);
+  assertRowHighWater(viewB, start, `page ${page} rows`);
 }
 
 function sameLibrary(before: PdbLibrary, after: PdbLibrary) {

@@ -171,6 +171,50 @@ test("rewrites a playlist even when an entry page has a stale 0x22 high-water ma
   );
 });
 
+function pageRows(view: DataView, start: number): number {
+  const packed =
+    view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16);
+  return (packed >> 13) & 0x7ff;
+}
+
+test("a page with leftover 0x1fff writes rows the player can see", () => {
+  const source = fixture();
+  const treeStart = TREE_PAGE * PAGE;
+  new DataView(source).setUint16(treeStart + 0x22, 0x1fff, true);
+  const result = addPlaylistToPdb(source, { name: "Visible", trackIds: [7, 8] });
+  const afterView = new DataView(result.buffer);
+  const rows = pageRows(afterView, treeStart);
+  assert.ok(rows > 0);
+  assert.equal(afterView.getUint16(treeStart + 0x22, true), rows - 1);
+  const added = parseRekordboxPdb(result.buffer.slice(0)).playlists.find(
+    (playlist) => playlist.id === result.playlistId,
+  );
+  assert.deepEqual(added?.trackIds, [7, 8]);
+});
+
+test("a table chain that points at itself is refused and the source stays", () => {
+  const source = fixture();
+  new DataView(source).setUint32(TREE_PAGE * PAGE + 12, 0, true);
+  const copy = new Uint8Array(source).slice();
+  assert.throws(
+    () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.pdbWrite.unsupported",
+  );
+  assert.deepEqual(new Uint8Array(source), copy);
+});
+
+test("a name that runs into the next row is refused and the source stays", () => {
+  const source = fixture();
+  // Claim a 20-byte DeviceSQL string on the first tree row so it overlaps the next row.
+  new Uint8Array(source)[TREE_PAGE * PAGE + 0x28 + 20] = (20 << 1) | 1;
+  const copy = new Uint8Array(source).slice();
+  assert.throws(
+    () => addPlaylistToPdb(source, { name: "X", trackIds: [7] }),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.pdbWrite.unsupported",
+  );
+  assert.deepEqual(new Uint8Array(source), copy);
+});
+
 test("refuses, and changes nothing, when the reserved page is not blank", () => {
   const source = fixture({ fillTree: true });
   new Uint8Array(source)[TREE_RESERVED * PAGE + 100] = 1;

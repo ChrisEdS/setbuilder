@@ -5,12 +5,13 @@
  *
  * Order of events, each step only starts when the one before succeeded:
  *   1. read export.pdb and work out the new file in memory (nothing is written yet)
- *   2. copy the original into SETBUILDER-Backup/ and read the copy back byte for byte
- *   3. stage planned bytes as export.pdb.setbuilder-new, then replace live export.pdb
- *   4. read export.pdb back and check it is the old file plus exactly the new playlist
- *   5. if that check fails: restore from RAM, then from the verified backup file
- *   6. the same playlist is written into exportLibrary.db when that file opens.
- *      If it does not open, the file stays byte for byte as it was.
+ *   2. if exportLibrary.db is present, build the same non-empty playlist in memory.
+ *      A WAL, unknown schema or a missing path aborts here — the stick is unchanged.
+ *   3. copy the original into SETBUILDER-Backup/ and read the copy back byte for byte
+ *   4. stage planned bytes as export.pdb.setbuilder-new, then replace live export.pdb
+ *   5. read export.pdb back and check it is the old file plus exactly the new playlist
+ *   6. if that check fails: restore from RAM, then from the verified backup file
+ *   7. write the staged player library. If that fails, restore export.pdb too.
  *
  * exportLibrary.db is never deleted. The rekordbox library on the computer
  * (master.db) is never touched.
@@ -716,46 +717,92 @@ async function pruneLibraryBackups(root: DirLike): Promise<void> {
   for (const name of drop) await dir.removeEntry(name);
 }
 
-/** Writes the same playlists into exportLibrary.db, or leaves that file untouched. */
-async function commitPlayerLibrary(
-  root: DirLike,
+type StagedPlayerLibrary =
+  | { kind: "missing" }
+  | {
+      kind: "planned";
+      handle: FileLike;
+      original: ArrayBuffer;
+      bytes: Uint8Array;
+      trackCount: number;
+    };
+
+function libraryUnwritable(): PdbWriteError {
+  return stickError(
+    "exports.stickWrite.libraryUnwritable",
+    "Die Player-Bibliothek auf dem Stick lässt sich nicht mit derselben Playlist schreiben. Es wurde nichts verändert.",
+  );
+}
+
+/** Builds the player-library bytes in memory. Writes nothing. */
+async function stagePlayerLibrary(
   dir: DirLike,
   library: PdbLibrary,
   lists: { name: string; ids: number[] }[],
   now: Date,
-): Promise<Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">> {
-  const missing = { library: "missing" as const, libraryTrackCount: 0, libraryBackupName: null };
-  const untouched = { library: "untouched" as const, libraryTrackCount: 0, libraryBackupName: null };
+): Promise<StagedPlayerLibrary> {
   const handle = await file(dir, "exportLibrary.db");
-  if (!handle) return missing;
-  // A non-empty WAL still holds pages. An empty WAL is a leftover and does not block the write.
+  if (!handle) return { kind: "missing" };
   const wal = await file(dir, LIBRARY_SIDECARS[0]);
-  if (wal && (await wal.getFile()).size > 0) return untouched;
-
+  if (wal && (await wal.getFile()).size > 0) {
+    throw stickError(
+      "exports.stickWrite.libraryBusy",
+      "rekordbox hält die Player-Library noch offen. In rekordbox den Stick auswerfen oder rekordbox schließen, dann erneut vorbereiten.",
+    );
+  }
+  const expected = lists.reduce((sum, list) => sum + list.ids.length, 0);
+  if (!lists.length || expected < 1 || lists.some((list) => !list.ids.length)) {
+    throw libraryUnwritable();
+  }
   const playlists: OneLibraryPlaylist[] = lists.map((list) => ({
     name: list.name,
     paths: pathsForIds(library, list.ids),
   }));
+  if (playlists.some((playlist) => playlist.paths.some((path) => !path))) {
+    throw libraryUnwritable();
+  }
   const original = await readBytes(handle);
   const planned = await updateOneLibrary(new Uint8Array(original), playlists, now);
-  if (planned.status !== "written") return untouched;
+  if (planned.status !== "written" || planned.trackCount !== expected) {
+    throw libraryUnwritable();
+  }
+  return {
+    kind: "planned",
+    handle,
+    original,
+    bytes: planned.bytes,
+    trackCount: planned.trackCount,
+  };
+}
+
+/** Writes a staged player library after export.pdb is already live. */
+async function commitPlayerLibrary(
+  root: DirLike,
+  staged: StagedPlayerLibrary,
+  now: Date,
+): Promise<Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">> {
+  if (staged.kind === "missing") {
+    return { library: "missing", libraryTrackCount: 0, libraryBackupName: null };
+  }
+  const { handle, original, bytes, trackCount } = staged;
 
   const backupDir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
   const backupName = `exportLibrary-${stamp(now)}.db`;
   const backup = await backupDir.getFileHandle(backupName, { create: true });
   try {
     await replaceFile(backup, original);
-    if (!sameBytes(await readBytes(backup), original)) return untouched;
-  } catch {
-    return untouched;
+    if (!sameBytes(await readBytes(backup), original)) throw libraryUnwritable();
+  } catch (error) {
+    if (error instanceof PdbWriteError) throw error;
+    throw libraryUnwritable();
   }
 
-  const next = bytesToBuffer(planned.bytes);
+  const next = bytesToBuffer(bytes);
   try {
-    await replaceFile(handle, planned.bytes);
+    await replaceFile(handle, bytes);
     const written = await readBytes(handle);
     if (!sameBytes(written, next)) throw new Error("readback");
-  } catch (error) {
+  } catch {
     try {
       await restoreOriginal(handle, original);
     } catch {
@@ -764,13 +811,10 @@ async function commitPlayerLibrary(
         "Die Player-Bibliothek konnte nach dem Schreiben nicht zurückgesetzt werden. export.pdb enthält die Playlist. Die Sicherung liegt in SETBUILDER-Backup.",
       );
     }
-    if (!sameBytes(await readBytes(handle), original)) {
-      throw error;
-    }
-    return untouched;
+    throw libraryUnwritable();
   }
   await pruneLibraryBackups(root).catch(() => undefined);
-  return { library: "written", libraryTrackCount: planned.trackCount, libraryBackupName: backupName };
+  return { library: "written", libraryTrackCount: trackCount, libraryBackupName: backupName };
 }
 
 export async function writeSetToStick(
@@ -800,6 +844,11 @@ export async function writeSetToStick(
 
   // Everything is computed and checked before the first byte is written.
   const { result, altResult, final, perfMatch, altMatch } = staged;
+  const lists = [
+    ...(result ? [{ name: result.name, ids: perfMatch.trackIds }] : []),
+    ...(altResult ? [{ name: altResult.name, ids: altMatch.trackIds }] : []),
+  ];
+  const stagedLibrary = await stagePlayerLibrary(location.dir, library, lists, now);
 
   const { backupName } = await commitStickPdb({
     root,
@@ -828,25 +877,34 @@ export async function writeSetToStick(
     },
   });
 
-  const libraryState = await commitPlayerLibrary(
-    root,
-    location.dir,
-    library,
-    [
-      ...(result ? [{ name: result.name, ids: perfMatch.trackIds }] : []),
-      ...(altResult ? [{ name: altResult.name, ids: altMatch.trackIds }] : []),
-    ],
-    now,
-  );
+  let libraryState: Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">;
+  try {
+    libraryState = await commitPlayerLibrary(root, stagedLibrary, now);
+  } catch (error) {
+    await restoreOriginal(location.file, original);
+    throw error;
+  }
 
   const playlistName = result?.name ?? staged.playlistName;
   const alternativesName = altResult?.name ?? staged.alternativesName;
   const already = playlistTrackCount(library, playlistName);
+  const trackCount = result ? perfMatch.trackIds.length : already || perfMatch.trackIds.length;
+  const libraryCount = lists.reduce((sum, list) => sum + list.ids.length, 0);
+  if (
+    trackCount < 1 ||
+    (libraryState.library === "written" && libraryState.libraryTrackCount !== libraryCount)
+  ) {
+    if (stagedLibrary.kind === "planned") {
+      await restoreOriginal(stagedLibrary.handle, stagedLibrary.original).catch(() => undefined);
+    }
+    await restoreOriginal(location.file, original);
+    throw libraryUnwritable();
+  }
   return {
     playlistName,
     alternativesName,
     // The set playlist receives only the performance tracks. Alternatives are a second playlist.
-    trackCount: result ? perfMatch.trackIds.length : already || perfMatch.trackIds.length,
+    trackCount,
     alternativesCount: altResult
       ? altMatch.trackIds.length
       : playlistTrackCount(library, alternativesName),
@@ -897,6 +955,9 @@ export async function rewriteSetToStick(
     trackIds: match.trackIds,
   });
 
+  const lists = [{ name: playlist.name, ids: match.trackIds }];
+  const stagedLibrary = await stagePlayerLibrary(location.dir, library, lists, now);
+
   const { backupName } = await commitStickPdb({
     root,
     location,
@@ -911,13 +972,20 @@ export async function rewriteSetToStick(
       });
     },
   });
-  const libraryState = await commitPlayerLibrary(
-    root,
-    location.dir,
-    library,
-    [{ name: playlist.name, ids: match.trackIds }],
-    now,
-  );
+  let libraryState: Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">;
+  try {
+    libraryState = await commitPlayerLibrary(root, stagedLibrary, now);
+  } catch (error) {
+    await restoreOriginal(location.file, original);
+    throw error;
+  }
+  if (libraryState.library === "written" && libraryState.libraryTrackCount !== match.trackIds.length) {
+    if (stagedLibrary.kind === "planned") {
+      await restoreOriginal(stagedLibrary.handle, stagedLibrary.original).catch(() => undefined);
+    }
+    await restoreOriginal(location.file, original);
+    throw libraryUnwritable();
+  }
   const alternativesName = existingAlternativesPlaylistName(library.playlists, title);
   return {
     playlistName: playlist.name,

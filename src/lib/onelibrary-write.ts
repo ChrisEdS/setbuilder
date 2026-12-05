@@ -344,6 +344,38 @@ function insertRow(db: SqlDb, table: string, columns: string[], values: Record<s
   );
 }
 
+function sqlValue(value: unknown): string | number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number" || typeof value === "string") return value;
+  if (typeof value === "bigint") return Number(value);
+  return String(value);
+}
+
+function selectTemplateRow(
+  db: SqlDb,
+  table: string,
+  columns: string[],
+): Record<string, string | number | null> | null {
+  if (!columns.length) return null;
+  const rows = rowsOf(
+    db,
+    `SELECT ${columns.map(quoteIdent).join(", ")} FROM ${quoteIdent(table)} LIMIT 1`,
+  );
+  if (!rows.length) return null;
+  const values: Record<string, string | number | null> = {};
+  for (let i = 0; i < columns.length; i++) {
+    values[columns[i]!] = sqlValue(rows[0]![i]);
+  }
+  return values;
+}
+
+function cloneRow(
+  template: Record<string, string | number | null>,
+  overrides: Record<string, string | number | null>,
+): Record<string, string | number | null> {
+  return { ...template, ...overrides };
+}
+
 function column(list: string[], wanted: string): string | null {
   return list.find((name) => name.toLowerCase() === wanted.toLowerCase()) ?? null;
 }
@@ -395,15 +427,25 @@ function applyDevicePlaylists(
 
   const planned = playlists.map((playlist) => ({
     name: playlist.name,
-    contentIds: playlist.paths
-      .map((filePath) => matchContent(contentRows, filePath))
-      .filter((id): id is string => Boolean(id)),
+    paths: playlist.paths,
+    contentIds: playlist.paths.map((filePath) => matchContent(contentRows, filePath)),
   }));
+  if (
+    planned.some(
+      (playlist) =>
+        !playlist.paths.length ||
+        playlist.contentIds.some((id) => !id) ||
+        playlist.contentIds.length !== playlist.paths.length,
+    )
+  ) {
+    return { status: "untouched" };
+  }
   if (planned.some((playlist) => existing.filter((row) => row.name === playlist.name).length > 1)) {
     return { status: "untouched" };
   }
-  const writable = planned.filter((playlist) => playlist.contentIds.length > 0);
-  if (!writable.length) return { status: "untouched" };
+  const playlistTemplate = selectTemplateRow(db, playlistTable, playlistCols);
+  const linkTemplate = selectTemplateRow(db, linkTable, linkCols);
+  if (!playlistTemplate || !linkTemplate) return { status: "untouched" };
 
   const seqCol = column(playlistCols, "sequenceNo");
   let playlistSerial = nextNumber(existing.map((row) => row.id));
@@ -414,42 +456,43 @@ function applyDevicePlaylists(
         ),
       )
     : 1;
-  const parentCol = column(playlistCols, "playlist_id_parent");
-  const parentValues = parentCol
-    ? rowsOf(db, `SELECT ${quoteIdent(parentCol)} FROM ${quoteIdent(playlistTable)}`).map((row) => row[0])
-    : [];
-  const parent: string | number | null = parentValues.some((value) => value === 0 || value === "0")
-    ? 0
-    : null;
 
   const written: { name: string; id: string; contentIds: string[] }[] = [];
-  for (const playlist of writable) {
+  for (const playlist of planned) {
+    const contentIds = playlist.contentIds.filter((id): id is string => Boolean(id));
     const sameName = existing.filter((row) => row.name === playlist.name);
     let playlistId = sameName[0]?.id ?? "";
     if (!playlistId) {
       playlistId = String(playlistSerial);
       playlistSerial += 1;
-      insertRow(db, playlistTable, playlistCols, {
-        [playlistIdCol]: playlistId,
-        [playlistNameCol]: playlist.name,
-        ...(seqCol ? { [seqCol]: sequence } : {}),
-        ...(column(playlistCols, "attribute") ? { [column(playlistCols, "attribute")!]: 0 } : {}),
-        ...(column(playlistCols, "image_id") ? { [column(playlistCols, "image_id")!]: null } : {}),
-        ...(parentCol ? { [parentCol]: parent } : {}),
-      });
+      insertRow(
+        db,
+        playlistTable,
+        playlistCols,
+        cloneRow(playlistTemplate, {
+          [playlistIdCol]: playlistId,
+          [playlistNameCol]: playlist.name,
+          ...(seqCol ? { [seqCol]: sequence } : {}),
+        }),
+      );
       sequence += 1;
       existing.push({ id: playlistId, name: playlist.name });
     } else {
       db.run(`DELETE FROM ${quoteIdent(linkTable)} WHERE ${quoteIdent(linkPlaylistCol)} = ?`, [playlistId]);
     }
-    playlist.contentIds.forEach((contentId, index) => {
-      insertRow(db, linkTable, linkCols, {
-        [linkPlaylistCol]: playlistId,
-        [linkContentCol]: contentId,
-        [linkSeqCol]: index + 1,
-      });
+    contentIds.forEach((contentId, index) => {
+      insertRow(
+        db,
+        linkTable,
+        linkCols,
+        cloneRow(linkTemplate, {
+          [linkPlaylistCol]: playlistId,
+          [linkContentCol]: contentId,
+          [linkSeqCol]: index + 1,
+        }),
+      );
     });
-    written.push({ name: playlist.name, id: playlistId, contentIds: playlist.contentIds });
+    written.push({ name: playlist.name, id: playlistId, contentIds });
   }
 
   for (const playlist of written) {
@@ -547,26 +590,24 @@ export async function applyOneLibraryPlaylists(
       usn = Math.max(usn, nextNumber(values));
     }
 
+    const playlistTemplate = selectTemplateRow(db, playlistTable, playlistCols);
+    const songTemplate = selectTemplateRow(db, songTable, songCols);
+    if (!playlistTemplate || !songTemplate) return { status: "untouched" };
+
     const written: { name: string; id: string; contentIds: string[] }[] = [];
     for (const playlist of playlists) {
-      const contentIds = playlist.paths
-        .map((filePath) => matchContent(contentRows, filePath))
-        .filter((id): id is string => Boolean(id));
-      if (!contentIds.length) continue;
+      if (!playlist.paths.length) return { status: "untouched" };
+      const contentIds = playlist.paths.map((filePath) => matchContent(contentRows, filePath));
+      if (contentIds.some((id) => !id) || contentIds.length !== playlist.paths.length) {
+        return { status: "untouched" };
+      }
+      const ids = contentIds.filter((id): id is string => Boolean(id));
       const sameName = existing.filter((row) => row.name === playlist.name);
       if (sameName.length > 1) return { status: "untouched" };
       let playlistId = sameName[0]?.id ?? "";
       if (!playlistId) {
         playlistId = String(playlistSerial);
         playlistSerial += 1;
-        const parentCol = col(playlistCols, "ParentID");
-        const parents = parentCol
-          ? rowsOf(
-              db,
-              `SELECT ${quoteIdent(parentCol)} FROM ${quoteIdent(playlistTable)} WHERE ${quoteIdent(parentCol)} IS NOT NULL AND ${quoteIdent(parentCol)} != ''`,
-            ).map((row) => String(row[0] ?? ""))
-          : [];
-        const parent = parents.includes("root") ? "root" : (parents[0] ?? "root");
         const seqCol = col(playlistCols, "Seq");
         const seq = seqCol
           ? nextNumber(
@@ -575,23 +616,21 @@ export async function applyOneLibraryPlaylists(
               ),
             )
           : 1;
-        insertRow(db, playlistTable, playlistCols, {
-          [playlistIdCol]: playlistId,
-          [playlistNameCol]: playlist.name,
-          ...(col(playlistCols, "Seq") ? { [col(playlistCols, "Seq")!]: seq } : {}),
-          ...(col(playlistCols, "Attribute") ? { [col(playlistCols, "Attribute")!]: 0 } : {}),
-          ...(parentCol ? { [parentCol]: parent } : {}),
-          ...(col(playlistCols, "ImagePath") ? { [col(playlistCols, "ImagePath")!]: "" } : {}),
-          ...(col(playlistCols, "UUID") ? { [col(playlistCols, "UUID")!]: crypto.randomUUID() } : {}),
-          ...(col(playlistCols, "rb_data_status") ? { [col(playlistCols, "rb_data_status")!]: 0 } : {}),
-          ...(col(playlistCols, "rb_local_data_status") ? { [col(playlistCols, "rb_local_data_status")!]: 0 } : {}),
-          ...(col(playlistCols, "rb_local_deleted") ? { [col(playlistCols, "rb_local_deleted")!]: 0 } : {}),
-          ...(col(playlistCols, "rb_local_synced") ? { [col(playlistCols, "rb_local_synced")!]: 0 } : {}),
-          ...(col(playlistCols, "usn") ? { [col(playlistCols, "usn")!]: usn } : {}),
-          ...(col(playlistCols, "rb_local_usn") ? { [col(playlistCols, "rb_local_usn")!]: usn } : {}),
-          ...(col(playlistCols, "created_at") ? { [col(playlistCols, "created_at")!]: stamp } : {}),
-          ...(col(playlistCols, "updated_at") ? { [col(playlistCols, "updated_at")!]: stamp } : {}),
-        });
+        insertRow(
+          db,
+          playlistTable,
+          playlistCols,
+          cloneRow(playlistTemplate, {
+            [playlistIdCol]: playlistId,
+            [playlistNameCol]: playlist.name,
+            ...(seqCol ? { [seqCol]: seq } : {}),
+            ...(col(playlistCols, "UUID") ? { [col(playlistCols, "UUID")!]: crypto.randomUUID() } : {}),
+            ...(col(playlistCols, "usn") ? { [col(playlistCols, "usn")!]: usn } : {}),
+            ...(col(playlistCols, "rb_local_usn") ? { [col(playlistCols, "rb_local_usn")!]: usn } : {}),
+            ...(col(playlistCols, "created_at") ? { [col(playlistCols, "created_at")!]: stamp } : {}),
+            ...(col(playlistCols, "updated_at") ? { [col(playlistCols, "updated_at")!]: stamp } : {}),
+          }),
+        );
         usn += 1;
         existing.push({ id: playlistId, name: playlist.name });
       } else {
@@ -616,28 +655,29 @@ export async function applyOneLibraryPlaylists(
         db.run(`DELETE FROM ${quoteIdent(songTable)} WHERE ${quoteIdent(songPlaylistCol)} = ?`, [playlistId]);
       }
 
-      contentIds.forEach((contentId, index) => {
+      ids.forEach((contentId, index) => {
         const songId = String(songSerial);
         songSerial += 1;
         const rowUsn = usn;
         usn += 1;
-        insertRow(db, songTable, songCols, {
-          [songIdCol]: songId,
-          [songPlaylistCol]: playlistId,
-          [songContentCol]: contentId,
-          [songTrackCol]: index + 1,
-          ...(col(songCols, "UUID") ? { [col(songCols, "UUID")!]: crypto.randomUUID() } : {}),
-          ...(col(songCols, "rb_data_status") ? { [col(songCols, "rb_data_status")!]: 0 } : {}),
-          ...(col(songCols, "rb_local_data_status") ? { [col(songCols, "rb_local_data_status")!]: 0 } : {}),
-          ...(col(songCols, "rb_local_deleted") ? { [col(songCols, "rb_local_deleted")!]: 0 } : {}),
-          ...(col(songCols, "rb_local_synced") ? { [col(songCols, "rb_local_synced")!]: 0 } : {}),
-          ...(col(songCols, "usn") ? { [col(songCols, "usn")!]: rowUsn } : {}),
-          ...(col(songCols, "rb_local_usn") ? { [col(songCols, "rb_local_usn")!]: rowUsn } : {}),
-          ...(col(songCols, "created_at") ? { [col(songCols, "created_at")!]: stamp } : {}),
-          ...(col(songCols, "updated_at") ? { [col(songCols, "updated_at")!]: stamp } : {}),
-        });
+        insertRow(
+          db,
+          songTable,
+          songCols,
+          cloneRow(songTemplate, {
+            [songIdCol]: songId,
+            [songPlaylistCol]: playlistId,
+            [songContentCol]: contentId,
+            [songTrackCol]: index + 1,
+            ...(col(songCols, "UUID") ? { [col(songCols, "UUID")!]: crypto.randomUUID() } : {}),
+            ...(col(songCols, "usn") ? { [col(songCols, "usn")!]: rowUsn } : {}),
+            ...(col(songCols, "rb_local_usn") ? { [col(songCols, "rb_local_usn")!]: rowUsn } : {}),
+            ...(col(songCols, "created_at") ? { [col(songCols, "created_at")!]: stamp } : {}),
+            ...(col(songCols, "updated_at") ? { [col(songCols, "updated_at")!]: stamp } : {}),
+          }),
+        );
       });
-      written.push({ name: playlist.name, id: playlistId, contentIds });
+      written.push({ name: playlist.name, id: playlistId, contentIds: ids });
     }
 
     if (!written.length) return { status: "untouched" };
@@ -698,17 +738,19 @@ async function playlistLanded(
     if (!nameCol || !idCol || !songPlaylistCol) return false;
     let seen = 0;
     for (const playlist of playlists) {
+      if (!playlist.paths.length) return false;
       const rows = rowsOf(
         db,
         `SELECT ${quoteIdent(idCol)} FROM ${quoteIdent(playlistTable)} WHERE ${quoteIdent(nameCol)} = ?`,
         [playlist.name],
       );
-      if (rows.length !== 1) continue;
+      if (rows.length !== 1) return false;
       const songs = rowsOf(
         db,
         `SELECT 1 FROM ${quoteIdent(songTable)} WHERE ${quoteIdent(songPlaylistCol)} = ?`,
         [rows[0]?.[0]],
       );
+      if (songs.length !== playlist.paths.length) return false;
       seen += songs.length;
     }
     return seen === trackCount && trackCount > 0;
