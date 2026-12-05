@@ -29,6 +29,10 @@ const ENTRIES = 8;
 const HISTORY = 11;
 const HISTORY_ENTRIES = 12;
 
+function isIndexPage(view: DataView, start: number): boolean {
+  return (view.getUint8(start + 27) & 0x40) !== 0;
+}
+
 export class PdbWriteError extends LocalizedError {}
 
 export type AddPlaylistInput = {
@@ -65,11 +69,12 @@ type PageState = {
   sequence: number;
 };
 
-function unsupported(): PdbWriteError {
+function unsupported(detail = ""): PdbWriteError {
+  const extra = detail ? ` (${detail})` : "";
   return new PdbWriteError(
     "exports.pdbWrite.unsupported",
-    undefined,
-    "Diese Stick-Datenbank lässt sich gerade nicht sicher beschreiben — nichts wurde verändert. Als Nächstes in SETBUILDER: „Sicherung zurück“ oder „OneLibrary zurücklegen“, dann erneut schreiben. Bei Nur-Lesen am Player zuerst „Stick reparieren“, danach auswerfen.",
+    { detail: extra },
+    `Diese Stick-Datenbank lässt sich gerade nicht sicher beschreiben — nichts wurde verändert${extra}. Als Nächstes in SETBUILDER: „Sicherung zurück“ (export.pdb) oder „OneLibrary zurücklegen“, dann erneut schreiben. Wenn der Player den Stick nur lesend zeigt: zuerst „Stick reparieren“, danach auswerfen.`,
   );
 }
 
@@ -156,7 +161,7 @@ function rowPayloadBytes(
   return 20 + deviceStringBytes(view, at + 20, limit);
 }
 
-/** Page indexes of a table in chain order. Mirrors the reader's chain walk. */
+/** Page indexes of a table in chain order. Index pages (flag 0x40) stay in the list. */
 function tableChain(view: DataView, pageLen: number, table: TableRef): number[] {
   const chain: number[] = [];
   const seen = new Set<number>();
@@ -172,8 +177,14 @@ function tableChain(view: DataView, pageLen: number, table: TableRef): number[] 
     if (index === table.last) break;
     const next = view.getUint32(index * pageLen + 12, true);
     if (!next || next === index) break;
-    if (next * pageLen + 12 <= view.byteLength) {
-      if (view.getUint32(next * pageLen + 8, true) !== table.type) break;
+    if (next * pageLen + pageLen <= view.byteLength) {
+      const nextStart = next * pageLen;
+      if (
+        !isIndexPage(view, nextStart) &&
+        view.getUint32(nextStart + 8, true) !== table.type
+      ) {
+        break;
+      }
     }
     index = next;
   }
@@ -201,35 +212,53 @@ function assertRowHighWater(view: DataView, start: number, detail: string) {
   if (high !== rowHighWater(rows)) throw failed(detail);
 }
 
+const PLAYLIST_TABLES = new Set([TREE, ENTRIES]);
+
 /**
- * Every table chain must be a simple walk: no cycles, each next page is the same
- * table type, and the last page points at the reserved empty candidate.
+ * Playlist table chains must be a simple walk: no cycles, data pages keep the
+ * table type. The last page may point at the empty candidate (rekordbox) or 0
+ * (typical Pioneer export). A self-pointer or a jump back into the chain is
+ * what froze players — that still refuses the write.
+ *
+ * Track/artist tables are not checked. Pioneer interleaves index pages there
+ * and often leaves last.next = 0 while empty_candidate is set; blocking those
+ * made every “Update” on a real stick fail with pdbWrite.unsupported.
  */
 function assertTableChains(view: DataView): void {
   const { pageLen, tables, pages } = readHeader(view);
   for (const table of tables.values()) {
-    if (!table.first) continue;
+    if (!PLAYLIST_TABLES.has(table.type) || !table.first) continue;
     const seen = new Set<number>();
     let index = table.first;
     let steps = 0;
     while (index > 0 && index < pages) {
-      if (seen.has(index)) throw unsupported();
+      if (seen.has(index)) throw unsupported("playlist chain");
       seen.add(index);
       const start = index * pageLen;
-      if (view.getUint32(start + 8, true) !== table.type) throw unsupported();
+      if (!isIndexPage(view, start) && view.getUint32(start + 8, true) !== table.type) {
+        throw unsupported("playlist chain");
+      }
       const next = view.getUint32(start + 12, true);
       if (index === table.last) {
-        if (table.empty && next !== table.empty) throw unsupported();
-        if (!table.empty && next === index) throw unsupported();
+        if (next === index) throw unsupported("playlist chain");
+        if (next > 0 && next < pages && seen.has(next)) throw unsupported("playlist chain");
         break;
       }
-      if (!next || next === index || seen.has(next) || next === table.empty) throw unsupported();
-      if (next >= pages) throw unsupported();
-      if (view.getUint32(next * pageLen + 8, true) !== table.type) throw unsupported();
+      if (!next || next === index || seen.has(next) || next === table.empty) {
+        throw unsupported("playlist chain");
+      }
+      if (next >= pages) throw unsupported("playlist chain");
+      const nextStart = next * pageLen;
+      if (
+        !isIndexPage(view, nextStart) &&
+        view.getUint32(nextStart + 8, true) !== table.type
+      ) {
+        throw unsupported("playlist chain");
+      }
       index = next;
-      if (++steps > pages) throw unsupported();
+      if (++steps > pages) throw unsupported("playlist chain");
     }
-    if (table.last && !seen.has(table.last)) throw unsupported();
+    if (table.last && !seen.has(table.last)) throw unsupported("playlist chain");
   }
 }
 
@@ -253,20 +282,13 @@ function assertStringsStayInRows(view: DataView, pageLen: number, page: PageStat
   }
 }
 
-const PLAYLIST_TABLES = new Set([TREE, ENTRIES, HISTORY, HISTORY_ENTRIES]);
-
-/** Refuse the whole write when the file is not safe for a player to walk. */
+/**
+ * Refuse the write when a playlist table chain would loop. Pre-existing name
+ * overlap on pages this write does not touch is left as it is — blocking the
+ * whole file made “Update” impossible on real Pioneer sticks.
+ */
 function assertSafeToWrite(view: DataView): void {
-  const { pageLen, tables } = readHeader(view);
   assertTableChains(view);
-  for (const table of tables.values()) {
-    if (!PLAYLIST_TABLES.has(table.type)) continue;
-    for (const index of tableChain(view, pageLen, table)) {
-      const page = readPage(view, pageLen, index, table.type);
-      if (!page) continue;
-      assertStringsStayInRows(view, pageLen, page, table.type);
-    }
-  }
 }
 
 function playlistEntryRows(
@@ -387,6 +409,58 @@ function readPage(
     slots,
     used,
     free,
+    sequence: view.getUint32(start + 0x10, true),
+  };
+}
+
+/**
+ * Same rows the player walks, even when free/used drifted. Replace uses this
+ * to compact; append still goes through `readPage` so a broken header is skipped.
+ */
+function readPageLenient(
+  view: DataView,
+  pageLen: number,
+  pageIndex: number,
+  type: number,
+): PageState | null {
+  const strict = readPage(view, pageLen, pageIndex, type);
+  if (strict) return strict;
+  const start = pageIndex * pageLen;
+  if (start + pageLen > view.byteLength) return null;
+  if (view.getUint32(start + 4, true) !== pageIndex) return null;
+  if (view.getUint32(start + 8, true) !== type) return null;
+  if ((view.getUint8(start + 27) & 0x40) !== 0) return null;
+  const bitfield =
+    view.getUint8(start + 24) |
+    (view.getUint8(start + 25) << 8) |
+    (view.getUint8(start + 26) << 16);
+  const slots = bitfield & 0x1fff;
+  const rows = (bitfield >> 13) & 0x7ff;
+  if (rows > slots) return null;
+  let present = 0;
+  let maxEnd = 0;
+  for (let group = 0; group < groupsFor(slots); group++) {
+    const flagsAt = view.getUint16(presentAddress(pageLen, start, group), true);
+    for (let i = 0; i < 16 && group * 16 + i < slots; i++) {
+      if (((flagsAt >> i) & 1) === 0) continue;
+      present += 1;
+      const ofs = view.getUint16(slotAddress(pageLen, start, group * 16 + i), true);
+      const row = HEAP + ofs;
+      if (row >= pageLen) return null;
+      const size = rowPayloadBytes(view, start, row, pageLen, type);
+      if (size < 1 || row + size > pageLen) return null;
+      maxEnd = Math.max(maxEnd, ofs + size);
+    }
+  }
+  if (present < 1) return null;
+  const used = align4(maxEnd);
+  return {
+    index: pageIndex,
+    start,
+    rows: present,
+    slots,
+    used,
+    free: Math.max(0, pageLen - HEAP - used - indexBytes(slots)),
     sequence: view.getUint32(start + 0x10, true),
   };
 }
@@ -630,29 +704,34 @@ class Work {
     const { view, pageLen } = this;
     const reserved = table.empty;
     const lastStart = table.last * pageLen;
-    if (
-      !reserved ||
-      table.last * pageLen + pageLen > this.bytes.length ||
-      view.getUint32(lastStart + 12, true) !== reserved
-    ) {
-      throw unsupported();
+    if (!reserved || table.last * pageLen + pageLen > this.bytes.length) {
+      throw unsupported("no reserved page");
+    }
+    const lastNext = view.getUint32(lastStart + 12, true);
+    // Pioneer often leaves last.next = 0 while empty_candidate is already reserved.
+    if (lastNext !== reserved && lastNext !== 0) {
+      throw unsupported("no reserved page");
+    }
+    if (lastNext === 0) {
+      view.setUint32(lastStart + 12, reserved, true);
+      this.changed.add(table.last);
     }
 
     if (reserved < this.pages) {
       // Reserved and inside the file: must be completely blank.
       const from = reserved * pageLen;
-      for (let i = 0; i < pageLen; i++) if (this.bytes[from + i] !== 0) throw unsupported();
+      for (let i = 0; i < pageLen; i++) if (this.bytes[from + i] !== 0) throw unsupported("reserved page");
     } else if (reserved === this.pages) {
       const grown = new Uint8Array(this.bytes.length + pageLen);
       grown.set(this.bytes);
       this.bytes = grown;
       this.view = new DataView(grown.buffer);
     } else {
-      throw unsupported();
+      throw unsupported("reserved page");
     }
 
     const nextUnused = this.view.getUint32(0x0c, true);
-    if (nextUnused <= reserved || nextUnused < this.pages) throw unsupported();
+    if (nextUnused <= reserved || nextUnused < this.pages) throw unsupported("reserved page");
     const v = this.view;
     v.setUint32(0x0c, nextUnused + 1, true);
 
@@ -673,7 +752,7 @@ class Work {
     this.changed.add(reserved);
     this.allocated.push({ table: table.type, page: reserved });
     const state = readPage(v, pageLen, reserved, table.type);
-    if (!state) throw unsupported();
+    if (!state) throw unsupported("reserved page");
     return state;
   }
 }
@@ -704,7 +783,7 @@ export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): 
 
   const tree = tables.get(TREE);
   const entries = tables.get(ENTRIES);
-  if (!tree || !entries) throw unsupported();
+  if (!tree || !entries) throw unsupported("playlist tables");
 
   const library = parseRekordboxPdb(source.slice(0));
   const known = new Set(library.tracks.map((track) => track.id));
@@ -719,10 +798,7 @@ export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): 
 
   const treeChain = tableChain(work.view, pageLen, tree);
   const entryChain = tableChain(work.view, pageLen, entries);
-  if (!treeChain.length || !entryChain.length) throw unsupported();
-  if (treeChain[treeChain.length - 1] !== tree.last || entryChain[entryChain.length - 1] !== entries.last) {
-    throw unsupported();
-  }
+  if (!treeChain.length || !entryChain.length) throw unsupported("playlist chain");
 
   const treeRows = readTreeRows(work.view, pageLen, treeChain);
   const rootNames = new Set(
@@ -812,10 +888,11 @@ export function replacePlaylistInPdb(
   const entries = tables.get(ENTRIES);
   if (!entries) throw unsupported();
   const entryChain = tableChain(work.view, pageLen, entries);
-  if (!entryChain.length || entryChain.at(-1) !== entries.last) throw unsupported();
+  if (!entryChain.length) throw unsupported();
   // Index pages (flag 0x40) sit in the chain on real sticks — skip them like addPlaylist does.
+  // Lenient read: Pioneer free/used often drifts. Compact restores a strict header.
   const states = entryChain
-    .map((index) => readPage(work.view, pageLen, index, ENTRIES))
+    .map((index) => readPageLenient(work.view, pageLen, index, ENTRIES))
     .filter((page): page is PageState => page !== null);
   if (!states.length) throw unsupported();
 
@@ -1077,8 +1154,14 @@ export function auditPdbPlaylistPages(buffer: ArrayBuffer, pageIndexes: number[]
     const type = view.getUint32(start + 8, true);
     if (type !== TREE && type !== ENTRIES) throw failed("page type");
     if ((view.getUint8(start + 27) & 0x40) !== 0) throw failed("page header");
-    if (!readPage(view, pageLen, page, type)) throw failed("page header");
+    const state = readPage(view, pageLen, page, type);
+    if (!state) throw failed("page header");
     assertRowHighWater(view, start, "page header");
+    try {
+      assertStringsStayInRows(view, pageLen, state, type);
+    } catch {
+      throw failed("page header");
+    }
   }
 }
 
@@ -1306,17 +1389,30 @@ function verifyChangedPage(a: Uint8Array, b: Uint8Array, pageLen: number, page: 
   const blank = a.subarray(start, start + pageLen).every((byte) => byte === 0);
   if (blank) return; // a reserved page that was taken: checked by the re-read below
 
-  // Identity: page index, type, next page and the flags byte never change.
-  for (let i = 0; i < 0x10; i++) {
+  // Identity: page index and type. Next may change from 0 to the reserved page
+  // when a Pioneer export left last.next empty.
+  for (let i = 0; i < 0x0c; i++) {
     if (a[start + i] !== b[start + i]) throw failed(`page ${page} header`);
   }
+  const nextBefore = viewA.getUint32(start + 12, true);
+  const nextAfter = viewB.getUint32(start + 12, true);
+  if (nextBefore !== nextAfter && nextBefore !== 0) throw failed(`page ${page} header`);
   if (a[start + 27] !== b[start + 27]) throw failed(`page ${page} flags`);
   const slotsOf = (view: DataView) =>
     (view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16)) &
     0x1fff;
   const slotsBefore = slotsOf(viewA);
   const slotsAfter = slotsOf(viewB);
-  if (slotsAfter <= slotsBefore) throw failed(`page ${page} rows`);
+  if (slotsAfter < slotsBefore) throw failed(`page ${page} rows`);
+  if (slotsAfter === slotsBefore) {
+    if (nextBefore === 0 && nextAfter !== nextBefore) {
+      for (let i = 0x10; i < pageLen; i++) {
+        if (a[start + i] !== b[start + i]) throw failed(`page ${page} header`);
+      }
+      return;
+    }
+    throw failed(`page ${page} rows`);
+  }
   const usedBefore = viewA.getUint16(start + 0x1e, true);
 
   // Old heap bytes stay exactly as they were.
