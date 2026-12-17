@@ -4,6 +4,7 @@ import type { AnlzBeat } from "./anlz-cues";
 import type { AnlzPhrase } from "./anlz-cues";
 import {
   applyIncomingOffset,
+  barLock,
   cueStartMs,
   driftCorrection,
   equalPowerGains,
@@ -72,6 +73,130 @@ test("grid rate matches wall-time bars when metadata BPM is the same", () => {
   assert.ok(Math.abs(1_960 / 1 - 2_000 / rate) < 1e-6);
   const fallback = gridSyncRate(null, null, 0, 0, 122, 120, 0);
   assert.equal(fallback, syncRate(122, 0, 120));
+});
+
+test("per-bar rate matches the grid rate on even bars", () => {
+  const outgoing = Array.from({ length: 8 }, (_, index) => downbeat(index * 2_000));
+  const incoming = Array.from({ length: 8 }, (_, index) => downbeat(index * 2_000));
+  const planned = gridSyncRate(outgoing, incoming, 0, 0, 120, 120, 0);
+  const lock = barLock({
+    outgoingBeats: outgoing,
+    incomingBeats: incoming,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 1_000,
+    outRate: 1,
+  });
+  assert.ok(planned != null);
+  assert.ok(lock.rate != null);
+  assert.ok(Math.abs(lock.rate - planned) < 1e-9);
+  assert.ok(Math.abs((lock.pairedMs ?? 0) - 1_000) < 1e-9);
+  assert.equal(lock.seekMs, null);
+});
+
+test("a longer incoming bar raises the rate for that bar only", () => {
+  const outgoing = [downbeat(0), downbeat(2_000), downbeat(4_000), downbeat(6_000)];
+  const incoming = [downbeat(0), downbeat(2_000), downbeat(5_000), downbeat(7_000)];
+  const first = barLock({
+    outgoingBeats: outgoing,
+    incomingBeats: incoming,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 1_000,
+    outRate: 1,
+  });
+  const second = barLock({
+    outgoingBeats: outgoing,
+    incomingBeats: incoming,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 3_000,
+    inNowMs: 3_500,
+    outRate: 1,
+  });
+  assert.ok(first.rate != null);
+  assert.ok(Math.abs(first.rate - 1) < 1e-9);
+  assert.ok(second.rate != null);
+  assert.ok(Math.abs(second.rate - 1.5) < 1e-9);
+  assert.equal(second.seekMs, null);
+});
+
+test("a 30ms late incoming closes the gap by the next downbeat", () => {
+  const beats = Array.from({ length: 6 }, (_, index) => downbeat(index * 2_000));
+  const lock = barLock({
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 970,
+    outRate: 1,
+  });
+  assert.equal(lock.seekMs, null);
+  assert.ok(lock.rate != null);
+  assert.ok(lock.rate > 1);
+  assert.ok(Math.abs(lock.rate - 1.03) < 1e-9);
+  assert.ok(Math.abs((1_000 / 1) * lock.rate - (2_000 - 970)) < 1e-6);
+});
+
+test("a gap larger than half a beat seeks to the pair", () => {
+  const beats = Array.from({ length: 6 }, (_, index) => downbeat(index * 2_000));
+  const lock = barLock({
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 749,
+    outRate: 1,
+  });
+  assert.equal(lock.rate, null);
+  assert.ok(lock.seekMs != null);
+  assert.ok(Math.abs(lock.seekMs - 1_000) < 1e-9);
+});
+
+test("no grid leaves the PLL in place", () => {
+  const lock = barLock({
+    outgoingBeats: null,
+    incomingBeats: null,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 1_000,
+    outRate: 1,
+  });
+  assert.equal(lock.rate, null);
+  assert.equal(lock.pairedMs, null);
+  assert.equal(lock.seekMs, null);
+});
+
+test("an incoming ms offset is the mix origin, not a seek", () => {
+  const beats = Array.from({ length: 8 }, (_, index) => downbeat(index * 2_000));
+  const start = barLock({
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outStartMs: 0,
+    inStartMs: 7,
+    outNowMs: 0,
+    inNowMs: 7,
+    outRate: 1,
+  });
+  assert.equal(start.seekMs, null);
+  assert.ok(Math.abs((start.pairedMs ?? 0) - 7) < 1e-9);
+  const mid = barLock({
+    outgoingBeats: beats,
+    incomingBeats: beats,
+    outStartMs: 0,
+    inStartMs: 7,
+    outNowMs: 1_000,
+    inNowMs: 1_007,
+    outRate: 1,
+  });
+  assert.equal(mid.seekMs, null);
+  assert.ok(mid.pairedMs != null);
+  assert.ok(Math.abs(mid.pairedMs - (7 + 0.5 * (2_000 - 7))) < 1e-6);
 });
 
 test("sync sits the incoming mix on a downbeat", () => {

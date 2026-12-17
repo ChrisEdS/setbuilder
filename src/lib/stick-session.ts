@@ -42,6 +42,25 @@ export function pickerFailureKind(error: unknown): "cancel" | "blocked" | "error
   return "error";
 }
 
+/** Keep the catalog when a later pick or reconnect misses the pdb. */
+export function stickKeepOnLoadFail(hasHealth: boolean, hasLabel: boolean): boolean {
+  return hasHealth && hasLabel;
+}
+
+/**
+ * A ready stick already occupies the header. A leftover read/empty/blocked
+ * notice would contradict “Loaded now”. noSets still belongs on that stick.
+ */
+export function stickShowErrorNotice(input: {
+  live: boolean;
+  hasHealth: boolean;
+  kind: "noSets" | "empty" | "blocked" | "read" | null;
+}): boolean {
+  if (input.live || !input.kind) return false;
+  if (input.hasHealth) return input.kind === "noSets";
+  return true;
+}
+
 let sessionHandle: PersistableDir | null = null;
 let handleEpoch = 0;
 const handleListeners = new Set<() => void>();
