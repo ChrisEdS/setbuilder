@@ -7,6 +7,7 @@ import {
   pdbCountsOf,
 } from "@/lib/desktop-pdb-cache";
 import { requestT } from "@/lib/i18n/server";
+import { stickVolumeReadsPaused } from "@/lib/stick-eject";
 import { listMountedPioneerVolumes, resolvePioneerFile } from "@/lib/stick-volume-dir";
 import type { ListedPioneerVolume, PdbCounts, PioneerVolumeInfo } from "@/lib/stick-volumes";
 
@@ -32,6 +33,9 @@ export async function GET(request: Request) {
   const t = requestT(request);
   if (!localRequest(request)) {
     return NextResponse.json({ error: t("api.setup.localOnly") }, { status: 403 });
+  }
+  if (stickVolumeReadsPaused()) {
+    return NextResponse.json({ error: t("api.volume.failed") }, { status: 409 });
   }
   const listed = listMountedPioneerVolumes();
   const volumes: PioneerVolumeInfo[] = [];

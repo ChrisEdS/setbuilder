@@ -3,8 +3,10 @@
  * It is not rekordbox’s eject (that also rewrites OneLibrary).
  *
  * Pioneer CDJ/XDJ remount a stick read-only when FAT was left dirty
- * (“Disk not ejected properly”). So we sync, soft-eject via diskutil, and
- * only report success when the mount is gone — never force-unmount.
+ * (“Disk not ejected properly”). `diskutil eject` on a volume that is still
+ * open unmounts uncleanly and macOS shows that warning. So we sync, unmount
+ * without force, and only then eject the external disk — and only after the
+ * mount point is gone.
  */
 
 import { existsSync } from "node:fs";
@@ -51,6 +53,24 @@ export function repairCommand(
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let volumeReadsPaused = false;
+
+/** While true, stick reads must not open the volume — an eject is in progress. */
+export function setStickVolumeReadsPaused(paused: boolean): void {
+  volumeReadsPaused = paused;
+}
+
+export function stickVolumeReadsPaused(): boolean {
+  return volumeReadsPaused;
+}
+
+/** Whole-disk id (`disk4`) when `diskutil info` describes an external volume. */
+export function externalWholeDisk(info: string): string | null {
+  if (!/Device Location:\s+External\b/i.test(info)) return null;
+  const whole = /Part of Whole:\s+(disk\d+)\b/.exec(info);
+  return whole?.[1] ?? null;
 }
 
 export type ProcessResult = { code: number; stdout: string; stderr: string };
@@ -106,8 +126,9 @@ export function launchEject(path: string, platform = process.platform): void {
 }
 
 /**
- * Flush, soft-eject, and confirm the mount point is gone.
- * Retries while the volume is busy; never force-unmounts (that dirties FAT).
+ * Flush, unmount, then eject the external disk once the mount is gone.
+ * Retries while the volume is busy; never force-unmounts (that dirties FAT
+ * and makes macOS show “Disk Not Ejected Properly”).
  */
 export async function runEject(
   path: string,
@@ -115,32 +136,49 @@ export async function runEject(
   exists: (file: string) => boolean = existsSync,
   exec: typeof runProcess = runProcess,
 ): Promise<void> {
-  const spec = ejectCommand(platform, path);
-  if (!spec) throw new Error("eject-unsupported");
+  if (!ejectCommand(platform, path)) throw new Error("eject-unsupported");
 
   if (platform === "darwin") {
     await exec("/bin/sync", []).catch(() => ({ code: 1, stdout: "", stderr: "" }));
   }
 
-  // Soft eject only. `diskutil unmount force` is what triggers macOS
-  // “Disk Not Ejected Properly” / dirty FAT — callers must release FSA first.
+  let disk: string | null = null;
+  if (platform === "darwin" && exists(path)) {
+    const info = await exec("diskutil", ["info", path]).catch(() => ({
+      code: 1,
+      stdout: "",
+      stderr: "",
+    }));
+    disk = externalWholeDisk(`${info.stdout}\n${info.stderr}`);
+  }
+
   const delays = [0, 500, 1100, 2000, 3200];
   let lastDetail = "";
   for (const delay of delays) {
     if (delay) await sleep(delay);
-    if (!exists(path)) return;
-    const result = await exec(spec.command, spec.args);
+    if (!exists(path)) break;
+    const result = await exec("diskutil", ["unmount", path]);
     if (result.code === 0) {
-      if (await waitUntilGone(path, exists)) return;
-      lastDetail = "eject reported ok but volume still mounted";
+      if (await waitUntilGone(path, exists)) break;
+      lastDetail = "unmount reported ok but volume still mounted";
       continue;
     }
     lastDetail = detailOf(result);
+    if (!exists(path)) break;
     if (!isBusy(lastDetail)) break;
   }
 
-  if (!exists(path)) return;
-  throw new Error(lastDetail || "eject-failed");
+  if (exists(path)) throw new Error(lastDetail || "eject-failed");
+  if (!disk) return;
+
+  // The filesystem is already unmounted. Ejecting the whole external disk is
+  // what Finder does; ejecting the volume path itself is what warns.
+  const ejectDelays = [0, 400, 900];
+  for (const delay of ejectDelays) {
+    if (delay) await sleep(delay);
+    const ejected = await exec("diskutil", ["eject", disk]);
+    if (ejected.code === 0 || !isBusy(detailOf(ejected))) return;
+  }
 }
 
 /**

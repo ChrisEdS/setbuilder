@@ -3,7 +3,7 @@
  * volume API. Only used when this page is talking to localhost.
  */
 
-import type { PersistableDir } from "@/lib/stick-session";
+import { isStickEjecting, type PersistableDir } from "@/lib/stick-session";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import { LocalizedError } from "@/lib/i18n/error";
 import { isUselessWriteDetail } from "@/lib/stick-write-error";
@@ -127,6 +127,7 @@ async function throwStickVolumeError(response: Response): Promise<never> {
 }
 
 async function postOp(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (isStickEjecting()) throw notFound();
   const response = await fetch("/api/desktop/volume", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -137,6 +138,7 @@ async function postOp(body: Record<string, unknown>): Promise<Record<string, unk
 }
 
 async function statPath(volume: string, path: string): Promise<Stat | null> {
+  if (isStickEjecting()) return null;
   const response = await fetch("/api/desktop/volume", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -152,6 +154,7 @@ function fileUrl(volume: string, path: string): string {
 }
 
 async function readRange(volume: string, path: string, start: number, end: number): Promise<ArrayBuffer> {
+  if (isStickEjecting()) throw notFound();
   const response = await fetch(fileUrl(volume, path), {
     headers: { Range: `bytes=${start}-${Math.max(start, end) - 1}` },
   });
@@ -295,6 +298,7 @@ let cachedVolume: PersistableDir | null = null;
 
 /** One handle per saved volume name, so the analysis index is not rebuilt per track. */
 export function savedVolumeHandle(): PersistableDir | null {
+  if (isStickEjecting()) return null;
   const name = readSavedVolumeName();
   if (!name) {
     cachedVolumeName = "";

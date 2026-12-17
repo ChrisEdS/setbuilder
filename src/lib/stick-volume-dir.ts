@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { appendFile, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { readAnlzContentPath } from "@/lib/anlz-cues";
-import { isPioneerVolume, volumePath } from "@/lib/stick-eject";
+import { isPioneerVolume, stickVolumeReadsPaused, volumePath } from "@/lib/stick-eject";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import {
   confineToVolume,
@@ -142,6 +142,7 @@ export async function abortAtomicWrite(id: string): Promise<void> {
 
 /** Inclusive start, exclusive end. The caller already checked the bounds. */
 export async function readFileRange(file: string, start: number, end: number): Promise<Uint8Array> {
+  if (stickVolumeReadsPaused()) throw new Error("ejecting");
   const length = Math.max(0, end - start);
   const buffer = new Uint8Array(length);
   if (!length) return buffer;
@@ -185,6 +186,7 @@ export const nodeVolumeIo: VolumeIo = {
     }
   },
   async readFile(path) {
+    if (stickVolumeReadsPaused()) throw new Error("ejecting");
     return new Uint8Array(await readFile(path));
   },
   async mkdir(path) {
@@ -372,6 +374,11 @@ export async function readUsbAnlzIndex(
   };
   async function readNext(): Promise<void> {
     for (;;) {
+      if (stickVolumeReadsPaused()) {
+        listing = false;
+        wake();
+        throw new Error("ejecting");
+      }
       if (cursor >= jobs.length) {
         if (!listing) return;
         await new Promise<void>((resolve) => {

@@ -15,6 +15,7 @@ import { requestPreviewPause } from "@/lib/preview-transport";
 import { formatDuration, trackCount } from "@/lib/set";
 import {
   isPickerBlocked,
+  isStickEjecting,
   loadPersistedStickHandle,
   pickAndRememberStick,
   prepareStickEject,
@@ -492,6 +493,7 @@ export function RekordboxStick({
       void loadVolumeRef.current(only.name);
     }
     async function poll() {
+      if (isStickEjecting()) return;
       try {
         const response = await fetch("/api/desktop/volumes");
         if (stop) return;

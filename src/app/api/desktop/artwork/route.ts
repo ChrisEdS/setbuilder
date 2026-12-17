@@ -1,5 +1,6 @@
 import { connection, NextResponse } from "next/server";
 import { requestT } from "@/lib/i18n/server";
+import { stickVolumeReadsPaused } from "@/lib/stick-eject";
 import { nodeVolumeIo, resolvePioneerFile } from "@/lib/stick-volume-dir";
 import {
   artworkContentType,
@@ -18,6 +19,9 @@ export async function GET(request: Request) {
   const t = requestT(request);
   if (!localRequest(request)) {
     return NextResponse.json({ error: t("api.setup.localOnly") }, { status: 403 });
+  }
+  if (stickVolumeReadsPaused()) {
+    return NextResponse.json({ error: t("api.volume.failed") }, { status: 409 });
   }
   const url = new URL(request.url);
   const name = url.searchParams.get("name") ?? "";

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ejectCommand,
+  externalWholeDisk,
   isPioneerVolume,
   repairCommand,
   runEject,
@@ -39,29 +40,90 @@ test("macOS repairs with diskutil repairVolume", () => {
   assert.equal(repairCommand("win32", "D:\\"), null);
 });
 
-test("runEject syncs, ejects, and only succeeds when the mount is gone", async () => {
+test("external whole disk is only parsed from an external volume", () => {
+  assert.equal(
+    externalWholeDisk("Device Location: External\nPart of Whole: disk4\n"),
+    "disk4",
+  );
+  assert.equal(
+    externalWholeDisk("Device Location: Internal\nPart of Whole: disk1\n"),
+    null,
+  );
+  assert.equal(externalWholeDisk("Device Location: External\n"), null);
+});
+
+test("runEject syncs, unmounts, and ejects the external disk", async () => {
   const calls: string[][] = [];
   let mounted = true;
   const exec = async (command: string, args: string[]): Promise<ProcessResult> => {
     calls.push([command, ...args]);
-    if (command === "diskutil" && args[0] === "eject") {
+    if (command === "diskutil" && args[0] === "info") {
+      return {
+        code: 0,
+        stdout: "Device Location: External\nPart of Whole: disk4\n",
+        stderr: "",
+      };
+    }
+    if (command === "diskutil" && args[0] === "unmount") {
       mounted = false;
-      return { code: 0, stdout: "Volume ejected", stderr: "" };
+      return { code: 0, stdout: "Volume unmounted", stderr: "" };
+    }
+    if (command === "diskutil" && args[0] === "eject") {
+      return { code: 0, stdout: "Disk ejected", stderr: "" };
     }
     return { code: 0, stdout: "", stderr: "" };
   };
   await runEject("/Volumes/Beat", "darwin", () => mounted, exec);
   assert.ok(calls.some((c) => c[0] === "/bin/sync"));
-  assert.ok(calls.some((c) => c[0] === "diskutil" && c[1] === "eject"));
+  assert.deepEqual(
+    calls.find((c) => c[1] === "unmount"),
+    ["diskutil", "unmount", "/Volumes/Beat"],
+  );
+  assert.deepEqual(
+    calls.find((c) => c[1] === "eject"),
+    ["diskutil", "eject", "disk4"],
+  );
+  assert.equal(calls.some((c) => c.includes("force")), false);
   assert.equal(mounted, false);
 });
 
-test("runEject does not force-unmount when the volume stays busy", async () => {
+test("runEject does not eject an internal disk", async () => {
+  const calls: string[][] = [];
+  let mounted = true;
+  const exec = async (command: string, args: string[]): Promise<ProcessResult> => {
+    calls.push([command, ...args]);
+    if (command === "diskutil" && args[0] === "info") {
+      return {
+        code: 0,
+        stdout: "Device Location: Internal\nPart of Whole: disk1\n",
+        stderr: "",
+      };
+    }
+    if (command === "diskutil" && args[0] === "unmount") {
+      mounted = false;
+      return { code: 0, stdout: "unmounted", stderr: "" };
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  await runEject("/Volumes/Beat", "darwin", () => mounted, exec);
+  assert.equal(
+    calls.some((c) => c[1] === "eject"),
+    false,
+  );
+});
+
+test("runEject does not force-unmount or eject when the volume stays busy", async () => {
   const calls: string[][] = [];
   const exec = async (command: string, args: string[]): Promise<ProcessResult> => {
     calls.push([command, ...args]);
-    if (command === "/bin/sync") return { code: 0, stdout: "", stderr: "" };
-    if (command === "diskutil" && args[0] === "eject") {
+    if (command === "diskutil" && args[0] === "info") {
+      return {
+        code: 0,
+        stdout: "Device Location: External\nPart of Whole: disk4\n",
+        stderr: "",
+      };
+    }
+    if (command === "diskutil" && args[0] === "unmount") {
       return { code: 1, stdout: "", stderr: "Volume busy\nResource busy" };
     }
     return { code: 0, stdout: "", stderr: "" };
@@ -71,7 +133,11 @@ test("runEject does not force-unmount when the volume stays busy", async () => {
     /busy|eject-failed/i,
   );
   assert.equal(
-    calls.some((c) => c[0] === "diskutil" && c[1] === "unmount"),
+    calls.some((c) => c[1] === "force" || c.includes("force")),
+    false,
+  );
+  assert.equal(
+    calls.some((c) => c[1] === "eject"),
     false,
   );
 });

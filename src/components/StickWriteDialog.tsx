@@ -21,6 +21,7 @@ import {
 } from "@/lib/rekordbox-stick-write";
 import type { SetDraft, SetTrack } from "@/lib/set";
 import { requestPreviewPause } from "@/lib/preview-transport";
+import { clearSavedVolumeName } from "@/lib/stick-volume-client";
 import {
   loadPersistedStickHandle,
   pickAndRememberStick,
@@ -86,6 +87,7 @@ export function StickWriteDialog({
     try {
       // Stop preview + drop every FSA/File ref before diskutil (avoids force-unmount).
       requestPreviewPause();
+      clearSavedVolumeName();
       root.current = null;
       setHealth(null);
       await prepareStickEject();

@@ -64,8 +64,26 @@ export function stickShowErrorNotice(input: {
 let sessionHandle: PersistableDir | null = null;
 let handleEpoch = 0;
 const handleListeners = new Set<() => void>();
+let stickEjectHold = false;
+
+/** True from prepareStickEject until requestStickEject finishes. */
+export function isStickEjecting(): boolean {
+  return stickEjectHold;
+}
+
+/** Block stick reads before diskutil runs. Does not drop remembered files yet. */
+export function holdStickForEject(): void {
+  stickEjectHold = true;
+  noteHandle(null);
+  handleLoad = null;
+}
+
+export function releaseStickEjectHold(): void {
+  stickEjectHold = false;
+}
 
 function noteHandle(handle: PersistableDir | null): void {
+  if (handle && stickEjectHold) return;
   if (sessionHandle === handle) return;
   sessionHandle = handle;
   handleEpoch += 1;
@@ -98,6 +116,7 @@ function openDb(name = DB_NAME): Promise<IDBDatabase> {
 }
 
 export async function rememberStickHandle(handle: PersistableDir): Promise<void> {
+  if (stickEjectHold) return;
   noteHandle(handle);
   if (typeof indexedDB === "undefined") return;
   const db = await openDb();
@@ -127,23 +146,27 @@ async function readHandleFromDb(name: string): Promise<PersistableDir | null> {
 let handleLoad: Promise<PersistableDir | null> | null = null;
 
 async function loadPersistedStickHandleFromDb(): Promise<PersistableDir | null> {
+  if (stickEjectHold) return null;
   if (sessionHandle) return sessionHandle;
   if (typeof indexedDB === "undefined") return null;
   try {
     let handle = await readHandleFromDb(DB_NAME);
+    if (stickEjectHold) return null;
     if (!handle) {
       handle = await readHandleFromDb(DB_NAME_LEGACY);
-      if (handle) await rememberStickHandle(handle);
+      if (handle && !stickEjectHold) await rememberStickHandle(handle);
     }
+    if (stickEjectHold) return null;
     if (sessionHandle) return sessionHandle;
     if (handle) noteHandle(handle);
     return sessionHandle;
   } catch {
-    return sessionHandle;
+    return stickEjectHold ? null : sessionHandle;
   }
 }
 
 export function loadPersistedStickHandle(): Promise<PersistableDir | null> {
+  if (stickEjectHold) return Promise.resolve(null);
   if (sessionHandle) return Promise.resolve(sessionHandle);
   if (!handleLoad) {
     handleLoad = loadPersistedStickHandleFromDb().finally(() => {
@@ -415,10 +438,12 @@ export function pauseBeforeStickEject(ms = 900): Promise<void> {
 }
 
 /**
- * Preview off → soft-release FSA/Files → wait. Does not clear IndexedDB yet
- * (see forgetPersistedStickHandle after a successful eject).
+ * Stop reads, preview off, soft-release FSA/Files, then wait.
+ * Does not clear IndexedDB yet (see forgetPersistedStickHandle after a successful eject).
  */
 export async function prepareStickEject(): Promise<void> {
+  // Before the event, so a preview error cannot reopen the volume or the dialog.
+  holdStickForEject();
   if (typeof window !== "undefined") {
     // Preview must drop <audio src> before we revoke stick blob URLs.
     window.dispatchEvent(new Event("setbuilder-stick-will-eject"));
@@ -429,15 +454,19 @@ export async function prepareStickEject(): Promise<void> {
 }
 
 export async function requestStickEject(name: string): Promise<void> {
-  const response = await fetch("/api/desktop/eject", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
-  });
-  const body = (await response.json().catch(() => ({}))) as { ejected?: boolean };
-  if (!response.ok || !body.ejected) throw new Error("eject");
-  // Only after diskutil succeeded — otherwise the stick is still mounted.
-  await forgetPersistedStickHandle();
+  try {
+    const response = await fetch("/api/desktop/eject", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const body = (await response.json().catch(() => ({}))) as { ejected?: boolean };
+    if (!response.ok || !body.ejected) throw new Error("eject");
+    // Only after diskutil succeeded — otherwise the stick is still mounted.
+    await forgetPersistedStickHandle();
+  } finally {
+    releaseStickEjectHold();
+  }
 }
 
 /** diskutil repairVolume — clears dirty FAT that makes CDJs remount the stick read-only. */
