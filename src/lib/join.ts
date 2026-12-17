@@ -135,6 +135,80 @@ export function gridSyncRate(
   return syncRate(outgoingBpm, pitchPercent, incomingBpm);
 }
 
+export type BarLock = {
+  /** Incoming playbackRate for the rest of this bar. Null leaves the PLL. */
+  rate: number | null;
+  /** Incoming file time that sits on the outgoing playhead in this bar. */
+  pairedMs: number | null;
+  /** Seek here when the incoming file has left the bar. */
+  seekMs: number | null;
+};
+
+/** Mix start, then every downbeat after it. Bar 0 can sit off the grid (ms offset). */
+function mixBarBounds(downs: readonly number[], startMs: number): number[] {
+  const origin = Number.isFinite(startMs) ? Math.max(0, startMs) : 0;
+  const bounds = [origin];
+  for (const time of downs) {
+    if (time > origin + 1) bounds.push(time);
+  }
+  return bounds;
+}
+
+function mixBarIndex(bounds: readonly number[], nowMs: number): number {
+  let index = 0;
+  for (let i = 0; i < bounds.length; i += 1) {
+    const time = bounds[i];
+    if (time != null && time <= nowMs + 1) index = i;
+  }
+  return index;
+}
+
+/**
+ * Incoming rate and file time for the bar that currently pairs with the
+ * outgoing playhead. Bar 0 runs from each mix start to the next downbeat so
+ * a Mixxx-style offset is the origin, not an error. Remaining incoming file
+ * time uses the actual playhead so a small lead or lag is spent by the next
+ * downbeat. A gap larger than half a beat, or a rate outside 0.5–2, seeks.
+ * Missing grids return nulls and leave the PLL in place.
+ */
+export function barLock(input: {
+  outgoingBeats: readonly AnlzBeat[] | null;
+  incomingBeats: readonly AnlzBeat[] | null;
+  outStartMs: number;
+  inStartMs: number;
+  outNowMs: number;
+  inNowMs: number;
+  outRate: number;
+}): BarLock {
+  const empty: BarLock = { rate: null, pairedMs: null, seekMs: null };
+  if (!input.outgoingBeats?.length || !input.incomingBeats?.length) return empty;
+  const outBounds = mixBarBounds(downbeatsOf(input.outgoingBeats), input.outStartMs);
+  const inBounds = mixBarBounds(downbeatsOf(input.incomingBeats), input.inStartMs);
+  const barOffset = mixBarIndex(outBounds, input.outNowMs);
+  const outPrev = outBounds[barOffset];
+  const outNext = outBounds[barOffset + 1];
+  const inPrev = inBounds[barOffset];
+  const inNext = inBounds[barOffset + 1];
+  if (outPrev == null || outNext == null || inPrev == null || inNext == null) return empty;
+  const outSpan = outNext - outPrev;
+  const inSpan = inNext - inPrev;
+  if (!(outSpan > 0) || !(inSpan > 0)) return empty;
+  const outRate = Number.isFinite(input.outRate) && input.outRate > 0 ? input.outRate : 1;
+  const pairedMs = inPrev + ((input.outNowMs - outPrev) / outSpan) * inSpan;
+  const halfBeat = inSpan / 8;
+  if (Math.abs(input.inNowMs - pairedMs) > halfBeat + 0.5) {
+    return { rate: null, pairedMs, seekMs: pairedMs };
+  }
+  const outLeft = outNext - input.outNowMs;
+  const inLeft = inNext - input.inNowMs;
+  const rate =
+    outLeft > 1 && inLeft > 0 ? (inLeft * outRate) / outLeft : (inSpan / outSpan) * outRate;
+  if (!Number.isFinite(rate) || rate < RATE_MIN || rate > RATE_MAX) {
+    return { rate: null, pairedMs, seekMs: pairedMs };
+  }
+  return { rate, pairedMs, seekMs: null };
+}
+
 /**
  * Nearest downbeat within half a bar. Farther than that, the mix point stays
  * where the overlap put it instead of jumping to another phrase.

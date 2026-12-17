@@ -25,6 +25,7 @@ import {
 } from "@/lib/beat-loop";
 import { useI18n } from "@/lib/i18n/react";
 import {
+  barLock,
   cueStartMs,
   driftCorrection,
   equalPowerGains,
@@ -1158,6 +1159,20 @@ export function JoinDeck({
         const alignedNow = syncing.current ? resyncIncomingMs(running, outClock) : expected;
         nowOut = running.outStartMs + Math.max(0, elapsed) * running.outRate;
         nowIn = inBeatRef.current ? inFileMs : alignedNow;
+        const holdingOffset = performance.now() < offsetHoldUntil.current;
+        const lock =
+          syncing.current && !inBeatRef.current
+            ? barLock({
+                outgoingBeats: outBeatsRef.current,
+                incomingBeats: inBeatsRef.current,
+                outStartMs: running.outStartMs,
+                inStartMs: running.inStartMs,
+                outNowMs: outClock,
+                inNowMs: inFileMs,
+                outRate: running.outRate,
+              })
+            : { rate: null, pairedMs: null, seekMs: null };
+        if (hearingRef.current && lock.pairedMs != null) nowIn = lock.pairedMs;
         headMsRef.current = { out: outFileMs, inn: inFileMs };
         const syncOn = syncing.current;
         const outAt = joinViewClock({
@@ -1194,15 +1209,21 @@ export function JoinDeck({
             if (!inn.ended) inn.playbackRate = running.inRate;
           } else {
             if (inHoldRef.current === "loop") inHoldRef.current = incomingLoopHold(false);
-            const actual = inn.currentTime * 1000;
-            const holdingOffset = performance.now() < offsetHoldUntil.current;
-            if (syncing.current && !holdingOffset && !inn.paused && !inn.ended) {
-              const corrected = driftCorrection(actual, alignedNow);
-              if (corrected != null) inn.currentTime = corrected / 1000;
-            }
-            const drift = alignedNow - inn.currentTime * 1000;
-            if (!inn.ended) {
-              inn.playbackRate = syncedIncomingRate(running.inRate, syncing.current && !holdingOffset ? drift : 0, 0);
+            if (syncing.current && !holdingOffset && lock.rate != null) {
+              if (!inn.ended) inn.playbackRate = lock.rate;
+            } else if (syncing.current && !holdingOffset && lock.seekMs != null) {
+              if (!inn.paused && !inn.ended) inn.currentTime = lock.seekMs / 1000;
+              if (!inn.ended) inn.playbackRate = running.inRate;
+            } else {
+              const actual = inn.currentTime * 1000;
+              if (syncing.current && !holdingOffset && !inn.paused && !inn.ended) {
+                const corrected = driftCorrection(actual, alignedNow);
+                if (corrected != null) inn.currentTime = corrected / 1000;
+              }
+              const drift = alignedNow - inn.currentTime * 1000;
+              if (!inn.ended) {
+                inn.playbackRate = syncedIncomingRate(running.inRate, syncing.current && !holdingOffset ? drift : 0, 0);
+              }
             }
           }
           if (span > 0 && elapsed >= span) {
