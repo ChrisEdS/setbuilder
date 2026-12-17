@@ -6,7 +6,9 @@ import {
   isPickerCancel,
   pickerFailureKind,
   pickAndRememberStick,
+  stickKeepOnLoadFail,
   stickPicker,
+  stickShowErrorNotice,
 } from "./stick-session.ts";
 
 test("hydrateStickMedia does not open files on a desktop volume name", async () => {
@@ -48,6 +50,21 @@ test("picker AbortError stays silent; blocked and other errors surface", () => {
   assert.equal(pickerFailureKind(denied), "blocked");
   assert.equal(pickerFailureKind(other), "error");
   assert.equal(isPickerCancel(blocked), false);
+});
+
+test("a loaded stick keeps the catalog when a later read misses the pdb", () => {
+  assert.equal(stickKeepOnLoadFail(true, true), true);
+  assert.equal(stickKeepOnLoadFail(true, false), false);
+  assert.equal(stickKeepOnLoadFail(false, true), false);
+});
+
+test("a leftover pdb-miss notice stays off the ready stick", () => {
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "read" }), false);
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "empty" }), false);
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "blocked" }), false);
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "noSets" }), true);
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: false, kind: "read" }), true);
+  assert.equal(stickShowErrorNotice({ live: true, hasHealth: false, kind: "read" }), false);
 });
 
 async function withPicker<T>(

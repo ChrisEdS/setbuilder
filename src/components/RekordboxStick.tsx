@@ -22,8 +22,10 @@ import {
   requestStickEject,
   requestStickRepair,
   rememberStickHandle,
+  stickKeepOnLoadFail,
   stickPermission,
   stickPicker,
+  stickShowErrorNotice,
 } from "@/lib/stick-session";
 import { ActionIcon } from "@/components/ActionIcon";
 import { Hint } from "@/components/Hint";
@@ -418,6 +420,7 @@ export function RekordboxStick({
     publishSets(read.sets);
     onIndexedRef.current?.(stickLibraryRows(read.library, read.sets));
     if (!read.sets.length) setError({ kind: "noSets" });
+    else setError(null);
     // Health is extra USB stats (backup folder, player library). The catalog
     // is already usable — do not keep Reading on this pass.
     void inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)).then(
@@ -523,6 +526,15 @@ export function RekordboxStick({
     return token === loadGen.current;
   }
 
+  function failLoad(caught: unknown) {
+    if (stickKeepOnLoadFail(Boolean(healthRef.current), Boolean(labelRef.current))) return;
+    publishSets([]);
+    setLabel(null);
+    setHealth(null);
+    setHealthRoot(null);
+    setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
+  }
+
   function cancelLoad() {
     beginLoad();
     setLoadingName(null);
@@ -550,7 +562,7 @@ export function RekordboxStick({
       return stillCurrent(token);
     } catch (caught) {
       if (!stillCurrent(token)) return false;
-      setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
+      failLoad(caught);
       return false;
     } finally {
       if (stillCurrent(token)) {
@@ -563,11 +575,14 @@ export function RekordboxStick({
   async function load(list: FileList | null) {
     const files = list ? Array.from(list) : [];
     if (!files.length) {
-      setError({ kind: "empty" });
+      if (!stickKeepOnLoadFail(Boolean(healthRef.current), Boolean(labelRef.current))) {
+        setError({ kind: "empty" });
+      }
       setPhase("idle");
       return;
     }
     const token = beginLoad();
+    const previousRoot = healthRoot;
     setPhase("listing");
     setError(null);
     setHealthRoot(null);
@@ -583,6 +598,7 @@ export function RekordboxStick({
         publishSets(read.sets);
         onIndexed(stickLibraryRows(read.library, read.sets));
         if (!read.sets.length) setError({ kind: "noSets" });
+        else setError(null);
         try {
           const next = await inspectStickFiles(
             files,
@@ -600,9 +616,12 @@ export function RekordboxStick({
       });
     } catch (caught) {
       if (!stillCurrent(token)) return;
-      publishSets([]);
-      setLabel(null);
-      setError({ kind: "read", error: caught });
+      if (stickKeepOnLoadFail(Boolean(healthRef.current), Boolean(labelRef.current))) {
+        setHealthRoot(previousRoot);
+        setHealthFiles(null);
+        return;
+      }
+      failLoad(caught);
     } finally {
       if (stillCurrent(token)) setPhase("idle");
     }
@@ -627,9 +646,7 @@ export function RekordboxStick({
       }
     } catch (caught) {
       if (!stillCurrent(token)) return;
-      publishSets([]);
-      setLabel(null);
-      setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
+      failLoad(caught);
     } finally {
       if (stillCurrent(token)) {
         setLoadingName(null);
@@ -673,9 +690,7 @@ export function RekordboxStick({
       await applyHandle(handle);
     } catch (caught) {
       if (!stillCurrent(token)) return;
-      publishSets([]);
-      setLabel(null);
-      setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
+      failLoad(caught);
     } finally {
       if (stillCurrent(token)) {
         setLoadingName(null);
@@ -780,6 +795,7 @@ export function RekordboxStick({
             clearSavedVolumeName();
             setHealthRoot(null);
             setHealth(null);
+            setError(null);
             refreshRememberedFlag();
             await prepareStickEject();
             await requestStickEject(name);
@@ -1019,6 +1035,7 @@ export function RekordboxStick({
                       clearSavedVolumeName();
                       setHealthRoot(null);
                       setHealth(null);
+                      setError(null);
                       refreshRememberedFlag();
                       await prepareStickEject();
                       await requestStickEject(name);
@@ -1032,7 +1049,11 @@ export function RekordboxStick({
           )}
           {volumeChooser}
         </div>
-        {notice && !live ? (
+        {stickShowErrorNotice({
+          live: Boolean(live),
+          hasHealth: Boolean(health),
+          kind: error?.kind ?? null,
+        }) ? (
           <div className="library-source-pane-body stick-import-body">
             <FieldNoticeView notice={notice} />
           </div>
