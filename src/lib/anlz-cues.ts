@@ -1,5 +1,5 @@
 import { beatTempo } from "./beatgrid";
-import { CUE_SLOT_COUNT, MEMORY_CUE_LIMIT, type MemoryCue, type TrackCue } from "@/lib/set";
+import { CUE_COLORS, CUE_SLOT_COUNT, MEMORY_CUE_LIMIT, type MemoryCue, type TrackCue } from "@/lib/set";
 
 /**
  * Hot cues and, on request, the beat-grid tag inside an existing Pioneer ANLZ
@@ -907,6 +907,23 @@ function pcobTag(cues: AnlzCue[]): Uint8Array {
   return tag;
 }
 
+/**
+ * Rekordbox palette index for each pad, the nearest hue to `CUE_COLORS`.
+ * Gold is 0x21 so pad D stays off the orange pad.
+ * A CDJ lights the pad from the RGB bytes after this index.
+ * Index 0, or a red byte left on its own, lights every set pad red.
+ */
+const HOT_CUE_COLOR_CODE = [0x13, 0x31, 0x04, 0x21, 0x3c, 0x32, 0x0c, 0x25] as const;
+
+function writeHotCueColor(view: DataView, slot: number): void {
+  const hex = CUE_COLORS[slot] ?? CUE_COLORS[0];
+  const at = 44 + NAME_BYTES;
+  view.setUint8(at, HOT_CUE_COLOR_CODE[slot] ?? HOT_CUE_COLOR_CODE[0]);
+  view.setUint8(at + 1, Number.parseInt(hex.slice(1, 3), 16));
+  view.setUint8(at + 2, Number.parseInt(hex.slice(3, 5), 16));
+  view.setUint8(at + 3, Number.parseInt(hex.slice(5, 7), 16));
+}
+
 function pcp2Entry(cue: AnlzCue): Uint8Array {
   const entry = new Uint8Array(PCP2_LEN);
   const view = new DataView(entry.buffer);
@@ -923,7 +940,7 @@ function pcp2Entry(cue: AnlzCue): Uint8Array {
   for (let i = 0; i < name.length; i += 1) {
     view.setUint16(44 + i * 2, name.charCodeAt(i), false);
   }
-  view.setUint16(60, 0xc4ff, false);
+  writeHotCueColor(view, cue.slot);
   return entry;
 }
 
