@@ -47,15 +47,29 @@ export function stickKeepOnLoadFail(hasHealth: boolean, hasLabel: boolean): bool
   return hasHealth && hasLabel;
 }
 
+/** “No export.pdb” from a folder that is not a mounted stick. */
+export function isAbsentStickMiss(error: unknown): boolean {
+  return (
+    error instanceof LocalizedError &&
+    (error.key === "exports.stickWrite.notFound" || error.key === "exports.stick.notFound")
+  );
+}
+
 /**
  * A ready stick already occupies the header. A leftover read/empty/blocked
  * notice would contradict “Loaded now”. noSets still belongs on that stick.
+ * A pdb-miss with no volume mounted is not a wrong folder — nothing is connected.
  */
 export function stickShowErrorNotice(input: {
   live: boolean;
   hasHealth: boolean;
   kind: "noSets" | "empty" | "blocked" | "read" | null;
+  /** No Pioneer volume is mounted. */
+  noVolume?: boolean;
+  /** The failure is a missing pdb, and the user did not just pick a folder. */
+  missedUnmountedStick?: boolean;
 }): boolean {
+  if (input.noVolume && input.missedUnmountedStick) return false;
   if (input.live || !input.kind) return false;
   if (input.hasHealth) return input.kind === "noSets";
   return true;

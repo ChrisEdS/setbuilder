@@ -14,6 +14,7 @@ import { rememberStickFiles } from "@/lib/stick-audio";
 import { requestPreviewPause } from "@/lib/preview-transport";
 import { formatDuration, trackCount } from "@/lib/set";
 import {
+  isAbsentStickMiss,
   isPickerBlocked,
   isStickEjecting,
   loadPersistedStickHandle,
@@ -373,6 +374,8 @@ export function RekordboxStick({
     onSetsRef.current?.(next);
   }
   const loadGen = useRef(0);
+  /** True only after the user picks a folder or files. A remembered handle is not a pick. */
+  const [folderPicked, setFolderPicked] = useState(false);
 
   function refreshRememberedFlag() {
     void loadPersistedStickHandle()
@@ -576,6 +579,7 @@ export function RekordboxStick({
 
   async function load(list: FileList | null) {
     const files = list ? Array.from(list) : [];
+    if (files.length) setFolderPicked(true);
     if (!files.length) {
       if (!stickKeepOnLoadFail(Boolean(healthRef.current), Boolean(labelRef.current))) {
         setError({ kind: "empty" });
@@ -687,6 +691,7 @@ export function RekordboxStick({
         setPhase("idle");
         return;
       }
+      setFolderPicked(true);
       setLoadingName(handle.name || null);
       setPhase("reading");
       await applyHandle(handle);
@@ -1055,6 +1060,8 @@ export function RekordboxStick({
           live: Boolean(live),
           hasHealth: Boolean(health),
           kind: error?.kind ?? null,
+          noVolume: !volumes || volumes.length === 0,
+          missedUnmountedStick: error?.kind === "read" && isAbsentStickMiss(error.error) && !folderPicked,
         }) ? (
           <div className="library-source-pane-body stick-import-body">
             <FieldNoticeView notice={notice} />

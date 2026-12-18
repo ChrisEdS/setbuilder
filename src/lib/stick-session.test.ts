@@ -6,10 +6,12 @@ import {
   isPickerCancel,
   pickerFailureKind,
   pickAndRememberStick,
+  isAbsentStickMiss,
   stickKeepOnLoadFail,
   stickPicker,
   stickShowErrorNotice,
 } from "./stick-session.ts";
+import { LocalizedError } from "./i18n/error.ts";
 
 test("hydrateStickMedia does not open files on a desktop volume name", async () => {
   let opened = 0;
@@ -65,6 +67,43 @@ test("a leftover pdb-miss notice stays off the ready stick", () => {
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "noSets" }), true);
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: false, kind: "read" }), true);
   assert.equal(stickShowErrorNotice({ live: true, hasHealth: false, kind: "read" }), false);
+});
+
+test("a pdb-miss stays hidden when no stick is mounted and the user did not pick a folder", () => {
+  const miss = new LocalizedError("exports.stickWrite.notFound");
+  assert.equal(isAbsentStickMiss(miss), true);
+  assert.equal(isAbsentStickMiss(new LocalizedError("exports.stick.notFound")), true);
+  assert.equal(isAbsentStickMiss(new Error("boom")), false);
+  assert.equal(
+    stickShowErrorNotice({
+      live: false,
+      hasHealth: false,
+      kind: "read",
+      noVolume: true,
+      missedUnmountedStick: true,
+    }),
+    false,
+  );
+  assert.equal(
+    stickShowErrorNotice({
+      live: false,
+      hasHealth: false,
+      kind: "read",
+      noVolume: true,
+      missedUnmountedStick: false,
+    }),
+    true,
+  );
+  assert.equal(
+    stickShowErrorNotice({
+      live: false,
+      hasHealth: false,
+      kind: "read",
+      noVolume: false,
+      missedUnmountedStick: true,
+    }),
+    true,
+  );
 });
 
 async function withPicker<T>(
