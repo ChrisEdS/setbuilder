@@ -6,7 +6,7 @@ import {
   PDB_PARSE_LIMIT,
 } from "@/lib/desktop-pdb-cache";
 import { requestT } from "@/lib/i18n/server";
-import { volumePath } from "@/lib/stick-eject";
+import { stickVolumeReadsPaused, volumePath } from "@/lib/stick-eject";
 import {
   abortAtomicWrite,
   appendAtomicWrite,
@@ -49,6 +49,9 @@ export async function GET(request: Request) {
   const t = requestT(request);
   if (!localRequest(request)) {
     return NextResponse.json({ error: t("api.setup.localOnly") }, { status: 403 });
+  }
+  if (stickVolumeReadsPaused()) {
+    return NextResponse.json({ error: t("api.volume.failed") }, { status: 409 });
   }
   const url = new URL(request.url);
   const abs = resolvePioneerFile(url.searchParams.get("name") ?? "", url.searchParams.get("path") ?? "");
@@ -101,6 +104,9 @@ export async function PUT(request: Request) {
   if (!localRequest(request)) {
     return NextResponse.json({ error: t("api.setup.localOnly") }, { status: 403 });
   }
+  if (stickVolumeReadsPaused()) {
+    return NextResponse.json({ error: t("api.volume.failed") }, { status: 409 });
+  }
   const url = new URL(request.url);
   if (url.searchParams.get("op") !== "chunk") {
     return NextResponse.json({ error: t("api.volume.badPath") }, { status: 400 });
@@ -132,6 +138,9 @@ export async function POST(request: Request) {
   const t = requestT(request);
   if (!localRequest(request)) {
     return NextResponse.json({ error: t("api.setup.localOnly") }, { status: 403 });
+  }
+  if (stickVolumeReadsPaused()) {
+    return NextResponse.json({ error: t("api.volume.failed") }, { status: 409 });
   }
   const body = (await request.json().catch(() => null)) as VolumeBody | null;
   const op = body?.op ?? "";

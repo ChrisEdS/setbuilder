@@ -6,6 +6,7 @@
 import { findStickDatabase } from "@/lib/rekordbox-stick-write";
 import { probeRememberedStickByte } from "@/lib/stick-audio";
 import {
+  isStickEjecting,
   loadPersistedStickHandle,
   stickPermission,
   type PersistableDir,
@@ -29,6 +30,9 @@ async function probeHandle(root: PersistableDir): Promise<boolean> {
  * `idle` = no handle and no remembered files (nothing to reconnect).
  */
 export async function probeStickAlive(samplePath?: string): Promise<StickAliveState> {
+  // An eject already explains the missing stick. Touching it now makes the
+  // unmount look like a pull (“Disk Not Ejected Properly”).
+  if (isStickEjecting()) return "idle";
   const handle = await loadPersistedStickHandle().catch(() => null);
   if (handle) {
     if (await probeHandle(handle)) return "alive";

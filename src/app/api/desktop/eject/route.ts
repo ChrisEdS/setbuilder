@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { NextResponse } from "next/server";
 import { requestT } from "@/lib/i18n/server";
-import { ejectCommand, isPioneerVolume, runEject, volumePath } from "@/lib/stick-eject";
+import {
+  ejectCommand,
+  isPioneerVolume,
+  runEject,
+  setStickVolumeReadsPaused,
+  volumePath,
+} from "@/lib/stick-eject";
 
 function localRequest(request: Request): boolean {
   const host = request.headers.get("host") ?? "";
@@ -28,6 +34,7 @@ export async function POST(request: Request) {
   if (!ejectCommand(process.platform, path)) {
     return NextResponse.json({ error: t("api.eject.unsupported"), ejected: false }, { status: 400 });
   }
+  setStickVolumeReadsPaused(true);
   try {
     await runEject(path);
     if (existsSync(path)) {
@@ -35,8 +42,10 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ejected: true });
   } catch {
-    // Force-unmount may leave the volume gone even when the final eject command erred.
+    // A clean unmount can remove the mount before the disk eject returns.
     if (!existsSync(path)) return NextResponse.json({ ejected: true });
     return NextResponse.json({ error: t("api.eject.failed"), ejected: false }, { status: 500 });
+  } finally {
+    setStickVolumeReadsPaused(false);
   }
 }

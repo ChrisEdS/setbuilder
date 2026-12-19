@@ -117,6 +117,31 @@ test("hot cues round-trip at an exact millisecond and leave memory cues alone", 
   assert.equal(memoryBefore[0], written.bytes[0]);
 });
 
+test("hot cue pads keep their own colors instead of all lighting red", () => {
+  const written = writeAnlzHotCues(
+    pmai([emptyTag("PCO2", 20, 1)]),
+    Array.from({ length: 8 }, (_, slot) => ({ slot, timeMs: 1_000 + slot, name: "Cue" })),
+  );
+  assert.equal(written.wrote, true);
+  const colors: number[][] = [];
+  const view = new DataView(written.bytes.buffer, written.bytes.byteOffset, written.bytes.byteLength);
+  for (let offset = 0; offset + 64 <= written.bytes.length; offset += 1) {
+    if (String.fromCharCode(...written.bytes.subarray(offset, offset + 4)) !== "PCP2") continue;
+    const slot = view.getUint32(offset + 12, false) - 1;
+    colors[slot] = [...written.bytes.subarray(offset + 60, offset + 64)];
+  }
+  assert.deepEqual(colors, [
+    [0x13, 0x3d, 0xd6, 0x8c],
+    [0x31, 0xf4, 0x72, 0xb6],
+    [0x04, 0x60, 0xa5, 0xfa],
+    [0x21, 0xfb, 0xbf, 0x24],
+    [0x3c, 0xa7, 0x8b, 0xfa],
+    [0x32, 0xfb, 0x71, 0x85],
+    [0x0c, 0x2d, 0xd4, 0xbf],
+    [0x25, 0xf9, 0x73, 0x16],
+  ]);
+});
+
 test("the analysis path is the link to the track, not the database id", () => {
   const path = "/Contents/Bless You/Gotta Move/Bless You - Gotta Move.mp3";
   const encoded = new Uint8Array(path.length * 2);

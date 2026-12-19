@@ -1296,6 +1296,7 @@ function PreviewDock({
 
   useEffect(() => {
     function onStickWillEject() {
+      hadStickSrc.current = false;
       const audio = audioRef.current;
       if (audio) {
         audio.pause();
@@ -1304,7 +1305,6 @@ function PreviewDock({
       }
       setPlaying(false);
       setSrc(null);
-      hadStickSrc.current = false;
     }
     window.addEventListener("setbuilder-stick-will-eject", onStickWillEject);
     return () => window.removeEventListener("setbuilder-stick-will-eject", onStickWillEject);

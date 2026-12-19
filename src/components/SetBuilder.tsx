@@ -88,6 +88,7 @@ import { preloadStickAnalysisIndex } from "@/lib/stick-cues";
 import {
   getStickHandleEpoch,
   hydrateStickMedia,
+  isStickEjecting,
   loadPersistedStickHandle,
   pickAndRememberStick,
   readStickFromHandle,
@@ -2201,8 +2202,10 @@ export function SetBuilder() {
   }
 
   const stickLostQuietUntil = useRef(0);
+  const stickEjectQuiet = useRef(false);
 
   function reportStickLost(fromPreview: boolean) {
+    if (stickEjectQuiet.current || isStickEjecting()) return;
     if (stickLostOpenRef.current) return;
     if (!stickReady && stickFileCount() === 0) return;
     // Cold start / leftover File handles: not a mid-session drop.
@@ -2217,6 +2220,7 @@ export function SetBuilder() {
   }
 
   function afterStickRestored() {
+    stickEjectQuiet.current = false;
     stickSeenAliveThisSession.current = true;
     stickGoneStreak.current = 0;
     setStickReady(true);
@@ -2310,13 +2314,24 @@ export function SetBuilder() {
   }
 
   useEffect(() => {
+    function onWillEject() {
+      stickEjectQuiet.current = true;
+      stickSeenAliveThisSession.current = false;
+      stickGoneStreak.current = 0;
+      setStickLostOpen(false);
+      setStickReady(false);
+    }
     function onStickReleased() {
       setStickReady(false);
       stickGoneStreak.current = 0;
       stickSeenAliveThisSession.current = false;
     }
+    window.addEventListener("setbuilder-stick-will-eject", onWillEject);
     window.addEventListener("setbuilder-stick-released", onStickReleased);
-    return () => window.removeEventListener("setbuilder-stick-released", onStickReleased);
+    return () => {
+      window.removeEventListener("setbuilder-stick-will-eject", onWillEject);
+      window.removeEventListener("setbuilder-stick-released", onStickReleased);
+    };
   }, []);
 
   useEffect(() => {
@@ -2334,6 +2349,7 @@ export function SetBuilder() {
       const state = await probeStickAlive(samplePath);
       if (cancelled || stickLostOpenRef.current) return;
       if (state === "alive") {
+        stickEjectQuiet.current = false;
         stickSeenAliveThisSession.current = true;
         stickGoneStreak.current = 0;
         return;
@@ -4768,6 +4784,9 @@ export function SetBuilder() {
                 checks={pendingChecks}
                 onClose={() => setPendingTake(null)}
                 onContinue={confirmTake}
+                continueLabel={
+                  pendingTake === "stick" ? t("builder.ready.continueStick") : undefined
+                }
                 onReselectStick={reselectStickForGigReady}
                 onReselectStickFiles={reselectStickFilesForGigReady}
               />

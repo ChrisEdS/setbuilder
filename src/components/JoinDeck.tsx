@@ -973,10 +973,30 @@ export function JoinDeck({
 
   useEffect(() => {
     const out = outRef.current;
-    if (!out || !outgoingSrc) return;
+    if (!out) return;
+    if (!outgoingSrc) {
+      out.pause();
+      out.removeAttribute("src");
+      out.load();
+      return;
+    }
     out.src = outgoingSrc;
     out.load();
   }, [outgoingSrc]);
+
+  useEffect(() => {
+    function onStickWillEject() {
+      for (const node of [outRef.current, inRef.current]) {
+        if (!node) continue;
+        node.pause();
+        node.removeAttribute("src");
+        node.load();
+      }
+      setIncomingSrc(null);
+    }
+    window.addEventListener("setbuilder-stick-will-eject", onStickWillEject);
+    return () => window.removeEventListener("setbuilder-stick-will-eject", onStickWillEject);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

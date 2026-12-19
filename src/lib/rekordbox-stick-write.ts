@@ -377,6 +377,12 @@ export type StickPlan = {
   skippedPerformance: boolean;
   /** Both playlists are already on the stick. */
   alreadyOnStick: boolean;
+  /** Performance playlist name already exists on the stick. */
+  playlistExists: boolean;
+  /** Existing performance playlist has the same track ids in the same order. */
+  playlistMatches: boolean;
+  /** Track count of the existing performance playlist, else 0. */
+  existingTrackCount: number;
   /** Missing tracks that look like a title on this stick. */
   suggestions: StickSuggestion[];
   /** Set when the database cannot take the playlist; nothing is written then. */
@@ -390,6 +396,10 @@ export { stickAlternativesPlaylistName, stickPlaylistName };
 async function readBytes(handle: FileLike): Promise<ArrayBuffer> {
   const buffer = await (await handle.getFile()).arrayBuffer();
   return buffer.slice(0);
+}
+
+function sameTrackIds(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
 function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
@@ -506,6 +516,14 @@ export async function planStickWrite(
   const library = parseRekordboxPdb(original.slice(0));
   const staged = stageStickWrite(original, library, tracks, title, alternativesLabel);
   await pruneStickBackups(root).catch(() => undefined);
+  const existingName = existingStickPlaylistName(library.playlists, title);
+  const existing = existingName
+    ? library.playlists.find((item) => item.kind === "playlist" && item.name === existingName)
+    : undefined;
+  const playlistExists = Boolean(existing);
+  const playlistMatches = Boolean(
+    existing && sameTrackIds(existing.trackIds, staged.perfMatch.trackIds),
+  );
   return {
     location,
     library,
@@ -513,10 +531,13 @@ export async function planStickWrite(
     performanceCount: staged.perfMatch.trackIds.length,
     alternativesCount: staged.altMatch.trackIds.length,
     alternativesMissing: staged.altMatch.missing.length,
-    playlistName: staged.playlistName,
+    playlistName: existingName ?? staged.playlistName,
     alternativesName: staged.alternativesName,
     skippedPerformance: staged.skippedPerformance,
     alreadyOnStick: staged.alreadyOnStick,
+    playlistExists,
+    playlistMatches,
+    existingTrackCount: existing?.trackIds.length ?? 0,
     suggestions: suggestStickMatches(staged.perfMatch.missing, library),
     refusal: staged.refusal,
     hasLibraryDb: location.hasLibraryDb,
@@ -928,6 +949,7 @@ export async function rewriteSetToStick(
   tracks: Wanted[],
   title: string,
   now: Date = new Date(),
+  alternativesLabel = "Alternativen",
 ): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
@@ -942,8 +964,9 @@ export async function rewriteSetToStick(
       "Die bestehende Playlist konnte nicht eindeutig gefunden werden. Es wurde nichts verändert.",
     );
   }
-  const { performance } = splitForStick(tracks);
+  const { performance, alternatives } = splitForStick(tracks);
   const match = matchSetToStick(performance, library);
+  const altMatch = matchSetToStick(alternatives, library);
   if (!match.trackIds.length) {
     throw stickError(
       "exports.stickWrite.noneOnStick",
@@ -963,21 +986,79 @@ export async function rewriteSetToStick(
     trackIds: match.trackIds,
   });
 
-  const lists = [{ name: playlist.name, ids: match.trackIds }];
+  let planned = result.buffer;
+  let alternativesName = existingAlternativesPlaylistName(library.playlists, title);
+  let altAllocated = 0;
+  let altAdded: AddPlaylistResult | null = null;
+  let altReplacedId: number | null = null;
+
+  if (altMatch.trackIds.length) {
+    if (alternativesName) {
+      const altPlaylist = library.playlists.filter(
+        (item) => item.kind === "playlist" && item.name === alternativesName,
+      );
+      if (altPlaylist.length === 1) {
+        const altResult = replacePlaylistInPdb(planned, {
+          playlistId: altPlaylist[0].id,
+          trackIds: altMatch.trackIds,
+        });
+        verifyPdbReplacement(planned, altResult.buffer, {
+          playlistId: altPlaylist[0].id,
+          name: altPlaylist[0].name,
+          trackIds: altMatch.trackIds,
+        });
+        planned = altResult.buffer;
+        altAllocated = altResult.allocated.length;
+        altReplacedId = altPlaylist[0].id;
+      }
+    } else {
+      altAdded = addPlaylistToPdb(planned, {
+        name: stickAlternativesPlaylistName(title, alternativesLabel),
+        trackIds: altMatch.trackIds,
+      });
+      planned = altAdded.buffer;
+      alternativesName = altAdded.name;
+      altAllocated = altAdded.allocated.length;
+    }
+  }
+
+  const lists = [
+    { name: playlist.name, ids: match.trackIds },
+    ...(altMatch.trackIds.length && alternativesName
+      ? [{ name: alternativesName, ids: altMatch.trackIds }]
+      : []),
+  ];
   const stagedLibrary = await stagePlayerLibrary(location.dir, library, lists, now);
+  const libraryCount = lists.reduce((sum, list) => sum + list.ids.length, 0);
 
   const { backupName } = await commitStickPdb({
     root,
     location,
     original,
-    planned: result.buffer,
+    planned,
     now,
     verify: (written) => {
-      verifyPdbReplacement(original, written, {
-        playlistId: playlist.id,
-        name: playlist.name,
-        trackIds: match.trackIds,
-      });
+      if (altAdded) {
+        verifyPdbUpdate(result.buffer, written, {
+          playlistId: altAdded.playlistId,
+          name: altAdded.name,
+          trackIds: altMatch.trackIds,
+          changedPages: altAdded.changedPages,
+          allocated: altAdded.allocated,
+        });
+      } else if (altReplacedId != null && alternativesName) {
+        verifyPdbReplacement(result.buffer, written, {
+          playlistId: altReplacedId,
+          name: alternativesName,
+          trackIds: altMatch.trackIds,
+        });
+      } else {
+        verifyPdbReplacement(original, written, {
+          playlistId: playlist.id,
+          name: playlist.name,
+          trackIds: match.trackIds,
+        });
+      }
     },
   });
   let libraryState: Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">;
@@ -987,21 +1068,22 @@ export async function rewriteSetToStick(
     await restoreOriginal(location.file, original);
     throw error;
   }
-  if (libraryState.library === "written" && libraryState.libraryTrackCount !== match.trackIds.length) {
+  if (libraryState.library === "written" && libraryState.libraryTrackCount !== libraryCount) {
     if (stagedLibrary.kind === "planned") {
       await restoreOriginal(stagedLibrary.handle, stagedLibrary.original).catch(() => undefined);
     }
     await restoreOriginal(location.file, original);
     throw libraryUnwritable();
   }
-  const alternativesName = existingAlternativesPlaylistName(library.playlists, title);
   return {
     playlistName: playlist.name,
     alternativesName,
     trackCount: match.trackIds.length,
-    alternativesCount: playlistTrackCount(library, alternativesName),
+    alternativesCount: altMatch.trackIds.length
+      ? altMatch.trackIds.length
+      : playlistTrackCount(library, alternativesName),
     backupName,
-    newPages: result.allocated.length,
+    newPages: result.allocated.length + altAllocated,
     ...libraryState,
   };
 }
