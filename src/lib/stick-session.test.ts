@@ -8,6 +8,7 @@ import {
   pickAndRememberStick,
   isAbsentStickMiss,
   stickKeepOnLoadFail,
+  stickLostShowError,
   stickPicker,
   stickShowErrorNotice,
 } from "./stick-session.ts";
@@ -74,6 +75,8 @@ test("a pdb-miss stays hidden when no stick is mounted and the user did not pick
   assert.equal(isAbsentStickMiss(miss), true);
   assert.equal(isAbsentStickMiss(new LocalizedError("exports.stick.notFound")), true);
   assert.equal(isAbsentStickMiss(new Error("boom")), false);
+  assert.equal(stickLostShowError(miss), false);
+  assert.equal(stickLostShowError(new Error("boom")), true);
   assert.equal(
     stickShowErrorNotice({
       live: false,
