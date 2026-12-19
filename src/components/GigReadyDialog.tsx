@@ -12,6 +12,7 @@ export function GigReadyDialog({
   checks,
   onClose,
   onContinue,
+  continueLabel,
   onReselectStick,
   onReselectStickFiles,
 }: {
@@ -19,6 +20,8 @@ export function GigReadyDialog({
   checks: GigCheck[];
   onClose: () => void;
   onContinue: () => void;
+  /** Overrides the continue button (stick write uses “Weiter zum Stick”). */
+  continueLabel?: string;
   /** Same folder pick + rememberStickFiles path as stick load / reload. */
   onReselectStick?: () => Promise<void>;
   /** Fallback when showDirectoryPicker is unavailable. */
@@ -171,7 +174,7 @@ export function GigReadyDialog({
         ) : null}
         {blocked ? null : (
           <button type="button" className="btn primary" onClick={onContinue} disabled={busy}>
-            {t("builder.ready.continue")}
+            {continueLabel ?? t("builder.ready.continue")}
           </button>
         )}
       </div>

@@ -53,6 +53,7 @@ const de = {
   "builder.ready.nextOk":
     "Der Stick ist bereit. Nächster Schritt: mitnehmen — auswerfen und am echten Player hören, bevor der Gig beginnt.",
   "builder.ready.continue": "Mitnehmen",
+  "builder.ready.continueStick": "Weiter zum Stick",
   "builder.ready.close": "Zurück",
   "builder.ready.block": "Hält diese Aktion auf",
   "builder.ready.filesBlock": "{count} Titel ohne Datei in dieser Sitzung. Zum Schreiben den Stick-Ordner erneut wählen.",
@@ -981,6 +982,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.ready.nextOk":
     "The stick is ready. Next: take it with you — eject, then hear it on a real player before the gig.",
   "builder.ready.continue": "Take it",
+  "builder.ready.continueStick": "Continue to stick",
   "builder.ready.close": "Back",
   "builder.ready.block": "Stops this action",
   "builder.ready.filesBlock": "{count} tracks have no file in this session. Choose the stick folder again to write.",

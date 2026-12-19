@@ -7809,11 +7809,18 @@ dialog.stick-dialog h2 {
   flex: none;
 }
 
-dialog.stick-dialog .stick-write-copy {
+dialog.stick-dialog .stick-write-copy,
+dialog.stick-dialog .stick-confirm {
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
   margin: 0 0 1.05rem;
+}
+
+dialog.stick-dialog .stick-confirm p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 dialog.stick-dialog .stick-write-copy p,
@@ -7917,6 +7924,14 @@ dialog.stick-dialog .stick-actions {
 dialog.stick-dialog .stick-actions .btn {
   min-height: 2.4rem;
   padding-inline: 1rem;
+}
+
+dialog.stick-dialog .stick-if-wrong {
+  margin-top: 0.35rem;
+}
+
+dialog.stick-dialog .stick-if-wrong .btn.ghost {
+  margin-top: 0.55rem;
 }
 
 @media (max-width: 560px) {

@@ -32,13 +32,34 @@ import {
   stickPicker,
 } from "@/lib/stick-session";
 
+type ConfirmAction = "rewrite" | "restore" | "restoreLibrary";
+
 type Step =
   | { kind: "idle" }
   | { kind: "busy"; label: "reading" | "writing" | "restoring" }
   | { kind: "planned"; plan: StickPlan }
+  | {
+      kind: "confirm";
+      action: ConfirmAction;
+      plan: StickPlan | null;
+      done?: { result: StickWriteDone; sidecars: string[] };
+    }
   | { kind: "done"; result: StickWriteDone; sidecars: string[] }
   | { kind: "restored"; backup: string }
   | { kind: "error"; text: string };
+
+type WriteJob = "write" | "update" | "matches" | "altsOnly" | "blocked" | "none";
+
+function writeJob(plan: StickPlan): WriteJob {
+  if (plan.refusal) return "blocked";
+  if (!plan.performanceCount && !plan.alternativesCount) return "none";
+  if (plan.playlistExists && plan.playlistMatches) {
+    if (plan.skippedPerformance && plan.alternativesName && !plan.alreadyOnStick) return "altsOnly";
+    return "matches";
+  }
+  if (plan.playlistExists) return "update";
+  return "write";
+}
 
 function withHints(tracks: SetTrack[], hints: Record<string, number>) {
   return tracks.map((track) => ({ ...track, stickId: hints[track.id] }));
@@ -192,7 +213,6 @@ export function StickWriteDialog({
 
   async function restore() {
     if (!root.current) return;
-    if (!window.confirm(t("library.stickWrite.restoreConfirm"))) return;
     setStep({ kind: "busy", label: "restoring" });
     try {
       setStep({ kind: "restored", backup: await restoreLatestBackup(root.current) });
@@ -213,13 +233,29 @@ export function StickWriteDialog({
     }
   }
 
-  async function rewrite() {
-    if (!window.confirm(t("library.stickWrite.rewriteConfirm"))) return;
-    await finishWrite(rewriteSetToStick);
+  function askConfirm(
+    action: ConfirmAction,
+    plan: StickPlan | null,
+    done?: { result: StickWriteDone; sidecars: string[] },
+  ) {
+    setStep({ kind: "confirm", action, plan, done });
+  }
+
+  function leaveConfirm() {
+    if (step.kind !== "confirm") return;
+    if (step.done) setStep({ kind: "done", result: step.done.result, sidecars: step.done.sidecars });
+    else if (step.plan) setStep({ kind: "planned", plan: step.plan });
+  }
+
+  async function runConfirm(action: ConfirmAction) {
+    if (action === "rewrite") await finishWrite(rewriteSetToStick);
+    else if (action === "restore") await restore();
+    else await restoreLibrary();
   }
 
   const busy = step.kind === "busy";
-  const plan = step.kind === "planned" ? step.plan : null;
+  const plan = step.kind === "planned" || step.kind === "confirm" ? step.plan : null;
+  const job = plan ? writeJob(plan) : null;
   const missing = plan?.match.missing ?? [];
   const suggestions = plan?.suggestions ?? [];
   const setTotal = (plan?.match.matched.length ?? 0) + missing.length;
@@ -231,8 +267,21 @@ export function StickWriteDialog({
           item.track.artists.join() === track.artists.join(),
       ),
   );
-  /** Playlist already on stick + green health → leave to player; Update is optional. */
-  const readyToLeave = Boolean(plan?.alreadyOnStick && health?.verdict === "ready");
+  const healthReady = health?.verdict === "ready";
+  const deferHealthPrimary = healthReady || job === "blocked";
+
+  function dialogTitle(): string {
+    if (step.kind === "done") return t("library.stickWrite.doneTitle");
+    if (step.kind === "restored") return t("library.stickWrite.restoreTitle");
+    if (step.kind === "confirm") {
+      if (step.action === "rewrite") return t("library.stickWrite.titleUpdate");
+      if (step.action === "restore") return t("library.stickWrite.restoreTitle");
+      return t("library.stickWrite.restoreLibraryTitle");
+    }
+    if (job === "update") return t("library.stickWrite.titleUpdate");
+    if (job === "matches") return t("library.stickWrite.titleAlready");
+    return t("library.stickWrite.title");
+  }
   const healthHandlers = {
     onRecheck: () => void refreshHealth(),
     onPrepare: async (report?: StickPrepareReporter) => {
@@ -266,7 +315,7 @@ export function StickWriteDialog({
         if (busy || ejecting) event.preventDefault();
       }}
     >
-      <h2 id="stick-dialog-title">{t("library.stickWrite.title")}</h2>
+      <h2 id="stick-dialog-title">{dialogTitle()}</h2>
 
       {!canPick ? <p className="stick-warn">{t("library.stickWrite.unsupported")}</p> : null}
 
@@ -304,7 +353,51 @@ export function StickWriteDialog({
         </p>
       ) : null}
 
-      {plan ? (
+      {step.kind === "confirm" ? (
+        <>
+          <div className="stick-confirm">
+            <p className="modal-status">
+              {step.action === "rewrite"
+                ? t("library.stickWrite.rewriteConfirm")
+                : step.action === "restore"
+                  ? t("library.stickWrite.restoreConfirm")
+                  : t("library.stickWrite.restoreLibraryConfirm")}
+            </p>
+            {step.action === "rewrite" && step.plan && writeJob(step.plan) === "update" ? (
+              <p className="modal-next stick-write-next">
+                {step.plan.performanceCount === step.plan.existingTrackCount
+                  ? t("library.stickWrite.willUpdateSameCount")
+                  : t("library.stickWrite.willUpdate", {
+                      count: step.plan.performanceCount,
+                      existing: step.plan.existingTrackCount,
+                    })}
+              </p>
+            ) : null}
+          </div>
+          <div className="stick-actions">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={leaveConfirm}
+            >
+              {t("library.stickWrite.back")}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void runConfirm(step.action)}
+            >
+              {step.action === "rewrite"
+                ? t("library.stickWrite.rewritePrimary")
+                : step.action === "restore"
+                  ? t("library.stickWrite.restore")
+                  : t("library.stickWrite.restoreLibraryAction")}
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {step.kind === "planned" && plan ? (
         <>
           <div className="stick-write-copy">
             {setTotal ? (
@@ -403,7 +496,7 @@ export function StickWriteDialog({
                   <p className="modal-info stick-hint">{t("exports.stickWrite.noBackup")}</p>
                 ) : null}
               </>
-            ) : plan.alreadyOnStick ? (
+            ) : job === "matches" ? (
               <>
                 <p className="modal-status stick-write-status">
                   {t("library.stickWrite.alreadyThere", { name: plan.playlistName })}
@@ -412,11 +505,27 @@ export function StickWriteDialog({
                   <p className="modal-next stick-write-next" role="status">
                     {t("library.stickWrite.ejected")}
                   </p>
-                ) : readyToLeave ? (
+                ) : (
                   <p className="modal-next stick-write-next">{t("library.stickWrite.nextReady")}</p>
-                ) : null}
+                )}
                 {!ejected ? (
                   <p className="modal-info stick-hint">{t("library.stickWrite.rewriteHint")}</p>
+                ) : null}
+              </>
+            ) : job === "update" ? (
+              <>
+                <p className="modal-next stick-write-next">
+                  {plan.performanceCount === plan.existingTrackCount
+                    ? t("library.stickWrite.willUpdateSameCount")
+                    : t("library.stickWrite.willUpdate", {
+                        count: plan.performanceCount,
+                        existing: plan.existingTrackCount,
+                      })}
+                </p>
+                {plan.alternativesName ? (
+                  <p className="modal-info stick-hint">
+                    {t("library.stickWrite.willWriteAlts", { name: plan.alternativesName })}
+                  </p>
                 ) : null}
               </>
             ) : plan.skippedPerformance && plan.alternativesName ? (
@@ -449,8 +558,9 @@ export function StickWriteDialog({
               canFix
               // Never lead with Eject while planning/writing — only the footer after write.
               deprioritizeEject
-              deferPrimaryAction={readyToLeave}
+              deferPrimaryAction={deferHealthPrimary}
               {...healthHandlers}
+              onRepair={health.verdict === "ready" ? undefined : healthHandlers.onRepair}
             />
           ) : null}
           {ejectFailed ? (
@@ -475,34 +585,35 @@ export function StickWriteDialog({
                 <button type="button" className="btn ghost" onClick={onClose} disabled={ejecting}>
                   {t("library.stickWrite.cancel")}
                 </button>
-                {plan.refusal ? (
+                {job === "blocked" ? (
                   <>
                     {health?.libraryAside ? (
                       <button
                         type="button"
                         className="btn ghost"
-                        onClick={() => void restoreLibrary()}
+                        onClick={() => askConfirm("restoreLibrary", plan)}
                         disabled={ejecting}
                       >
-                        {t("library.stickHealth.fix.restore")}
+                        {t("library.stickWrite.restoreLibraryAction")}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => void restore()}
-                      disabled={ejecting || !backupName}
-                      title={!backupName ? t("exports.stickWrite.noBackup") : undefined}
-                    >
-                      {t("library.stickWrite.restore")}
-                    </button>
+                    {backupName ? (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => askConfirm("restore", plan)}
+                        disabled={ejecting}
+                      >
+                        {t("library.stickWrite.restore")}
+                      </button>
+                    ) : null}
                   </>
-                ) : readyToLeave ? (
+                ) : job === "matches" ? (
                   <>
                     <button
                       type="button"
                       className="btn ghost"
-                      onClick={() => void rewrite()}
+                      onClick={() => askConfirm("rewrite", plan)}
                       disabled={ejecting}
                     >
                       {t("library.stickWrite.rewrite")}
@@ -518,14 +629,14 @@ export function StickWriteDialog({
                         : t("library.stickWrite.eject")}
                     </button>
                   </>
-                ) : plan.alreadyOnStick ? (
+                ) : job === "update" ? (
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => void rewrite()}
+                    onClick={() => askConfirm("rewrite", plan)}
                     disabled={ejecting}
                   >
-                    {t("library.stickWrite.rewrite")}
+                    {t("library.stickWrite.rewritePrimary")}
                   </button>
                 ) : (
                   <button
@@ -562,8 +673,8 @@ export function StickWriteDialog({
                     })
                   : t("library.stickWrite.noneFound")}
             </p>
-            <details className="stick-safety-fold">
-              <summary>{t("library.stickWrite.safetyMore")}</summary>
+            <details className="stick-safety-fold stick-if-wrong">
+              <summary>{t("library.stickWrite.ifSomethingWentWrong")}</summary>
               <p className="stick-safety modal-info">{t("library.stickWrite.safetyDetails")}</p>
               <p className="modal-info">{t("library.stickWrite.introInfo")}</p>
               <p className="modal-info">
@@ -601,7 +712,12 @@ export function StickWriteDialog({
                 <button
                   type="button"
                   className="btn ghost"
-                  onClick={() => void restore()}
+                  onClick={() =>
+                    askConfirm("restore", null, {
+                      result: step.result,
+                      sidecars: step.sidecars,
+                    })
+                  }
                   disabled={ejecting}
                 >
                   {t("library.stickWrite.restore")}
@@ -637,7 +753,7 @@ export function StickWriteDialog({
                   onClick={onClose}
                   disabled={ejecting}
                 >
-                  {t("library.stickWrite.cancel")}
+                  {t("library.stickWrite.close")}
                 </button>
                 <button
                   type="button"

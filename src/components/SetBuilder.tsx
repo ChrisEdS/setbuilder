@@ -4784,6 +4784,9 @@ export function SetBuilder() {
                 checks={pendingChecks}
                 onClose={() => setPendingTake(null)}
                 onContinue={confirmTake}
+                continueLabel={
+                  pendingTake === "stick" ? t("builder.ready.continueStick") : undefined
+                }
                 onReselectStick={reselectStickForGigReady}
                 onReselectStickFiles={reselectStickFilesForGigReady}
               />

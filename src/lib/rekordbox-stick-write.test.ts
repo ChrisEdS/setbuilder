@@ -287,8 +287,34 @@ test("the preview writes nothing", async () => {
   assert.equal(plan.refusal, null);
   assert.equal(plan.match.trackIds.length, 2);
   assert.equal(plan.playlistName, "SETBUILDER - Friday");
+  assert.equal(plan.playlistExists, false);
+  assert.equal(plan.playlistMatches, false);
+  assert.equal(plan.existingTrackCount, 0);
   assert.deepEqual(db.data, before);
   assert.equal(root.dirs.has(BACKUP_DIR), false);
+});
+
+test("same playlist name with different tracks is an update, not already on the stick", async () => {
+  const { root } = stick();
+  await writeSetToStick(
+    root,
+    [{ name: "Night Drive", artists: ["Ada"], filePath: "/Night Drive.mp3" }],
+    "Friday",
+    new Date(2026, 9, 14, 1, 0, 0),
+  );
+  const plan = await planStickWrite(root, tracks, "Friday");
+  assert.equal(plan.alreadyOnStick, true);
+  assert.equal(plan.playlistExists, true);
+  assert.equal(plan.playlistMatches, false);
+  assert.equal(plan.existingTrackCount, 1);
+  assert.equal(plan.performanceCount, 2);
+  assert.equal(
+    translate("de", "library.stickWrite.willUpdate", {
+      count: plan.performanceCount,
+      existing: plan.existingTrackCount,
+    }),
+    "2 statt 1 Titel.",
+  );
 });
 
 test("writes the playlist, keeps a verified backup and leaves the rest alone", async () => {
@@ -648,6 +674,39 @@ test("updating a set changes its entries and preserves unrelated current databas
   const backup = root.dirs.get(BACKUP_DIR)?.files.get(done.backupName);
   assert.deepEqual(backup?.data, currentBytes);
   assert.equal(after.playlists.filter((item) => item.name === "SETBUILDER - Friday").length, 1);
+});
+
+test("rewrite also replaces the alternatives playlist when the set has Plan B", async () => {
+  const { root, db } = stick();
+  await writeSetToStick(
+    root,
+    [{ name: "Night Drive", artists: ["Ada"], filePath: "/Night Drive.mp3" }],
+    "Friday",
+    new Date(2026, 9, 14, 3, 12, 0),
+  );
+  const withAlts = [
+    { name: "Night Drive", artists: ["Ada"], filePath: "/Night Drive.mp3", role: "groove" as const },
+    { name: "Morning Light", artists: ["Ada"], filePath: "", role: "safety" as const },
+  ];
+  const done = await rewriteSetToStick(
+    root,
+    withAlts,
+    "Friday",
+    new Date(2026, 9, 14, 3, 13, 0),
+    "Alternativen",
+  );
+  assert.equal(done.playlistName, "SETBUILDER - Friday");
+  assert.equal(done.alternativesName, "SETBUILDER - Friday Alternativen");
+  assert.equal(done.alternativesCount, 1);
+  const after = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer);
+  assert.deepEqual(after.playlists.find((item) => item.name === "SETBUILDER - Friday")?.trackIds, [7]);
+  assert.deepEqual(
+    after.playlists.find((item) => item.name === "SETBUILDER - Friday Alternativen")?.trackIds,
+    [8],
+  );
+  const plan = await planStickWrite(root, withAlts, "Friday", "Alternativen");
+  assert.equal(plan.playlistExists, true);
+  assert.equal(plan.playlistMatches, true);
 });
 
 test("a failed targeted rewrite restores the immediate current bytes", async () => {
