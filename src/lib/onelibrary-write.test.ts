@@ -4,6 +4,7 @@ import {
   applyOneLibraryPlaylists,
   decryptOneLibrary,
   encryptOneLibrary,
+  removeOneLibraryPlaylists,
   updateOneLibrary,
 } from "./onelibrary-write.ts";
 
@@ -315,6 +316,123 @@ async function reservedDeviceLibrary(): Promise<Uint8Array> {
   db.close();
   return bytes;
 }
+
+test("a new playlist stays at the root when the first row is a folder", async () => {
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs({
+    locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
+  });
+  const sourceDb = new SQL.Database();
+  sourceDb.run(`CREATE TABLE content (content_id INTEGER PRIMARY KEY, path TEXT)`);
+  sourceDb.run(`CREATE TABLE playlist (
+    playlist_id INTEGER PRIMARY KEY,
+    sequenceNo INTEGER,
+    name TEXT,
+    image_id INTEGER,
+    attribute INTEGER,
+    playlist_id_parent INTEGER,
+    uuid TEXT,
+    keep_flag INTEGER
+  )`);
+  sourceDb.run(`CREATE TABLE playlist_content (
+    playlist_id INTEGER,
+    content_id INTEGER,
+    sequenceNo INTEGER,
+    keep_flag INTEGER
+  )`);
+  sourceDb.run("INSERT INTO content (content_id, path) VALUES (10, '/Contents/Night Drive.mp3')");
+  sourceDb.run(
+    "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent, uuid, keep_flag) VALUES (1, 1, 'Sets', 4, 1, 0, 'folder-uuid', 7)",
+  );
+  sourceDb.run(
+    "INSERT INTO playlist (playlist_id, sequenceNo, name, image_id, attribute, playlist_id_parent, uuid, keep_flag) VALUES (2, 2, 'Chris le', NULL, 0, 1, 'child-uuid', 7)",
+  );
+  sourceDb.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo, keep_flag) VALUES (2, 10, 1, 3)");
+  const source = sourceDb.export();
+  sourceDb.close();
+
+  const written = await applyOneLibraryPlaylists(source, [
+    { name: "SETBUILDER - Friday", paths: ["/Night Drive.mp3"] },
+  ]);
+  assert.equal(written.status, "written");
+  if (written.status !== "written") return;
+  const db = new SQL.Database(written.bytes);
+  const lists = db.exec(
+    "SELECT playlist_id, name, attribute, playlist_id_parent, image_id, uuid FROM playlist ORDER BY playlist_id",
+  );
+  const rows = lists[0]?.values ?? [];
+  assert.deepEqual(rows[0], [1, "Sets", 1, 0, 4, "folder-uuid"]);
+  assert.deepEqual(rows[1], [2, "Chris le", 0, 1, null, "child-uuid"]);
+  assert.equal(rows[2]?.[1], "SETBUILDER - Friday");
+  assert.equal(rows[2]?.[2], 0);
+  assert.equal(rows[2]?.[3], 0);
+  assert.equal(rows[2]?.[4], null);
+  assert.notEqual(rows[2]?.[5], "folder-uuid");
+  assert.notEqual(rows[2]?.[5], "child-uuid");
+  const kept = db.exec("SELECT playlist_id, content_id FROM playlist_content WHERE playlist_id = 2");
+  assert.deepEqual(kept[0]?.values, [[2, 10]]);
+  db.close();
+});
+
+test("removing a playlist leaves every other row and refuses an ambiguous name", async () => {
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs({
+    locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
+  });
+  const sourceDb = new SQL.Database();
+  sourceDb.run("PRAGMA page_size = 4096");
+  sourceDb.run("VACUUM");
+  const empty = sourceDb.export();
+  sourceDb.close();
+  empty[20] = 80;
+  new DataView(empty.buffer, empty.byteOffset, empty.byteLength).setUint16(105, 4096 - 80);
+  const db = new SQL.Database(empty);
+  db.run("CREATE TABLE content (content_id INTEGER PRIMARY KEY, path TEXT)");
+  db.run(`CREATE TABLE playlist (
+    playlist_id INTEGER PRIMARY KEY,
+    sequenceNo INTEGER,
+    name TEXT,
+    attribute INTEGER,
+    playlist_id_parent INTEGER
+  )`);
+  db.run("CREATE TABLE playlist_content (playlist_id INTEGER, content_id INTEGER, sequenceNo INTEGER)");
+  db.run("INSERT INTO content (content_id, path) VALUES (10, '/Contents/Night Drive.mp3')");
+  db.run("INSERT INTO playlist (playlist_id, sequenceNo, name, attribute, playlist_id_parent) VALUES (1, 1, 'Sets', 1, 0)");
+  db.run("INSERT INTO playlist (playlist_id, sequenceNo, name, attribute, playlist_id_parent) VALUES (2, 2, 'Freitag', 0, 1)");
+  db.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo) VALUES (2, 10, 1)");
+  const logical = db.export();
+  db.close();
+  const salt = logical.slice(0, 16);
+  const sealed = await encryptOneLibrary(logical, salt);
+  assert.ok(sealed);
+
+  const removed = await removeOneLibraryPlaylists(sealed, ["Freitag"]);
+  assert.equal(removed.status, "removed");
+  if (removed.status !== "removed") return;
+  const opened = await decryptOneLibrary(removed.bytes);
+  assert.ok(opened);
+  const after = new SQL.Database(opened);
+  const names = after.exec("SELECT name, attribute, playlist_id_parent FROM playlist ORDER BY playlist_id");
+  assert.deepEqual(names[0]?.values, [["Sets", 1, 0]]);
+  const songs = after.exec("SELECT playlist_id FROM playlist_content");
+  assert.equal(songs.length, 0);
+  after.close();
+
+  const absent = await removeOneLibraryPlaylists(removed.bytes, ["Freitag"]);
+  assert.equal(absent.status, "absent");
+
+  const ambiguousDb = new SQL.Database(logical);
+  ambiguousDb.run(
+    "INSERT INTO playlist (playlist_id, sequenceNo, name, attribute, playlist_id_parent) VALUES (3, 3, 'Freitag', 0, 0)",
+  );
+  const ambiguousLogical = ambiguousDb.export();
+  ambiguousDb.close();
+  const ambiguousSealed = await encryptOneLibrary(ambiguousLogical, salt);
+  assert.ok(ambiguousSealed);
+  const ambiguous = await removeOneLibraryPlaylists(ambiguousSealed, ["Freitag"]);
+  assert.equal(ambiguous.status, "ambiguous");
+  assert.deepEqual(await decryptOneLibrary(ambiguousSealed), ambiguousLogical);
+});
 
 test("a reserved player library keeps its page reserve and the playlist survives encryption", async () => {
   const logical = await reservedDeviceLibrary();
