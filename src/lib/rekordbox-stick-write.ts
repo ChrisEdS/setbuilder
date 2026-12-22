@@ -659,6 +659,8 @@ async function commitStickPdb(options: {
   original: ArrayBuffer;
   planned: ArrayBuffer | Uint8Array;
   now?: Date;
+  /** Bytes of exportLibrary.db before this write. Null when the stick has none. */
+  libraryOriginal?: ArrayBuffer | null;
   verify: (written: ArrayBuffer) => void;
 }): Promise<{ backupName: string }> {
   const now = options.now ?? new Date();
@@ -668,6 +670,21 @@ async function commitStickPdb(options: {
     options.original,
     now,
   );
+  let libraryCopy: Uint8Array | null;
+  if (options.libraryOriginal === undefined) {
+    const handle = await file(options.location.dir, "exportLibrary.db");
+    libraryCopy = handle ? new Uint8Array(await readBytes(handle)) : null;
+  } else if (options.libraryOriginal === null) {
+    libraryCopy = null;
+  } else {
+    libraryCopy = new Uint8Array(options.libraryOriginal);
+  }
+  const { captureStickSnapshot } = await import("./stick-snapshot");
+  await captureStickSnapshot(options.root, "before-write", {
+    now,
+    pdb: new Uint8Array(options.original),
+    library: libraryCopy,
+  });
   try {
     await replaceLivePdb(options.location, planned);
     const written = await readBytes(options.location.file);
@@ -695,6 +712,24 @@ async function commitStickPdb(options: {
   }
   await pruneStickBackups(options.root);
   return { backupName };
+}
+
+async function rememberWrittenSnapshot(
+  root: DirLike,
+  now: Date,
+  pdb: ArrayBuffer | Uint8Array,
+  library: Uint8Array | null,
+): Promise<void> {
+  try {
+    const { captureStickSnapshot } = await import("./stick-snapshot");
+    await captureStickSnapshot(root, "after-write", {
+      now,
+      pdb: pdb instanceof Uint8Array ? pdb : new Uint8Array(pdb),
+      library,
+    });
+  } catch {
+    /* The live pair is already on the stick. A missing after-write copy is not a failed write. */
+  }
 }
 
 export type StickLibraryResult = "written" | "untouched" | "missing";
@@ -885,6 +920,7 @@ export async function writeSetToStick(
     original,
     planned: final,
     now,
+    libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
       if (altResult) {
         verifyPdbUpdate(result?.buffer ?? original, written, {
@@ -929,6 +965,12 @@ export async function writeSetToStick(
     await restoreOriginal(location.file, original);
     throw libraryUnwritable();
   }
+  await rememberWrittenSnapshot(
+    root,
+    now,
+    final,
+    stagedLibrary.kind === "planned" ? stagedLibrary.bytes : null,
+  );
   return {
     playlistName,
     alternativesName,
@@ -1037,6 +1079,7 @@ export async function rewriteSetToStick(
     original,
     planned,
     now,
+    libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
       if (altAdded) {
         verifyPdbUpdate(result.buffer, written, {
@@ -1075,6 +1118,12 @@ export async function rewriteSetToStick(
     await restoreOriginal(location.file, original);
     throw libraryUnwritable();
   }
+  await rememberWrittenSnapshot(
+    root,
+    now,
+    planned,
+    stagedLibrary.kind === "planned" ? stagedLibrary.bytes : null,
+  );
   return {
     playlistName: playlist.name,
     alternativesName,

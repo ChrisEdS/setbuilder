@@ -8597,3 +8597,46 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 .set-shell .energy-bars li.is-playing > .energy-preview > i {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
 }
+
+.set-shell .stick-snapshot,
+dialog.stick-dialog .stick-snapshot {
+  margin-top: 0.75rem;
+}
+
+.set-shell .stick-snapshot-title,
+dialog.stick-dialog .stick-snapshot-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+}
+
+.set-shell .stick-snapshot-list,
+dialog.stick-dialog .stick-snapshot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-shell .stick-snapshot-list li,
+dialog.stick-dialog .stick-snapshot-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
+.set-shell .stick-snapshot-meta,
+dialog.stick-dialog .stick-snapshot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.set-shell .stick-snapshot-meta small,
+dialog.stick-dialog .stick-snapshot-meta small {
+  opacity: 0.75;
+}

@@ -5,6 +5,7 @@ import { StickHealthCard } from "@/components/StickHealthCard";
 import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
 import { inspectStick, type StickHealth } from "@/lib/stick-health";
+import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import {
   latestBackupName,
   planStickWrite,
@@ -87,16 +88,28 @@ export function StickWriteDialog({
   const [ejected, setEjected] = useState(false);
   const [ejectFailed, setEjectFailed] = useState(false);
   const [backupName, setBackupName] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
+  const snapGen = useRef(0);
 
   async function refreshHealth(handle = root.current) {
     if (!handle) return;
+    const gen = ++snapGen.current;
     setCheckingHealth(true);
     try {
-      setHealth(await inspectStick(handle));
+      const next = await inspectStick(handle);
+      if (gen !== snapGen.current) return;
+      setHealth(next);
+      void syncStickSnapshots(handle, next.verdict === "ready")
+        .then((list) => {
+          if (gen === snapGen.current) setSnapshots(list);
+        })
+        .catch(() => {
+          if (gen === snapGen.current) setSnapshots([]);
+        });
     } catch {
-      setHealth(null);
+      if (gen === snapGen.current) setHealth(null);
     } finally {
-      setCheckingHealth(false);
+      if (gen === snapGen.current) setCheckingHealth(false);
     }
   }
 
@@ -303,6 +316,13 @@ export function StickWriteDialog({
       await refreshHealth();
     },
     onEject: ejectStick,
+    snapshots,
+    onRestoreSnapshot: async (id: string) => {
+      if (!root.current) throw new Error("folder");
+      if (!(await stickPermission(root.current, "readwrite", true))) throw new Error("perm");
+      await restoreStickSnapshot(root.current, id);
+      await refreshHealth(root.current);
+    },
   };
 
   return (
