@@ -361,6 +361,21 @@ const de = {
   "library.stickWrite.restoreLibraryAction": "Player-Bibliothek zurücklegen",
   "library.stickWrite.restoreDone": "Zurückgespielt: {backup}.",
   "library.stickWrite.restoreNext": "Nächster Schritt: Dialog schließen — oder den Stick erneut prüfen.",
+  "library.stickSnapshot.restore": "Auf letzten spielbaren Stand",
+  "library.stickSnapshot.restoreThis": "Diesen Stand zurück",
+  "library.stickSnapshot.working": "Lege den spielbaren Stand zurück…",
+  "library.stickSnapshot.done":
+    "Spielbarer Stand liegt wieder auf dem Stick. Auswerfen und am Player prüfen.",
+  "library.stickSnapshot.failed": "Der Stand konnte nicht zurückgelegt werden.",
+  "library.stickSnapshot.tip":
+    "Legt Datenbank und Player-Bibliothek aus demselben Moment zurück. Audiodateien bleiben.",
+  "library.stickSnapshot.title": "Stände auf dem Stick",
+  "library.stickSnapshot.confirm":
+    "Stand vom {when} zurücklegen ({playlists} Playlists, {tracks} Titel). SETBUILDER-Playlists, die danach geschrieben wurden, verschwinden. Audiodateien bleiben.",
+  "library.stickSnapshot.kind.playerReady": "Am Player bereit",
+  "library.stickSnapshot.kind.beforeWrite": "Vor dem Schreiben",
+  "library.stickSnapshot.kind.untested": "Noch nicht am Player geprüft",
+  "library.stickSnapshot.counts": "{playlists} Playlists · {tracks} Titel",
   "library.stickWrite.close": "Schließen",
   "library.stickWrite.cancel": "Abbrechen",
   // Stick health strip: one verdict, one action, facts folded away
@@ -855,6 +870,21 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.restoreLibraryAction": "Put player library back",
   "library.stickWrite.restoreDone": "Restored: {backup}.",
   "library.stickWrite.restoreNext": "Next: close this dialog — or check the stick again.",
+  "library.stickSnapshot.restore": "Back to the last playable snapshot",
+  "library.stickSnapshot.restoreThis": "Restore this snapshot",
+  "library.stickSnapshot.working": "Putting the playable snapshot back…",
+  "library.stickSnapshot.done":
+    "The playable snapshot is back on the stick. Eject it and check it on a player.",
+  "library.stickSnapshot.failed": "That snapshot could not be put back.",
+  "library.stickSnapshot.tip":
+    "Puts the database and the player library from the same moment back. Audio files stay.",
+  "library.stickSnapshot.title": "Snapshots on the stick",
+  "library.stickSnapshot.confirm":
+    "Put back the snapshot from {when} ({playlists} playlists, {tracks} tracks). SETBUILDER playlists written after it disappear. Audio files stay.",
+  "library.stickSnapshot.kind.playerReady": "Ready for a player",
+  "library.stickSnapshot.kind.beforeWrite": "Before a write",
+  "library.stickSnapshot.kind.untested": "Not checked on a player yet",
+  "library.stickSnapshot.counts": "{playlists} playlists · {tracks} tracks",
   "library.stickWrite.close": "Close",
   "library.stickWrite.cancel": "Cancel",
   // Stick health strip: one verdict, one action, facts folded away
