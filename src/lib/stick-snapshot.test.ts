@@ -256,8 +256,66 @@ test("restore puts the paired snapshot back and drops write leftovers", async ()
   const names = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer).playlists.map((item) => item.name);
   assert.ok(names.includes("Extra"));
   assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, savedLibrary);
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, savedLibrary);
   assert.equal(rekordbox.files.has("exportLibrary.db-wal"), false);
   assert.equal(rekordbox.files.has("export.pdb.setbuilder-new"), false);
+});
+
+test("restore copies the snapshot library onto the rekordbox 7.3 baseline", async () => {
+  const original = new Uint8Array(fixture());
+  const library = new Uint8Array([1, 2, 3, 4]);
+  const { root, rekordbox } = stick(original, library);
+  const baseline = new MemFile("exportSyncCore.db");
+  baseline.data = new Uint8Array([9, 9, 9]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  rekordbox.files.set("exportSyncCore.db-shm", new MemFile("exportSyncCore.db-shm"));
+  const savedLibrary = new Uint8Array([4, 5, 6]);
+  const id = await captureStickSnapshot(root, "player-ready", {
+    now: new Date(2026, 7, 1, 0, 0, 0),
+    pdb: original,
+    library: savedLibrary,
+  });
+  await restoreStickSnapshot(root, id ?? undefined);
+  assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, savedLibrary);
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, savedLibrary);
+  assert.equal(rekordbox.files.has("exportSyncCore.db-shm"), false);
+});
+
+test("restore drops a leftover baseline when the snapshot has no player library", async () => {
+  const original = new Uint8Array(fixture());
+  const { root, rekordbox } = stick(original);
+  const baseline = new MemFile("exportSyncCore.db");
+  baseline.data = new Uint8Array([1, 1, 1]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  const id = await captureStickSnapshot(root, "player-ready", {
+    now: new Date(2026, 7, 2, 0, 0, 0),
+    pdb: original,
+    library: null,
+  });
+  await restoreStickSnapshot(root, id ?? undefined);
+  assert.equal(rekordbox.files.has("exportLibrary.db"), false);
+  assert.equal(rekordbox.files.has("exportSyncCore.db"), false);
+});
+
+test("restore leaves the stick alone while rekordbox still holds the baseline open", async () => {
+  const original = new Uint8Array(fixture());
+  const library = new Uint8Array([1, 2, 3, 4]);
+  const { root, rekordbox, db } = stick(original, library);
+  const baseline = new MemFile("exportSyncCore.db");
+  baseline.data = library.slice();
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  const wal = new MemFile("exportSyncCore.db-wal");
+  wal.data = new Uint8Array([1]);
+  rekordbox.files.set("exportSyncCore.db-wal", wal);
+  const id = await captureStickSnapshot(root, "player-ready", {
+    now: new Date(2026, 7, 3, 0, 0, 0),
+    pdb: original,
+    library: new Uint8Array([8, 8, 8]),
+  });
+  await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /offen/);
+  assert.deepEqual(db.data, original);
+  assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, library);
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, library);
 });
 
 test("a snapshot the player cannot read is rolled back", async () => {
@@ -269,9 +327,13 @@ test("a snapshot the player cannot read is rolled back", async () => {
     pdb: new Uint8Array(64),
     library: new Uint8Array([8, 8]),
   });
+  const baseline = new MemFile("exportSyncCore.db");
+  baseline.data = new Uint8Array([5, 5, 5]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
   await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /zurückgelegt/);
   assert.deepEqual(db.data, original);
   assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, library);
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, new Uint8Array([5, 5, 5]));
 });
 
 test("a snapshot missing its player library is not written onto the stick", async () => {

@@ -1,7 +1,8 @@
 /**
  * A player snapshot is one moment of export.pdb and exportLibrary.db together.
  * Restoring a snapshot puts that pair back, then checks the stick the way the
- * health card does. Audio files are left alone.
+ * health card does. exportSyncCore.db is then matched to the restored library
+ * so rekordbox 7.3 does not merge against a newer baseline. Audio files are left alone.
  *
  * Kinds:
  *   player-ready — the stick loaded clean, or a later load matched this pair
@@ -28,6 +29,8 @@ const LEFTOVERS = [
   "exportLibrary.db-wal",
   "exportLibrary.db-shm",
 ] as const;
+const SYNC_BASELINE = "exportSyncCore.db";
+const SYNC_SIDECARS = ["exportSyncCore.db-wal", "exportSyncCore.db-shm"] as const;
 
 export type SnapshotKind = "player-ready" | "before-write" | "after-write";
 
@@ -536,8 +539,45 @@ async function clearLeftovers(dir: DirLike): Promise<void> {
   for (const name of LEFTOVERS) await dir.removeEntry(name).catch(() => undefined);
 }
 
+async function libraryBusy(dir: DirLike): Promise<boolean> {
+  for (const name of ["exportLibrary.db-wal", SYNC_SIDECARS[0]]) {
+    const wal = await file(dir, name);
+    if (wal && (await wal.getFile()).size > 0) return true;
+  }
+  return false;
+}
+
+async function dropSyncSidecars(dir: DirLike): Promise<void> {
+  if (!dir.removeEntry) return;
+  for (const name of SYNC_SIDECARS) await dir.removeEntry(name).catch(() => undefined);
+}
+
+/** After a restore, rekordbox 7.3's baseline must match the library that is now live. */
+async function alignSyncBaseline(dir: DirLike, library: Uint8Array | null): Promise<void> {
+  if (library) {
+    await commitNamed(dir, SYNC_BASELINE, library);
+    await dropSyncSidecars(dir);
+    return;
+  }
+  if (!dir.removeEntry) {
+    throw snapshotError(
+      "exports.stickWrite.snapshotRestoreFailed",
+      "Der Stick konnte nicht auf diesen Stand zurückgelegt werden. Der vorherige Inhalt liegt wieder auf dem Stick.",
+    );
+  }
+  await dropSyncSidecars(dir);
+  await dir.removeEntry(SYNC_BASELINE).catch(() => undefined);
+  if (await file(dir, SYNC_BASELINE)) {
+    throw snapshotError(
+      "exports.stickWrite.snapshotRestoreFailed",
+      "Der Stick konnte nicht auf diesen Stand zurückgelegt werden. Der vorherige Inhalt liegt wieder auf dem Stick.",
+    );
+  }
+}
+
 /**
  * Puts one snapshot back as export.pdb and, when the snapshot has one, exportLibrary.db.
+ * exportSyncCore.db is then copied from that library, or removed when the snapshot has none.
  * Omitting `id` picks the newest player-ready pair, then the newest before-write pair.
  * If the stick would not play that pair, both live files go back to what they were.
  */
@@ -547,6 +587,12 @@ export async function restoreStickSnapshot(
 ): Promise<{ id: string; tracks: number; playlists: number }> {
   const list = await listStickSnapshots(root);
   const location = await rekordboxDir(root);
+  if (await libraryBusy(location)) {
+    throw snapshotError(
+      "exports.stickWrite.libraryBusy",
+      "rekordbox hält die Player-Library noch offen. In rekordbox den Stick auswerfen oder rekordbox schließen, dann erneut vorbereiten.",
+    );
+  }
   const liveLibrary = await file(location, "exportLibrary.db");
   const chosenId = id ?? chooseSnapshotId(list, Boolean(liveLibrary));
   const info = chosenId ? list.find((item) => item.id === chosenId) : undefined;
@@ -593,6 +639,8 @@ export async function restoreStickSnapshot(
   const livePdb = await file(location, "export.pdb");
   const originalPdb = livePdb ? await readBytes(livePdb) : null;
   const originalLibrary = liveLibrary ? await readBytes(liveLibrary) : null;
+  const liveBaseline = await file(location, SYNC_BASELINE);
+  const originalBaseline = liveBaseline ? await readBytes(liveBaseline) : null;
   const createdLibrary = !liveLibrary && Boolean(library);
 
   const rollback = async () => {
@@ -600,6 +648,8 @@ export async function restoreStickSnapshot(
     else await location.removeEntry?.("export.pdb").catch(() => undefined);
     if (originalLibrary) await commitNamed(location, "exportLibrary.db", originalLibrary);
     else if (createdLibrary) await location.removeEntry?.("exportLibrary.db").catch(() => undefined);
+    if (originalBaseline) await commitNamed(location, SYNC_BASELINE, originalBaseline);
+    else await location.removeEntry?.(SYNC_BASELINE).catch(() => undefined);
   };
 
   try {
@@ -608,6 +658,7 @@ export async function restoreStickSnapshot(
     await clearLeftovers(location);
     const health = await inspectStick(root);
     if (!restoredPairPlays(health, Boolean(library))) throw new Error("unplayable");
+    await alignSyncBaseline(location, library);
   } catch (error) {
     await rollback().catch(() => undefined);
     if (error instanceof PdbWriteError) throw error;
