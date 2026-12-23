@@ -26,6 +26,13 @@ export function isDraftPersisted(): boolean {
   return draftPersisted;
 }
 
+/** Tests only: drop session copy and storage-failure flag. */
+export function resetDraftSession() {
+  cachedRaw = undefined;
+  cachedDraft = DEFAULT_SET;
+  draftPersisted = true;
+}
+
 export function readStoredDraft(): SetDraft {
   // Storage refused the last write: the session copy is the truth.
   if (!draftPersisted) return cachedDraft;
