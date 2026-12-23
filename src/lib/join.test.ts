@@ -425,6 +425,30 @@ test("mix overlap follows a later drag, not the play-start snapshot", () => {
   assert.equal(mixOverlapMs(0, 0), 0);
 });
 
+test("a zero-length join stays silent even with a synced tail or a previous blend", () => {
+  const input = {
+    outgoingDurationMs: 80_000,
+    incomingCueMs: 0,
+    outgoingBpm: 120,
+    incomingBpm: 120,
+    pitchPercent: 0,
+    sync: true,
+    outgoingBeats: [downbeat(77_500), downbeat(79_500)],
+    incomingBeats: null,
+  };
+  const cut = joinPlan({ ...input, overlapMs: 0 });
+  assert.equal(cut.outStartMs, 79_500);
+  assert.equal(cut.outViewEndMs, cut.outStartMs);
+  assert.equal(mixOverlapMs(60_000, 0), 0);
+
+  const anchored = { ...input, outgoingAnchorMs: 10_000 };
+  const reset = joinPlan({ ...anchored, overlapMs: 0 });
+  assert.equal(reset.outViewEndMs, reset.outStartMs);
+  const blend = joinPlan({ ...anchored, overlapMs: 60_000 });
+  assert.equal(blend.outStartMs, reset.outStartMs);
+  assert.equal(blend.outViewEndMs - blend.outStartMs, 60_000);
+});
+
 test("playing resync keeps the running outgoing origin", () => {
   const next = joinPlan({
     outgoingDurationMs: 180_000,

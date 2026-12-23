@@ -511,11 +511,10 @@ export function pairedIncomingStartMs(
   return resyncIncomingMs(plan, runningOutStartMs);
 }
 
-/** Heard mix length: the plan window, at least the configured overlap. */
+/** A zero-length cut or reset must not inherit a synced tail or a previous mix. */
 export function mixOverlapMs(heardMs: number, overlapMs: number): number {
-  const heard = Number.isFinite(heardMs) && heardMs > 0 ? heardMs : 0;
-  const overlap = Number.isFinite(overlapMs) && overlapMs > 0 ? overlapMs : 0;
-  return Math.max(heard, overlap);
+  if (!Number.isFinite(overlapMs) || overlapMs <= 0) return 0;
+  return Math.max(Number.isFinite(heardMs) ? heardMs : 0, overlapMs);
 }
 
 /** Manual ±ms on top of the aligned incoming start. Below zero clips to the file start. */
@@ -581,7 +580,7 @@ export function joinElapsedWallMs(input: {
 /**
  * Outgoing file time the join keeps playing.
  * At least the configured overlap, even when the aligned start leaves a
- * shorter tail. An unanchored start that lands early keeps the longer tail.
+ * shorter tail. A positive, unanchored mix that starts early keeps the longer tail.
  * A placed cue stays on the configured length instead of the rest of the file.
  */
 export function joinPlayMs(
@@ -595,7 +594,7 @@ export function joinPlayMs(
   const duration = outgoingDurationMs > 0 ? outgoingDurationMs : 0;
   const start = Number.isFinite(outStartMs) ? Math.max(0, outStartMs) : 0;
   const tail = duration > start ? duration - Math.min(duration, start) : 0;
-  return Math.max(configured, tail);
+  return mixOverlapMs(tail, configured);
 }
 
 /**
