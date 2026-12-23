@@ -123,6 +123,35 @@ test("a longer incoming bar raises the rate for that bar only", () => {
   assert.equal(second.seekMs, null);
 });
 
+test("bar lock on a long grid stays cheap across many preview frames", () => {
+  const outgoing = Array.from({ length: 2_400 }, (_, index) => downbeat(index * 2_000));
+  const incoming = Array.from({ length: 2_400 }, (_, index) => downbeat(index * 2_000));
+  const sample = barLock({
+    outgoingBeats: outgoing,
+    incomingBeats: incoming,
+    outStartMs: 0,
+    inStartMs: 0,
+    outNowMs: 1_000,
+    inNowMs: 1_000,
+    outRate: 1,
+  });
+  assert.ok(sample.rate != null);
+  const started = performance.now();
+  for (let frame = 0; frame < 2_000; frame += 1) {
+    const now = (frame % 2_000) * 2 + 1_000;
+    barLock({
+      outgoingBeats: outgoing,
+      incomingBeats: incoming,
+      outStartMs: 0,
+      inStartMs: 0,
+      outNowMs: now,
+      inNowMs: now,
+      outRate: 1,
+    });
+  }
+  assert.ok(performance.now() - started < 80, "sync must not rebuild the grid every frame");
+});
+
 test("a 30ms late incoming closes the gap by the next downbeat", () => {
   const beats = Array.from({ length: 6 }, (_, index) => downbeat(index * 2_000));
   const lock = barLock({
