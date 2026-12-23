@@ -2,7 +2,7 @@
 
 [Deutsch](GUIDE.de.md) · **English** · [README](../README.md)
 
-**Version 5.6.4.** Screenshots show the English interface in Chrome. **DE** / **EN** at the top right switches the labels. The German manual follows the same steps.
+**Version 5.7.5.** Screenshots show the English interface in Chrome. **DE** / **EN** at the top right switches the labels. The German manual follows the same steps.
 
 The desktop app (port **4317**) is what you normally install. If you run from the repo with `npm run dev`, use port **4327**.
 
@@ -29,7 +29,9 @@ The desktop app (port **4317**) is what you normally install. If you run from th
 5. Watch the status strip on the stick panel — it tells you whether the stick is ready for your player.
    - **Amber** — playlists are ready for CDJ-3000 and XDJ-XZ. Newer players (CDJ-3000X, XDJ-AZ, OPUS-QUAD) may still show an older second library. **Open rekordbox** only launches the app; eject the stick **there**, then **Check again**. If the library is missing and a backup is in SETBUILDER-Backup: **Prepare for player**. Nothing is deleted.
    - **Green** — the stick database is readable, including for newer players.
-6. To switch sticks, use **Change stick**.
+6. If the stick is unplugged, **Stick disconnected** says so. That dialog does not ask you to choose the whole stick.
+7. If the stick will not load and a snapshot is on it, use **Back to the last playable snapshot**. SETBUILDER puts `export.pdb` and, when that snapshot has one, the player library back from the same moment. It also matches the rekordbox sync copy to that library. Audio files stay. SETBUILDER playlists written after the snapshot disappear. **Details** lists **Snapshots on the stick**. **Restore this snapshot** puts back an older one. **Not checked on a player yet** means the snapshot was saved after a write and has not loaded clean since. After a restore, eject and test on the player.
+8. To switch sticks, use **Change stick**.
 
 Under **Build set**, **Start with a playlist** lists the playlists on the stick. Titles from the stick can play in the player once the stick is loaded.
 
@@ -104,7 +106,7 @@ The status line under the set shows **playing time** and the slot. **Playing tim
 ![Export: Save set, Write to stick, PDF, Copy text](screenshots/en/04-export.png)
 
 1. Open **Export**.
-2. **For the player** — **Write to stick**. SETBUILDER saves the set as a new playlist on the stick (performance titles plus alternatives). Only titles already on the stick are included. A backup is made before writing; you can roll back if something goes wrong.
+2. **For the player** — **Write to stick**. SETBUILDER saves the set as a new playlist on the stick (performance titles plus alternatives). Only titles already on the stick are included. Before the write it keeps a snapshot of `export.pdb` and the player library. If that copy fails, the stick stays as it was. After a successful write it keeps the bytes that landed, and it keeps the rekordbox 7.3 library in step so the next rekordbox connect does not merge against an older copy. If the check fails, the write rolls back. **Restore backup** still puts back only the last playlist database. If the player cannot read the stick, use **Back to the last playable snapshot** on the stick card.
 3. **In SETBUILDER** — **Save set** keeps your work in the app without touching the stick.
 4. **For the booth** — **PDF** or **Copy text** for a paper cheat sheet (brief, order, keys, BPM, energy when known).
 5. **For the computer** — **XML for rekordbox** or **M3U** for importing elsewhere (not the same as writing the stick).

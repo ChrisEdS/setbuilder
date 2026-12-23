@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](GUIDE.md) · [README](../README.de.md)
 
-**Version 5.6.4.** Die Screenshots zeigen die englische Oberfläche in Chrome. **DE** / **EN** oben rechts schaltet die Beschriftungen. Die englische Anleitung folgt denselben Schritten.
+**Version 5.7.5.** Die Screenshots zeigen die englische Oberfläche in Chrome. **DE** / **EN** oben rechts schaltet die Beschriftungen. Die englische Anleitung folgt denselben Schritten.
 
 Die Desktop-App (Port **4317**) ist der normale Weg. Wer aus dem Repo mit `npm run dev` startet, nutzt Port **4327**.
 
@@ -29,7 +29,9 @@ Die Desktop-App (Port **4317**) ist der normale Weg. Wer aus dem Repo mit `npm r
 5. Achte auf den Statusstreifen am Stick — er sagt, ob der Stick für deinen Player bereit ist.
    - **Gelb** — Playlists sind bereit für CDJ-3000 und XDJ-XZ. Neuere Player (CDJ-3000X, XDJ-AZ, OPUS-QUAD) können noch eine ältere zweite Bibliothek zeigen. **rekordbox öffnen** startet nur die App; wirf den Stick **dort** aus, dann **Erneut prüfen**. Fehlt die Bibliothek und liegt eine Sicherung in SETBUILDER-Backup: **Für Player vorbereiten**. Nichts wird gelöscht.
    - **Grün** — die Stick-Datenbank ist lesbar, auch für neuere Player.
-6. Für einen anderen Stick: **Anderer Stick**.
+6. Ist der Stick abgezogen, sagt **Stick getrennt** das. Der Dialog verlangt dann nicht, den ganzen Stick zu wählen.
+7. Lädt der Stick nicht und liegt ein Stand darauf, nutze **Auf letzten spielbaren Stand**. SETBUILDER legt `export.pdb` und, wenn der Stand eine hat, die Player-Bibliothek aus demselben Moment zurück. Die rekordbox-Sync-Kopie wird an diese Bibliothek angepasst. Audiodateien bleiben. SETBUILDER-Playlists, die nach dem Stand geschrieben wurden, verschwinden. Unter **Details** stehen die **Stände auf dem Stick**. **Diesen Stand zurück** legt einen älteren zurück. **Noch nicht am Player geprüft** heißt: der Stand entstand nach einem Schreiben und hat seitdem nicht sauber geladen. Nach dem Zurücklegen auswerfen und am Player prüfen.
+8. Für einen anderen Stick: **Anderer Stick**.
 
 Unter **Set bauen** listet **Mit einer Playlist starten** die Playlists auf dem Stick. Titel vom Stick lassen sich im Player abspielen, sobald der Stick geladen ist.
 
@@ -104,7 +106,7 @@ Die Statuszeile unter dem Set zeigt **Spielzeit** und Slot. **Spielzeit** ist di
 ![Export: Set speichern, Auf Stick schreiben, PDF, Text kopieren](screenshots/de/04-export.png)
 
 1. Öffne **Exportieren**.
-2. **Für den Player** — **Auf Stick schreiben**. SETBUILDER legt das Set als neue Playlist auf dem Stick ab (Performance-Titel plus Alternativen). Nur Titel, die schon auf dem Stick liegen. Vor dem Schreiben entsteht eine Sicherung; bei Problemen kannst du zurückrollen.
+2. **Für den Player** — **Auf Stick schreiben**. SETBUILDER legt das Set als neue Playlist auf dem Stick ab (Performance-Titel plus Alternativen). Nur Titel, die schon auf dem Stick liegen. Vor dem Schreiben hält SETBUILDER einen Stand aus `export.pdb` und der Player-Bibliothek fest. Scheitert diese Kopie, bleibt der Stick unverändert. Nach einem erfolgreichen Schreiben liegt der geschriebene Stand fest, und die rekordbox-7.3-Bibliothek bleibt im Gleichschritt, damit rekordbox beim nächsten Anschließen nicht mit einer älteren Kopie abgleicht. Scheitert die Prüfung, rollt das Schreiben zurück. **Sicherung zurück** legt weiterhin nur die letzte Playlist-Datenbank zurück. Liest der Player den Stick nicht, nutze **Auf letzten spielbaren Stand** an der Stick-Karte.
 3. **Im Setbuilder** — **Set speichern** behält deine Arbeit in der App, ohne den Stick anzufassen.
 4. **Für die Kabine** — **PDF** oder **Text kopieren** als Zettel (Brief, Reihenfolge, Keys, BPM, Energie wenn bekannt).
 5. **Für den Rechner** — **XML für rekordbox** oder **M3U** zum Import woanders (nicht dasselbe wie Auf den Stick schreiben).

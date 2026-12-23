@@ -112,7 +112,7 @@ const de = {
   "builder.guide.flow.4":
     "Anschlüsse hören — im Player Vorhören (Vorher / Jetzt / Danach). Oben Player / Übergang umschalten: Sync, Cue, Crossfader, Taktlinien; Marke und Länge anpassen. Light ist nur die kompakte Ansicht, kein Tor zum Übergang.",
   "builder.guide.flow.5":
-    "Auf Stick schreiben — fertige Performance als Playlist speichern („Auf Stick schreiben“), auswerfen, spielen.",
+    "Auf Stick schreiben — fertige Performance als Playlist speichern („Auf Stick schreiben“), auswerfen, spielen. Lädt der Stick nicht: „Auf letzten spielbaren Stand“.",
   "builder.guide.views.title": "Drei Ansichten",
   "builder.guide.views.intro":
     "Oben an der Setliste wechselst du den Blick — dieselben Titel, andere Frage:",
@@ -1040,7 +1040,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.guide.flow.4":
     "Hear each join — in the player rehearse (Before / Now / After). Switch Player / Join at the top: Sync, Cue, crossfader, downbeat lines; adjust mark and length. Light is only the compact view, not a gate to the join.",
   "builder.guide.flow.5":
-    "Write to stick — save the finished performance as a playlist (“Write to stick”), eject, play.",
+    "Write to stick — save the finished performance as a playlist (“Write to stick”), eject, play. If the stick will not load: “Back to the last playable snapshot”.",
   "builder.guide.views.title": "Three views",
   "builder.guide.views.intro":
     "At the top of the setlist you switch lens — same titles, different question:",
