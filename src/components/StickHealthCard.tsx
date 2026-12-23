@@ -12,6 +12,8 @@ import {
 } from "@/lib/stick-health";
 import { LocalizedError } from "@/lib/i18n/error";
 import type { StickPrepareProgress, StickPrepareReporter } from "@/lib/rekordbox-stick-write";
+import { chooseSnapshotId, type StickSnapshotInfo } from "@/lib/stick-snapshot";
+import { StickSnapshotList } from "@/components/StickSnapshotList";
 
 /** Last-resort UI watchdog so Preparing cannot sit forever if a stick op never settles. */
 const PREPARE_UI_MS = 120_000;
@@ -198,7 +200,7 @@ function facts(health: StickHealth, t: Translate): Fact[] {
   return list;
 }
 
-type Busy = StickAction | "restore" | "repair" | null;
+type Busy = StickAction | "restore" | "repair" | "snapshot" | null;
 
 export function StickHealthCard({
   health,
@@ -208,6 +210,8 @@ export function StickHealthCard({
   onRestoreLibrary,
   onEject,
   onRepair,
+  snapshots,
+  onRestoreSnapshot,
   canFix,
   deprioritizeEject,
   /** After a successful stick write: lead with eject, not the generic ready line. */
@@ -230,6 +234,10 @@ export function StickHealthCard({
   onEject?: () => void | Promise<void>;
   /** Clears dirty FAT (CDJ read-only) while the stick is still on the Mac. */
   onRepair?: () => void | Promise<void>;
+  /** Paired database + player-library snapshots already on this stick. */
+  snapshots?: StickSnapshotInfo[];
+  /** Puts one snapshot back. The id comes from the list or the latest playable stand. */
+  onRestoreSnapshot?: (id: string) => void | Promise<void>;
   /** We hold the whole stick, not just a file list — prepare and restore can write. */
   canFix?: boolean;
   /** Stick-Status after import: eject stays available but not as the main action. */
@@ -241,12 +249,13 @@ export function StickHealthCard({
   trailing?: ReactNode;
   detailsExtra?: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const detailsId = useId();
   const [rekordbox, setRekordbox] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [busyDetail, setBusyDetail] = useState<string | null>(null);
   const [note, setNote] = useState<MessageKey | null>(null);
+  const [pendingSnapshot, setPendingSnapshot] = useState<string | null>(null);
   const [noteOk, setNoteOk] = useState(false);
   /** After a successful eject — override the green “ready” strip so unplug is obvious. */
   const [ejected, setEjected] = useState(false);
@@ -320,6 +329,46 @@ export function StickHealthCard({
           !(kind === "eject" && rowEject) &&
           !(waitingRecheck && kind === "openRekordbox"),
       );
+  const playableId = chooseSnapshotId(snapshots ?? [], health.libraryDb.present);
+  const showPlayable =
+    Boolean(onRestoreSnapshot && playableId) && health.verdict !== "ready" && !ejected;
+
+  async function restoreSnapshot(id: string) {
+    if (busy || !onRestoreSnapshot) return;
+    const item = (snapshots ?? []).find((snapshot) => snapshot.id === id);
+    if (!item) return;
+    const when = new Date(item.createdAt);
+    const whenText = Number.isNaN(when.getTime())
+      ? item.createdAt
+      : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(when);
+    if (
+      !window.confirm(
+        t("library.stickSnapshot.confirm", {
+          when: whenText,
+          playlists: item.playlists,
+          tracks: item.tracks,
+        }),
+      )
+    ) {
+      return;
+    }
+    setBusy("snapshot");
+    setPendingSnapshot(id);
+    setNote(null);
+    setNoteOk(false);
+    try {
+      await onRestoreSnapshot(id);
+      setNoteOk(true);
+      setNote("library.stickSnapshot.done");
+    } catch (error) {
+      setNoteOk(false);
+      setNote(error instanceof LocalizedError ? error.key : "library.stickSnapshot.failed");
+    } finally {
+      setBusy(null);
+      setPendingSnapshot(null);
+    }
+  }
+
   const tone = ejected
     ? "mute"
     : ejectFailed
@@ -538,6 +587,15 @@ export function StickHealthCard({
             </p>
           )}
           {!headerSheet && detailsExtra ? <div className="stick-strip-extra">{detailsExtra}</div> : null}
+          {snapshots && onRestoreSnapshot ? (
+            <StickSnapshotList
+              snapshots={snapshots}
+              liveHasLibrary={health.libraryDb.present}
+              disabled={busy !== null}
+              pendingId={pendingSnapshot}
+              onRestore={(id) => void restoreSnapshot(id)}
+            />
+          ) : null}
           <div className="stick-strip-more">
             {onRecheck ? (
               <Tip
@@ -620,6 +678,18 @@ export function StickHealthCard({
               onClick={() => void run("repair")}
             >
               {label("repair")}
+            </button>
+          </Tip>
+        ) : null}
+        {showPlayable && playableId ? (
+          <Tip text={t("library.stickSnapshot.tip")} disabled={busy !== null}>
+            <button
+              type="button"
+              className={"btn" + (busy === "snapshot" ? " is-busy" : "")}
+              disabled={busy !== null}
+              onClick={() => void restoreSnapshot(playableId)}
+            >
+              {t(busy === "snapshot" ? "library.stickSnapshot.working" : "library.stickSnapshot.restore")}
             </button>
           </Tip>
         ) : null}

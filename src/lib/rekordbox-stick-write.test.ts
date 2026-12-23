@@ -26,19 +26,25 @@ import {
   type FileLike,
 } from "./rekordbox-stick-write.ts";
 import { addPlaylistToPdb, deletePlaylistFromPdb, PdbWriteError } from "./rekordbox-pdb-write.ts";
-import { encryptOneLibrary } from "./onelibrary-write.ts";
+import { decryptOneLibrary, encryptOneLibrary } from "./onelibrary-write.ts";
 import { fixture } from "./testing/pdb-fixture.ts";
 
 // ---- an in-memory file system that behaves like the File System Access API --------------------
 
 type Behaviour = {
   /** Called with the data about to be committed to a file; may throw or change it. */
-  onCommit?: (name: string, data: Uint8Array) => Uint8Array;
+  onCommit?: (name: string, data: Uint8Array, dirName?: string) => Uint8Array;
 };
+
+/** Live database writes sit in rekordbox/. Snapshot copies use another folder name. */
+function isLiveDatabase(dirName?: string): boolean {
+  return dirName === "rekordbox";
+}
 
 class MemFile implements FileLike {
   data = new Uint8Array(0);
   name: string;
+  dirName = "";
   private behaviour: Behaviour;
   constructor(name: string, behaviour: Behaviour) {
     this.name = name;
@@ -66,7 +72,9 @@ class MemFile implements FileLike {
       // Like the browser: the file only changes when close() succeeds.
       close: async () => {
         if (!pending) return;
-        const next = this.behaviour.onCommit ? this.behaviour.onCommit(this.name, pending) : pending;
+        const next = this.behaviour.onCommit
+          ? this.behaviour.onCommit(this.name, pending, this.dirName)
+          : pending;
         this.data = next.slice();
       },
       abort: async () => {
@@ -101,6 +109,7 @@ class MemDir implements DirLike {
       file = new MemFile(name, this.behaviour);
       this.files.set(name, file);
     }
+    file.dirName = this.name;
     return file;
   }
   async *keys() {
@@ -408,6 +417,93 @@ async function sealedPlayerLibrary(paths: string[]): Promise<Uint8Array> {
   return sealed;
 }
 
+test("rekordbox 7.3's sync baseline is replaced with the player library just written", async () => {
+  const { root, rekordbox } = stick();
+  const lib = new MemFile("exportLibrary.db", {});
+  lib.data = await sealedPlayerLibrary([
+    "/Contents/Night Drive.mp3",
+    "/Contents/Morning Light.mp3",
+  ]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const baseline = new MemFile("exportSyncCore.db", {});
+  baseline.data = new Uint8Array([1, 2, 3]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  rekordbox.files.set("exportSyncCore.db-shm", new MemFile("exportSyncCore.db-shm", {}));
+  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 40));
+  assert.equal(done.library, "written");
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, lib.data);
+  assert.equal(rekordbox.files.has("exportSyncCore.db-shm"), false);
+  assert.equal(rekordbox.files.has("exportSyncCore.db-wal"), false);
+});
+
+test("an open rekordbox 7.3 baseline blocks the write and changes nothing", async () => {
+  const { root, db, rekordbox } = stick();
+  const before = db.data.slice();
+  const lib = new MemFile("exportLibrary.db", {});
+  lib.data = await sealedPlayerLibrary([
+    "/Contents/Night Drive.mp3",
+    "/Contents/Morning Light.mp3",
+  ]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const libraryBefore = lib.data.slice();
+  const baseline = new MemFile("exportSyncCore.db", {});
+  baseline.data = new Uint8Array([4, 5, 6]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  const wal = new MemFile("exportSyncCore.db-wal", {});
+  wal.data = new Uint8Array([1]);
+  rekordbox.files.set("exportSyncCore.db-wal", wal);
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 41)),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryBusy",
+  );
+  assert.deepEqual(db.data, before);
+  assert.deepEqual(lib.data, libraryBefore);
+  assert.deepEqual([...(rekordbox.files.get("exportSyncCore.db")?.data ?? [])], [4, 5, 6]);
+  assert.equal(rekordbox.files.has("exportSyncCore.db-wal"), true);
+});
+
+test("a stick with no player library drops a stale rekordbox 7.3 baseline", async () => {
+  const { root, db, rekordbox } = stick();
+  const baseline = new MemFile("exportSyncCore.db", {});
+  baseline.data = new Uint8Array([1, 2, 3]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  rekordbox.files.set("exportSyncCore.db-wal", new MemFile("exportSyncCore.db-wal", {}));
+  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 42));
+  assert.equal(done.library, "missing");
+  assert.equal(rekordbox.files.has("exportSyncCore.db"), false);
+  assert.equal(rekordbox.files.has("exportSyncCore.db-wal"), false);
+  const after = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer);
+  assert.deepEqual(after.playlists.find((item) => item.name === "SETBUILDER - Friday")?.trackIds, [7, 8]);
+});
+
+test("a failed sync baseline write restores export.pdb and the player library", async () => {
+  const behaviour: Behaviour = {};
+  const { root, db, rekordbox } = stick(behaviour);
+  const lib = new MemFile("exportLibrary.db", behaviour);
+  lib.data = await sealedPlayerLibrary([
+    "/Contents/Night Drive.mp3",
+    "/Contents/Morning Light.mp3",
+  ]);
+  rekordbox.files.set("exportLibrary.db", lib);
+  const baseline = new MemFile("exportSyncCore.db", behaviour);
+  baseline.data = new Uint8Array([7, 7, 7]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+  const before = db.data.slice();
+  const libraryBefore = lib.data.slice();
+  behaviour.onCommit = (name, data) => {
+    if (name === "exportSyncCore.db") throw new Error("disk full");
+    return data;
+  };
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 43)),
+    (error: unknown) =>
+      error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryUnwritable",
+  );
+  assert.deepEqual(db.data, before);
+  assert.deepEqual(lib.data, libraryBefore);
+  assert.deepEqual([...(baseline.data)], [7, 7, 7]);
+});
+
 test("a player library that can take every title is written with the same count", async () => {
   const { root, db, rekordbox } = stick();
   const lib = new MemFile("exportLibrary.db", {});
@@ -452,8 +548,8 @@ test("a player-library write that fails restores export.pdb", async () => {
   const before = db.data.slice();
   const libraryBefore = lib.data.slice();
   let liveLibraryWrites = 0;
-  behaviour.onCommit = (name, data) => {
-    if (name === "exportLibrary.db") {
+  behaviour.onCommit = (name, data, dirName) => {
+    if (name === "exportLibrary.db" && isLiveDatabase(dirName)) {
       liveLibraryWrites += 1;
       if (liveLibraryWrites === 1) throw new Error("disk full");
     }
@@ -509,8 +605,8 @@ test("a write that fails leaves the original database in place", async () => {
 test("a database that fails the check after writing is rolled back", async () => {
   let commits = 0;
   const { root, db } = stick({
-    onCommit: (name, data) => {
-      if (name !== "export.pdb") return data;
+    onCommit: (name, data, dirName) => {
+      if (name !== "export.pdb" || !isLiveDatabase(dirName)) return data;
       commits += 1;
       if (commits > 1) return data; // the rollback itself must work
       const broken = data.slice();
@@ -715,8 +811,8 @@ test("a failed targeted rewrite restores the immediate current bytes", async () 
   await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 14, 4, 0, 0));
   const before = db.data.slice();
   let commits = 0;
-  behaviour.onCommit = (name, data) => {
-    if (name !== "export.pdb") return data;
+  behaviour.onCommit = (name, data, dirName) => {
+    if (name !== "export.pdb" || !isLiveDatabase(dirName)) return data;
     commits += 1;
     if (commits > 1) return data;
     const broken = data.slice();
@@ -816,6 +912,57 @@ test("deletes a playlist from export.pdb after a backup and leaves audio and the
   assert.equal(rekordbox.files.has("master.db"), false);
 });
 
+test("deleting a playlist removes it from the player library and the 7.3 baseline", async () => {
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs({
+    locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
+  });
+  const created = new SQL.Database();
+  created.run("PRAGMA page_size = 4096");
+  created.run("VACUUM");
+  const empty = created.export();
+  created.close();
+  empty[20] = 80;
+  new DataView(empty.buffer, empty.byteOffset, empty.byteLength).setUint16(105, 4096 - 80);
+  const built = new SQL.Database(empty);
+  built.run(`CREATE TABLE playlist (
+    playlist_id INTEGER PRIMARY KEY,
+    sequenceNo INTEGER,
+    name TEXT,
+    attribute INTEGER,
+    playlist_id_parent INTEGER
+  )`);
+  built.run("CREATE TABLE playlist_content (playlist_id INTEGER, content_id INTEGER, sequenceNo INTEGER)");
+  built.run("INSERT INTO playlist (playlist_id, sequenceNo, name, attribute, playlist_id_parent) VALUES (1, 1, 'Sets', 1, 0)");
+  built.run("INSERT INTO playlist (playlist_id, sequenceNo, name, attribute, playlist_id_parent) VALUES (2, 2, 'Freitag', 0, 1)");
+  built.run("INSERT INTO playlist_content (playlist_id, content_id, sequenceNo) VALUES (2, 10, 1)");
+  const logical = built.export();
+  built.close();
+  const sealed = await encryptOneLibrary(logical, logical.slice(0, 16));
+  if (!sealed) throw new Error("seal");
+
+  const { root, db, rekordbox } = stick();
+  const lib = new MemFile("exportLibrary.db", {});
+  lib.data = sealed;
+  rekordbox.files.set("exportLibrary.db", lib);
+  const baseline = new MemFile("exportSyncCore.db", {});
+  baseline.data = new Uint8Array([9, 9, 9]);
+  rekordbox.files.set("exportSyncCore.db", baseline);
+
+  const done = await deletePlaylistFromStick(root, 3, "playlist", new Date(2026, 10, 14, 4, 6, 0));
+  assert.equal(done.playlistName, "Freitag");
+  const after = parseRekordboxPdb(db.data.slice().buffer as ArrayBuffer);
+  assert.ok(!after.playlists.some((item) => item.name === "Freitag"));
+  assert.ok(after.playlists.some((item) => item.kind === "history" && item.name === "HISTORY 001"));
+  assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, lib.data);
+  const opened = await decryptOneLibrary(lib.data);
+  assert.ok(opened);
+  const check = new SQL.Database(opened);
+  const names = check.exec("SELECT name, attribute, playlist_id_parent FROM playlist ORDER BY playlist_id");
+  assert.deepEqual(names[0]?.values, [["Sets", 1, 0]]);
+  check.close();
+});
+
 test("a missing playlist deletes nothing and writes no backup", async () => {
   const { root, db, rekordbox } = stick();
   const before = db.data.slice();
@@ -828,8 +975,8 @@ test("a missing playlist deletes nothing and writes no backup", async () => {
 test("a playlist delete that fails the check restores export.pdb and keeps exportLibrary.db", async () => {
   let commits = 0;
   const { root, db, rekordbox } = stick({
-    onCommit: (name, data) => {
-      if (name !== "export.pdb") return data;
+    onCommit: (name, data, dirName) => {
+      if (name !== "export.pdb" || !isLiveDatabase(dirName)) return data;
       commits += 1;
       if (commits > 1) return data;
       const broken = data.slice();
@@ -903,8 +1050,8 @@ test("a truncating live writable is rolled back from RAM and keeps the backup", 
 test("when RAM restore fails the verified backup file is put back", async () => {
   let liveWrites = 0;
   const { root, db } = stick({
-    onCommit: (name, data) => {
-      if (name !== "export.pdb") return data;
+    onCommit: (name, data, dirName) => {
+      if (name !== "export.pdb" || !isLiveDatabase(dirName)) return data;
       liveWrites += 1;
       if (liveWrites === 1) {
         const broken = data.slice();
@@ -924,8 +1071,8 @@ test("when RAM restore fails the verified backup file is put back", async () => 
 
 test("when both restores fail the backup stays and nothing is pruned", async () => {
   const { root, db } = stick({
-    onCommit: (name, data) => {
-      if (name !== "export.pdb") return data;
+    onCommit: (name, data, dirName) => {
+      if (name !== "export.pdb" || !isLiveDatabase(dirName)) return data;
       const broken = data.slice();
       broken[0] ^= 0xff;
       return broken;
@@ -992,4 +1139,28 @@ test("prepareStickForPlayers puts a missing player library back from the backup"
   });
   assert.deepEqual([...(rekordbox.files.get("exportLibrary.db")?.data ?? [])], [9, 8, 7, 6]);
   assert.equal(rekordbox.files.has("exportLibrary.db-wal"), false);
+});
+
+test("a stick write stores the database as a before-write and an after-write snapshot", async () => {
+  const { root, db } = stick();
+  const original = db.data.slice();
+  await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 5, 9));
+  const snaps = root.dirs.get(BACKUP_DIR)?.dirs.get("snapshots");
+  assert.ok(snaps);
+  const ids = [...snaps.dirs.keys()].sort();
+  assert.deepEqual(ids, ["20261013-180509", "20261013-180509-01"]);
+  const before = snaps.dirs.get("20261013-180509");
+  const beforeManifest = JSON.parse(
+    new TextDecoder().decode(before?.files.get("snapshot.json")?.data ?? new Uint8Array()),
+  ) as { kind: string; library: unknown };
+  assert.equal(beforeManifest.kind, "before-write");
+  assert.equal(beforeManifest.library, null);
+  assert.deepEqual(before?.files.get("export.pdb")?.data, original);
+  const after = snaps.dirs.get("20261013-180509-01");
+  const afterManifest = JSON.parse(
+    new TextDecoder().decode(after?.files.get("snapshot.json")?.data ?? new Uint8Array()),
+  ) as { kind: string; playerReady: boolean };
+  assert.equal(afterManifest.kind, "after-write");
+  assert.equal(afterManifest.playerReady, false);
+  assert.deepEqual(after?.files.get("export.pdb")?.data, db.data);
 });

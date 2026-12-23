@@ -70,6 +70,12 @@ const de = {
   "exports.stickWrite.noneOnStick": "Keiner der Titel liegt auf diesem Stick. Es wurde nichts verändert.",
   "exports.stickWrite.alreadyThere": "Das Set liegt schon auf diesem Stick. Es wurde nichts verändert.",
   "exports.stickWrite.backupFailed": "Die Sicherung konnte nicht geschrieben werden. Es wurde nichts verändert.",
+  "exports.stickWrite.snapshotFailed":
+    "Der spielbare Stand konnte nicht gesichert werden. Es wurde nichts verändert.",
+  "exports.stickWrite.snapshotRestoreFailed":
+    "Der Stick konnte nicht auf diesen Stand zurückgelegt werden. Der vorherige Inhalt liegt wieder auf dem Stick.",
+  "exports.stickWrite.noPlayableSnapshot":
+    "Auf diesem Stick liegt kein vollständiger Stand, der auf einem Player läuft.",
   "exports.stickWrite.readBack": "Die geschriebene Datei weicht von der geplanten ab.",
   "exports.stickWrite.rolledBack":
     "Die Stick-Datenbank hat die Prüfung nach dem Schreiben nicht bestanden. Der vorherige Stand ist wiederhergestellt. ({detail})",
@@ -154,6 +160,12 @@ const en: Record<keyof typeof de, string> = {
   "exports.stickWrite.noneOnStick": "None of the tracks are on this stick. Nothing was changed.",
   "exports.stickWrite.alreadyThere": "The set is already on this stick. Nothing was changed.",
   "exports.stickWrite.backupFailed": "The backup could not be written. Nothing was changed.",
+  "exports.stickWrite.snapshotFailed":
+    "The playable snapshot could not be saved. Nothing was changed.",
+  "exports.stickWrite.snapshotRestoreFailed":
+    "The stick could not be put back to that snapshot. The previous contents are on the stick again.",
+  "exports.stickWrite.noPlayableSnapshot":
+    "This stick has no complete snapshot that plays on a player.",
   "exports.stickWrite.readBack": "The written file differs from the planned one.",
   "exports.stickWrite.rolledBack":
     "The stick database failed the check after writing. The previous state has been restored. ({detail})",

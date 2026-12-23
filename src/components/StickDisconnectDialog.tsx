@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/react";
-import { stickPicker } from "@/lib/stick-session";
+import { stickLostShowError, stickPicker } from "@/lib/stick-session";
 import {
   readLocal,
   STICK_LOST_HIDE_KEY,
@@ -109,7 +109,9 @@ export function StickDisconnectDialog({
           if (ok) finishClose();
         })
         .catch((caught) => {
-          if (!cancelled) setError(errorText(caught, tRef.current));
+          if (!cancelled && stickLostShowError(caught)) {
+            setError(errorText(caught, tRef.current));
+          }
         })
         .finally(() => {
           if (!cancelled) setBusy(false);
@@ -127,7 +129,7 @@ export function StickDisconnectDialog({
     try {
       if (await job()) finishClose();
     } catch (caught) {
-      setError(errorText(caught, t));
+      if (stickLostShowError(caught)) setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }

@@ -369,6 +369,59 @@ function selectTemplateRow(
   return values;
 }
 
+/** Root marker used by Device Library (0) and by rekordbox's own playlist table ("root"). */
+function isRootParent(parent: string | number | null): boolean {
+  if (parent == null) return true;
+  const text = String(parent).trim().toLowerCase();
+  return text === "" || text === "0" || text === "root";
+}
+
+function rootParentValue(
+  rows: { attribute: string | number | null; parent: string | number | null }[],
+): string | number | null {
+  const roots = rows.filter((row) => isRootParent(row.parent));
+  const playlist = roots.find(
+    (row) => row.attribute === 0 || row.attribute === "0" || row.attribute == null,
+  );
+  if (playlist) return playlist.parent;
+  if (roots.length) return roots[0]!.parent;
+  return 0;
+}
+
+/**
+ * A new list is always a playlist at the root. Cloning the first row would copy a
+ * folder flag, a parent inside "Sets", another list's artwork, or its UUID, and
+ * rekordbox 7.3 would then merge the two libraries into different trees.
+ */
+function newPlaylistIdentity(
+  db: SqlDb,
+  table: string,
+  columns: string[],
+): Record<string, string | number | null> {
+  const attributeCol = column(columns, "attribute");
+  const parentCol = column(columns, "playlist_id_parent") ?? column(columns, "ParentID");
+  const idCol = column(columns, "playlist_id") ?? column(columns, "ID");
+  const overrides: Record<string, string | number | null> = {};
+  if (attributeCol) overrides[attributeCol] = 0;
+  if (parentCol && idCol) {
+    const selected = [
+      quoteIdent(idCol),
+      attributeCol ? quoteIdent(attributeCol) : "0",
+      quoteIdent(parentCol),
+    ].join(", ");
+    const rows = rowsOf(db, `SELECT ${selected} FROM ${quoteIdent(table)}`).map((row) => ({
+      attribute: attributeCol ? sqlValue(row[1]) : 0,
+      parent: sqlValue(row[2]),
+    }));
+    overrides[parentCol] = rootParentValue(rows);
+  }
+  const imageCol = column(columns, "image_id") ?? column(columns, "ImageID");
+  if (imageCol) overrides[imageCol] = null;
+  const uuidCol = column(columns, "UUID");
+  if (uuidCol) overrides[uuidCol] = crypto.randomUUID();
+  return overrides;
+}
+
 function cloneRow(
   template: Record<string, string | number | null>,
   overrides: Record<string, string | number | null>,
@@ -473,6 +526,7 @@ function applyDevicePlaylists(
           [playlistIdCol]: playlistId,
           [playlistNameCol]: playlist.name,
           ...(seqCol ? { [seqCol]: sequence } : {}),
+          ...newPlaylistIdentity(db, playlistTable, playlistCols),
         }),
       );
       sequence += 1;
@@ -624,8 +678,8 @@ export async function applyOneLibraryPlaylists(
             [playlistIdCol]: playlistId,
             [playlistNameCol]: playlist.name,
             ...(seqCol ? { [seqCol]: seq } : {}),
-            ...(col(playlistCols, "UUID") ? { [col(playlistCols, "UUID")!]: crypto.randomUUID() } : {}),
             ...(col(playlistCols, "usn") ? { [col(playlistCols, "usn")!]: usn } : {}),
+            ...newPlaylistIdentity(db, playlistTable, playlistCols),
             ...(col(playlistCols, "rb_local_usn") ? { [col(playlistCols, "rb_local_usn")!]: usn } : {}),
             ...(col(playlistCols, "created_at") ? { [col(playlistCols, "created_at")!]: stamp } : {}),
             ...(col(playlistCols, "updated_at") ? { [col(playlistCols, "updated_at")!]: stamp } : {}),
@@ -785,5 +839,113 @@ export async function updateOneLibrary(
     return { status: "written", bytes: sealed, trackCount: applied.trackCount };
   } catch {
     return { status: "untouched" };
+  }
+}
+
+export type OneLibraryRemoval =
+  | { status: "removed"; bytes: Uint8Array }
+  | { status: "absent"; bytes: Uint8Array }
+  | { status: "untouched" }
+  | { status: "ambiguous" };
+
+/**
+ * Removes named playlists from an encrypted player library.
+ * `untouched` means the file could not be edited. `ambiguous` means one name
+ * matches more than one row, so nothing is deleted.
+ */
+export async function removeOneLibraryPlaylists(
+  fileBytes: Uint8Array,
+  names: string[],
+): Promise<OneLibraryRemoval> {
+  const wanted = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
+  if (!wanted.length) return { status: "untouched" };
+  const original = fileBytes.slice();
+  try {
+    const logical = await decryptOneLibrary(original);
+    if (!logical) return { status: "untouched" };
+    const applied = await applyOneLibraryRemoval(logical, wanted);
+    if (applied === "unknown") return { status: "untouched" };
+    if (applied === "ambiguous") return { status: "ambiguous" };
+    if (applied === "absent") return { status: "absent", bytes: original };
+    if (headerReserve(applied) !== RESERVE) return { status: "untouched" };
+    const sealed = await encryptOneLibrary(applied, original.slice(0, SALT_LEN));
+    if (!sealed) return { status: "untouched" };
+    const check = await decryptOneLibrary(sealed);
+    if (!check || headerReserve(check) !== RESERVE) return { status: "untouched" };
+    if (!(await playlistNamesGone(check, wanted))) return { status: "untouched" };
+    return { status: "removed", bytes: sealed };
+  } catch {
+    return { status: "untouched" };
+  }
+}
+
+type RemovalApply = Uint8Array | "absent" | "unknown" | "ambiguous";
+
+async function applyOneLibraryRemoval(logical: Uint8Array, names: string[]): Promise<RemovalApply> {
+  const db = await openDb(logical.slice());
+  try {
+    const tables =
+      db.exec("SELECT name FROM sqlite_master WHERE type = 'table'")[0]?.values.map((row) => String(row[0])) ??
+      [];
+    const playlistTable = findTable(tables, "playlist") ?? findTable(tables, "djmdPlaylist");
+    const linkTable = findTable(tables, "playlist_content") ?? findTable(tables, "djmdSongPlaylist");
+    if (!playlistTable || !linkTable) return "unknown";
+    const playlistCols = columnNames(db, playlistTable);
+    const linkCols = columnNames(db, linkTable);
+    const idCol = column(playlistCols, "playlist_id") ?? column(playlistCols, "ID");
+    const nameCol = column(playlistCols, "name");
+    const linkPlaylistCol = column(linkCols, "playlist_id") ?? column(linkCols, "PlaylistID");
+    if (!idCol || !nameCol || !linkPlaylistCol) return "unknown";
+    const rows = rowsOf(
+      db,
+      `SELECT ${quoteIdent(idCol)}, ${quoteIdent(nameCol)} FROM ${quoteIdent(playlistTable)}`,
+    ).map((row) => ({ id: String(row[0] ?? ""), name: String(row[1] ?? "") }));
+    const wanted = new Set(names);
+    for (const name of wanted) {
+      if (rows.filter((row) => row.name === name).length > 1) return "ambiguous";
+    }
+    const hits = rows.filter((row) => wanted.has(row.name));
+    if (!hits.length) return "absent";
+    const kept = rows.filter((row) => !wanted.has(row.name));
+    for (const hit of hits) {
+      db.run(`DELETE FROM ${quoteIdent(linkTable)} WHERE ${quoteIdent(linkPlaylistCol)} = ?`, [hit.id]);
+      db.run(`DELETE FROM ${quoteIdent(playlistTable)} WHERE ${quoteIdent(idCol)} = ?`, [hit.id]);
+    }
+    const after = rowsOf(
+      db,
+      `SELECT ${quoteIdent(idCol)}, ${quoteIdent(nameCol)} FROM ${quoteIdent(playlistTable)}`,
+    ).map((row) => ({ id: String(row[0] ?? ""), name: String(row[1] ?? "") }));
+    if (after.some((row) => wanted.has(row.name))) return "unknown";
+    if (after.length !== kept.length) return "unknown";
+    for (const row of kept) {
+      if (!after.some((item) => item.id === row.id && item.name === row.name)) return "unknown";
+    }
+    return db.export();
+  } catch {
+    return "unknown";
+  } finally {
+    db.close();
+  }
+}
+
+async function playlistNamesGone(logical: Uint8Array, names: string[]): Promise<boolean> {
+  const db = await openDb(logical);
+  try {
+    const tables =
+      db.exec("SELECT name FROM sqlite_master WHERE type = 'table'")[0]?.values.map((row) => String(row[0])) ??
+      [];
+    const playlistTable = findTable(tables, "playlist") ?? findTable(tables, "djmdPlaylist");
+    if (!playlistTable) return false;
+    const nameCol = column(columnNames(db, playlistTable), "name");
+    if (!nameCol) return false;
+    const wanted = new Set(names);
+    const left = rowsOf(db, `SELECT ${quoteIdent(nameCol)} FROM ${quoteIdent(playlistTable)}`).map((row) =>
+      String(row[0] ?? ""),
+    );
+    return left.every((name) => !wanted.has(name));
+  } catch {
+    return false;
+  } finally {
+    db.close();
   }
 }

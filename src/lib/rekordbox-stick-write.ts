@@ -6,12 +6,17 @@
  * Order of events, each step only starts when the one before succeeded:
  *   1. read export.pdb and work out the new file in memory (nothing is written yet)
  *   2. if exportLibrary.db is present, build the same non-empty playlist in memory.
- *      A WAL, unknown schema or a missing path aborts here — the stick is unchanged.
+ *      A WAL on that file or on exportSyncCore.db, an unknown schema, or a missing
+ *      path aborts here — the stick is unchanged. The new playlist is a root list
+ *      in both databases.
  *   3. copy the original into SETBUILDER-Backup/ and read the copy back byte for byte
  *   4. stage planned bytes as export.pdb.setbuilder-new, then replace live export.pdb
  *   5. read export.pdb back and check it is the old file plus exactly the new playlist
  *   6. if that check fails: restore from RAM, then from the verified backup file
  *   7. write the staged player library. If that fails, restore export.pdb too.
+ *   8. copy that player library onto exportSyncCore.db so rekordbox 7.3's sync
+ *      baseline matches it. A stick with no player library drops a leftover
+ *      baseline instead; rekordbox then rebuilds OneLibrary from export.pdb.
  *
  * exportLibrary.db is never deleted. The rekordbox library on the computer
  * (master.db) is never touched.
@@ -42,7 +47,11 @@ import {
   stickAlternativesPlaylistName,
   stickPlaylistName,
 } from "@/lib/stick-names";
-import { updateOneLibrary, type OneLibraryPlaylist } from "@/lib/onelibrary-write";
+import {
+  removeOneLibraryPlaylists,
+  updateOneLibrary,
+  type OneLibraryPlaylist,
+} from "@/lib/onelibrary-write";
 
 export { BACKUP_DIR, SIDECAR_DIR };
 /** Keep enough verified PDB copies that a bad run cannot wipe the last known-good. */
@@ -85,6 +94,9 @@ const COPY_CHUNK = 4 * 1024 * 1024;
 /** USB + an open rekordbox handle can stall forever; fail instead of leaving Preparing stuck. */
 const PREPARE_STEP_MS = 45_000;
 const LIBRARY_SIDECARS = ["exportLibrary.db-wal", "exportLibrary.db-shm"] as const;
+/** rekordbox 7.3's sync baseline. A stale copy makes the next connect merge or empty a library. */
+const SYNC_BASELINE = "exportSyncCore.db";
+const SYNC_SIDECARS = ["exportSyncCore.db-wal", "exportSyncCore.db-shm"] as const;
 
 function yieldToUi(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -659,6 +671,8 @@ async function commitStickPdb(options: {
   original: ArrayBuffer;
   planned: ArrayBuffer | Uint8Array;
   now?: Date;
+  /** Bytes of exportLibrary.db before this write. Null when the stick has none. */
+  libraryOriginal?: ArrayBuffer | null;
   verify: (written: ArrayBuffer) => void;
 }): Promise<{ backupName: string }> {
   const now = options.now ?? new Date();
@@ -668,6 +682,21 @@ async function commitStickPdb(options: {
     options.original,
     now,
   );
+  let libraryCopy: Uint8Array | null;
+  if (options.libraryOriginal === undefined) {
+    const handle = await file(options.location.dir, "exportLibrary.db");
+    libraryCopy = handle ? new Uint8Array(await readBytes(handle)) : null;
+  } else if (options.libraryOriginal === null) {
+    libraryCopy = null;
+  } else {
+    libraryCopy = new Uint8Array(options.libraryOriginal);
+  }
+  const { captureStickSnapshot } = await import("./stick-snapshot");
+  await captureStickSnapshot(options.root, "before-write", {
+    now,
+    pdb: new Uint8Array(options.original),
+    library: libraryCopy,
+  });
   try {
     await replaceLivePdb(options.location, planned);
     const written = await readBytes(options.location.file);
@@ -695,6 +724,24 @@ async function commitStickPdb(options: {
   }
   await pruneStickBackups(options.root);
   return { backupName };
+}
+
+async function rememberWrittenSnapshot(
+  root: DirLike,
+  now: Date,
+  pdb: ArrayBuffer | Uint8Array,
+  library: Uint8Array | null,
+): Promise<void> {
+  try {
+    const { captureStickSnapshot } = await import("./stick-snapshot");
+    await captureStickSnapshot(root, "after-write", {
+      now,
+      pdb: pdb instanceof Uint8Array ? pdb : new Uint8Array(pdb),
+      library,
+    });
+  } catch {
+    /* The live pair is already on the stick. A missing after-write copy is not a failed write. */
+  }
 }
 
 export type StickLibraryResult = "written" | "untouched" | "missing";
@@ -747,9 +794,11 @@ async function pruneLibraryBackups(root: DirLike): Promise<void> {
 }
 
 type StagedPlayerLibrary =
-  | { kind: "missing" }
+  | { kind: "missing"; dir: DirLike; dropBaseline: boolean }
+  | { kind: "baseline"; dir: DirLike; bytes: Uint8Array }
   | {
       kind: "planned";
+      dir: DirLike;
       handle: FileLike;
       original: ArrayBuffer;
       bytes: Uint8Array;
@@ -763,6 +812,63 @@ function libraryUnwritable(): PdbWriteError {
   );
 }
 
+function libraryBusy(): PdbWriteError {
+  return stickError(
+    "exports.stickWrite.libraryBusy",
+    "rekordbox hält die Player-Library noch offen. In rekordbox den Stick auswerfen oder rekordbox schließen, dann erneut vorbereiten.",
+  );
+}
+
+/** A non-empty WAL means rekordbox still has the library or its 7.3 baseline open. */
+async function assertLibrariesQuiet(dir: DirLike): Promise<void> {
+  for (const name of [LIBRARY_SIDECARS[0], SYNC_SIDECARS[0]]) {
+    const wal = await file(dir, name);
+    if (wal && (await wal.getFile()).size > 0) throw libraryBusy();
+  }
+}
+
+async function removeNamed(dir: DirLike, name: string): Promise<void> {
+  if (!dir.removeEntry) return;
+  try {
+    await dir.removeEntry(name);
+  } catch {
+    /* already gone */
+  }
+}
+
+async function removeSyncSidecars(dir: DirLike): Promise<void> {
+  for (const name of SYNC_SIDECARS) await removeNamed(dir, name);
+}
+
+/** Drops rekordbox 7.3's baseline so the next connect rebuilds from export.pdb. */
+async function removeSyncBaseline(dir: DirLike): Promise<void> {
+  if (!dir.removeEntry) throw libraryUnwritable();
+  await removeSyncSidecars(dir);
+  await removeNamed(dir, SYNC_BASELINE);
+  if (await file(dir, SYNC_BASELINE)) throw libraryUnwritable();
+}
+
+/** Makes exportSyncCore.db a byte copy of the player library we just wrote. */
+async function publishSyncBaseline(dir: DirLike, bytes: Uint8Array): Promise<void> {
+  const existing = await file(dir, SYNC_BASELINE);
+  const original = existing ? await readBytes(existing) : null;
+  const next = bytesToBuffer(bytes);
+  if (original && sameBytes(original, next)) {
+    await removeSyncSidecars(dir);
+    return;
+  }
+  const handle = existing ?? (await dir.getFileHandle(SYNC_BASELINE, { create: true }));
+  try {
+    await replaceFile(handle, bytes);
+    if (!sameBytes(await readBytes(handle), next)) throw new Error("readback");
+    await removeSyncSidecars(dir);
+  } catch (error) {
+    if (original) await restoreOriginal(handle, original).catch(() => undefined);
+    else await removeNamed(dir, SYNC_BASELINE);
+    throw error;
+  }
+}
+
 /** Builds the player-library bytes in memory. Writes nothing. */
 async function stagePlayerLibrary(
   dir: DirLike,
@@ -770,15 +876,10 @@ async function stagePlayerLibrary(
   lists: { name: string; ids: number[] }[],
   now: Date,
 ): Promise<StagedPlayerLibrary> {
+  await assertLibrariesQuiet(dir);
   const handle = await file(dir, "exportLibrary.db");
-  if (!handle) return { kind: "missing" };
-  const wal = await file(dir, LIBRARY_SIDECARS[0]);
-  if (wal && (await wal.getFile()).size > 0) {
-    throw stickError(
-      "exports.stickWrite.libraryBusy",
-      "rekordbox hält die Player-Library noch offen. In rekordbox den Stick auswerfen oder rekordbox schließen, dann erneut vorbereiten.",
-    );
-  }
+  const baseline = await file(dir, SYNC_BASELINE);
+  if (!handle) return { kind: "missing", dir, dropBaseline: Boolean(baseline) };
   const expected = lists.reduce((sum, list) => sum + list.ids.length, 0);
   if (!lists.length || expected < 1 || lists.some((list) => !list.ids.length)) {
     throw libraryUnwritable();
@@ -797,6 +898,7 @@ async function stagePlayerLibrary(
   }
   return {
     kind: "planned",
+    dir,
     handle,
     original,
     bytes: planned.bytes,
@@ -811,9 +913,14 @@ async function commitPlayerLibrary(
   now: Date,
 ): Promise<Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">> {
   if (staged.kind === "missing") {
+    if (staged.dropBaseline) await removeSyncBaseline(staged.dir);
     return { library: "missing", libraryTrackCount: 0, libraryBackupName: null };
   }
-  const { handle, original, bytes, trackCount } = staged;
+  if (staged.kind === "baseline") {
+    await publishSyncBaseline(staged.dir, staged.bytes);
+    return { library: "untouched", libraryTrackCount: 0, libraryBackupName: null };
+  }
+  const { dir, handle, original, bytes, trackCount } = staged;
 
   const backupDir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
   const backupName = `exportLibrary-${stamp(now)}.db`;
@@ -831,6 +938,7 @@ async function commitPlayerLibrary(
     await replaceFile(handle, bytes);
     const written = await readBytes(handle);
     if (!sameBytes(written, next)) throw new Error("readback");
+    await publishSyncBaseline(dir, bytes);
   } catch {
     try {
       await restoreOriginal(handle, original);
@@ -885,6 +993,7 @@ export async function writeSetToStick(
     original,
     planned: final,
     now,
+    libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
       if (altResult) {
         verifyPdbUpdate(result?.buffer ?? original, written, {
@@ -925,10 +1034,19 @@ export async function writeSetToStick(
   ) {
     if (stagedLibrary.kind === "planned") {
       await restoreOriginal(stagedLibrary.handle, stagedLibrary.original).catch(() => undefined);
+      await publishSyncBaseline(stagedLibrary.dir, new Uint8Array(stagedLibrary.original)).catch(
+        () => undefined,
+      );
     }
     await restoreOriginal(location.file, original);
     throw libraryUnwritable();
   }
+  await rememberWrittenSnapshot(
+    root,
+    now,
+    final,
+    stagedLibrary.kind === "planned" ? stagedLibrary.bytes : null,
+  );
   return {
     playlistName,
     alternativesName,
@@ -1037,6 +1155,7 @@ export async function rewriteSetToStick(
     original,
     planned,
     now,
+    libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
       if (altAdded) {
         verifyPdbUpdate(result.buffer, written, {
@@ -1071,10 +1190,19 @@ export async function rewriteSetToStick(
   if (libraryState.library === "written" && libraryState.libraryTrackCount !== libraryCount) {
     if (stagedLibrary.kind === "planned") {
       await restoreOriginal(stagedLibrary.handle, stagedLibrary.original).catch(() => undefined);
+      await publishSyncBaseline(stagedLibrary.dir, new Uint8Array(stagedLibrary.original)).catch(
+        () => undefined,
+      );
     }
     await restoreOriginal(location.file, original);
     throw libraryUnwritable();
   }
+  await rememberWrittenSnapshot(
+    root,
+    now,
+    planned,
+    stagedLibrary.kind === "planned" ? stagedLibrary.bytes : null,
+  );
   return {
     playlistName: playlist.name,
     alternativesName,
@@ -1106,9 +1234,34 @@ export function stickPlaylistKey(
 }
 
 /**
+ * Plans the same playlist removal in the player library. Writes nothing.
+ * An unreadable library is left byte-for-byte and the Device Library delete still proceeds.
+ * Two rows with the same name abort before either database is touched.
+ */
+async function stagePlaylistRemoval(dir: DirLike, name: string): Promise<StagedPlayerLibrary> {
+  await assertLibrariesQuiet(dir);
+  const handle = await file(dir, "exportLibrary.db");
+  const baseline = await file(dir, SYNC_BASELINE);
+  if (!handle) return { kind: "missing", dir, dropBaseline: Boolean(baseline) };
+  const original = await readBytes(handle);
+  const planned = await removeOneLibraryPlaylists(new Uint8Array(original), [name]);
+  if (planned.status === "ambiguous") throw libraryUnwritable();
+  if (planned.status === "untouched") return { kind: "missing", dir, dropBaseline: false };
+  if (planned.status === "absent") return { kind: "baseline", dir, bytes: new Uint8Array(original) };
+  return {
+    kind: "planned",
+    dir,
+    handle,
+    original,
+    bytes: planned.bytes,
+    trackCount: 1,
+  };
+}
+
+/**
  * Removes one playlist or history list from export.pdb.
- * Audio files stay. exportLibrary.db is not opened and not deleted.
- * master.db on the computer is not touched.
+ * A readable player library loses that playlist too, and exportSyncCore.db is
+ * updated to match. Audio files stay. master.db on the computer is not touched.
  * A SETBUILDER-Backup copy is written and checked before the database is replaced.
  */
 export async function deletePlaylistFromStick(
@@ -1120,6 +1273,10 @@ export async function deletePlaylistFromStick(
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
   const result = deletePlaylistFromPdb(original, { playlistId, kind });
+  const stagedLibrary =
+    kind === "playlist"
+      ? await stagePlaylistRemoval(location.dir, result.name)
+      : { kind: "missing" as const, dir: location.dir, dropBaseline: false };
 
   const { backupName } = await commitStickPdb({
     root,
@@ -1136,6 +1293,12 @@ export async function deletePlaylistFromStick(
       });
     },
   });
+  try {
+    await commitPlayerLibrary(root, stagedLibrary, now);
+  } catch (error) {
+    await restoreOriginal(location.file, original);
+    throw error;
+  }
   return { playlistName: result.name, kind: result.kind, backupName };
 }
 

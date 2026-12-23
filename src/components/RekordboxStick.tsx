@@ -46,6 +46,7 @@ import {
   type DirLike,
   type StickPrepareReporter,
 } from "@/lib/rekordbox-stick-write";
+import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import {
   clearSavedVolumeName,
   localStickVolume,
@@ -346,6 +347,8 @@ export function RekordboxStick({
   const [volumes, setVolumes] = useState<PioneerVolumeInfo[] | null>(null);
   const [error, setError] = useState<StickError | null>(null);
   const [health, setHealth] = useState<StickHealth | null>(null);
+  const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
+  const snapGen = useRef(0);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthRoot, setHealthRoot] = useState<DirLike | null>(null);
   const [healthFiles, setHealthFiles] = useState<File[] | null>(null);
@@ -386,21 +389,32 @@ export function RekordboxStick({
   async function refreshHealth(source: { handle?: DirLike | null; files?: File[] | null } = {}) {
     const handle = source.handle !== undefined ? source.handle : healthRoot;
     const files = source.files !== undefined ? source.files : healthFiles;
+    const gen = ++snapGen.current;
     setCheckingHealth(true);
     try {
       if (handle) {
-        setHealth(await inspectStick(handle));
+        const next = await inspectStick(handle);
+        if (gen !== snapGen.current) return;
+        setHealth(next);
+        void syncStickSnapshots(handle, next.verdict === "ready")
+          .then((list) => {
+            if (gen === snapGen.current) setSnapshots(list);
+          })
+          .catch(() => {
+            if (gen === snapGen.current) setSnapshots([]);
+          });
         return;
       }
+      setSnapshots([]);
       if (files?.length) {
         setHealth(await inspectStickFiles(files));
         return;
       }
       setHealth(null);
     } catch (error) {
-      if (!isStickReadBusy(error)) setHealth(null);
+      if (!isStickReadBusy(error) && gen === snapGen.current) setHealth(null);
     } finally {
-      setCheckingHealth(false);
+      if (gen === snapGen.current) setCheckingHealth(false);
     }
   }
 
@@ -1028,6 +1042,18 @@ export function RekordboxStick({
                 healthRoot
                   ? async () => {
                       await requestStickRepair(healthRoot.name);
+                      await refreshHealth({ handle: healthRoot });
+                    }
+                  : undefined
+              }
+              snapshots={snapshots}
+              onRestoreSnapshot={
+                healthRoot
+                  ? async (id: string) => {
+                      if (!(await stickPermission(healthRoot, "readwrite", true))) {
+                        throw new Error("perm");
+                      }
+                      await restoreStickSnapshot(healthRoot, id);
                       await refreshHealth({ handle: healthRoot });
                     }
                   : undefined

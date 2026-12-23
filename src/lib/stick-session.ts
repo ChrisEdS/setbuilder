@@ -56,6 +56,14 @@ export function isAbsentStickMiss(error: unknown): boolean {
 }
 
 /**
+ * Stick-disconnected dialog already says the stick is gone. A leftover
+ * “choose the whole stick / no export.pdb” line contradicts that.
+ */
+export function stickLostShowError(error: unknown): boolean {
+  return !isAbsentStickMiss(error);
+}
+
+/**
  * A ready stick already occupies the header. A leftover read/empty/blocked
  * notice would contradict “Loaded now”. noSets still belongs on that stick.
  * A pdb-miss with no volume mounted is not a wrong folder — nothing is connected.
