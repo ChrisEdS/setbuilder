@@ -55,6 +55,7 @@ import {
   incomingLoopHold,
   type JoinPlan,
 } from "@/lib/join";
+import { startJoinPlayback } from "@/lib/join-playback";
 import { playedBpm } from "@/lib/pitch";
 import { resolveTrackAudio } from "@/lib/stick-file";
 import { isPlayableStickAudio } from "@/lib/stick-audio";
@@ -85,6 +86,7 @@ import {
 
 export type JoinHandle = {
   toggle: () => void;
+  setPlaying: (playing: boolean) => void;
   cue: () => void;
   jumpBar: (direction: 1 | -1) => void;
 };
@@ -775,6 +777,7 @@ export function JoinDeck({
   const readyIn = useRef(false);
   const syncing = useRef(false);
   const hearingRef = useRef(false);
+  const pendingStart = useRef<symbol | null>(null);
   const loopRef = useRef(false);
   const outBeatRef = useRef<BeatLoop | null>(null);
   const inBeatRef = useRef<BeatLoop | null>(null);
@@ -934,7 +937,6 @@ export function JoinDeck({
     onPlayingRef.current = onPlaying;
     muteOut.current = outMuted;
     muteIn.current = inMuted;
-    readyIn.current = Boolean(incomingSrc);
     planRef.current = plan;
     syncing.current = sync && canSync;
     crossRef.current = cross;
@@ -986,6 +988,11 @@ export function JoinDeck({
 
   useEffect(() => {
     function onStickWillEject() {
+      readyIn.current = false;
+      pendingStart.current = null;
+      armed.current = null;
+      hearingRef.current = false;
+      onPlayingRef.current(false);
       for (const node of [outRef.current, inRef.current]) {
         if (!node) continue;
         node.pause();
@@ -1025,6 +1032,8 @@ export function JoinDeck({
     })();
     return () => {
       cancelled = true;
+      // Do not replay the old neighbor while resolveTrackAudio is pending.
+      readyIn.current = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [incomingPath, stickEpoch]);
@@ -1034,6 +1043,7 @@ export function JoinDeck({
     if (!inn || !incomingSrc) return;
     inn.src = incomingSrc;
     inn.load();
+    readyIn.current = true;
   }, [incomingSrc]);
 
   useEffect(() => {
@@ -1429,12 +1439,14 @@ export function JoinDeck({
     const out = outRef.current;
     const inn = inRef.current;
     return () => {
+      pendingStart.current = null;
+      armed.current = null;
       hearingRef.current = false;
       out?.pause();
       inn?.pause();
       onPlayingRef.current(false);
     };
-  }, []);
+  }, [outgoingSrc, incomingPath]);
 
   useEffect(() => {
     if (!outgoingSrc) return;
@@ -1467,8 +1479,9 @@ export function JoinDeck({
     const out = outRef.current;
     const inn = inRef.current;
     const current = planRef.current;
-    if (!out || !inn || !current || !readyIn.current) return;
-    if (hearingRef.current) {
+    if (!out || !inn || !current) return;
+    if (hearingRef.current || pendingStart.current) {
+      pendingStart.current = null;
       const running = armed.current;
       if (running?.endedAt != null) running.endedAgoMs = performance.now() - running.endedAt;
       out.pause();
@@ -1477,17 +1490,19 @@ export function JoinDeck({
       onPlayingRef.current(false);
       return;
     }
+    if (!outgoingSrc || !readyIn.current) return;
     const resume = armed.current;
-    void (async () => {
-      const graph = graphRef.current;
-      if (graph?.ctx.state === "suspended") await graph.ctx.resume();
+    const playMs = mixOverlapMs(heardRef.current, overlapMs);
+    if (!resume && !(playMs > 0)) return;
+    const request = Symbol();
+    pendingStart.current = request;
+    const isCurrent = () => pendingStart.current === request;
+    const prepare = () => {
       out.playbackRate = current.outRate;
       inn.playbackRate = current.inRate;
       if ("preservesPitch" in out) out.preservesPitch = masterTempo;
       if ("preservesPitch" in inn) inn.preservesPitch = masterTempo;
       if (!resume) {
-        const playMs = mixOverlapMs(heardRef.current, overlapMs);
-        if (!(playMs > 0)) return;
         outSlipRef.current = 0;
         outPendingRef.current = null;
         inPendingRef.current = null;
@@ -1512,19 +1527,15 @@ export function JoinDeck({
         graphNow.outGain.gain.value = muteOut.current ? 0 : mix.outgoing;
         graphNow.inGain.gain.value = muteIn.current ? 0 : mix.incoming;
       }
-      try {
-        const starting = [inn.play()];
-        if (!out.ended) starting.push(out.play());
-        await Promise.all(starting);
-        hearingRef.current = true;
-        onPlayingRef.current(true);
-      } catch {
-        if (!resume) armed.current = null;
-        hearingRef.current = false;
-        onPlayingRef.current(false);
-      }
-    })();
-  }, [masterTempo, overlapMs]);
+    };
+    void startJoinPlayback(out, inn, graphRef.current?.ctx, prepare, isCurrent).then((playing) => {
+      if (!isCurrent()) return;
+      pendingStart.current = null;
+      if (!playing && !resume) armed.current = null;
+      hearingRef.current = playing;
+      onPlayingRef.current(playing);
+    });
+  }, [masterTempo, outgoingSrc, overlapMs]);
 
   const releaseFader = useCallback(() => {
     crossHeld.current = false;
@@ -1538,7 +1549,8 @@ export function JoinDeck({
     const inn = inRef.current;
     const current = planRef.current;
     if (!out || !inn || !current) return;
-    if (hearingRef.current) {
+    if (hearingRef.current || pendingStart.current) {
+      pendingStart.current = null;
       out.pause();
       inn.pause();
       hearingRef.current = false;
@@ -1599,7 +1611,16 @@ export function JoinDeck({
     setInCueMs(nextIn);
   }, [incomingDurationMs, outgoingDurationMs]);
 
-  useImperativeHandle(commandRef, () => ({ toggle, cue: cuePress, jumpBar }), [toggle, cuePress, jumpBar]);
+  useImperativeHandle(commandRef, () => ({
+    toggle,
+    setPlaying(playing: boolean) {
+      // Row and stick commands request a state, not a toggle.
+      const active = hearingRef.current || pendingStart.current !== null;
+      if (playing !== active) toggle();
+    },
+    cue: cuePress,
+    jumpBar,
+  }), [toggle, cuePress, jumpBar]);
 
   function durationOf(side: "out" | "in"): number {
     return side === "out" ? outgoingDurationMs : incomingDurationMs;
