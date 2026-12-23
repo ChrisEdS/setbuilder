@@ -10,10 +10,13 @@ import {
   stickLibraryRows,
   type RekordboxStickSet,
 } from "@/lib/rekordbox-stick";
+import { readStoredDraft } from "@/lib/set-builder-draft";
 import { rememberStickFiles, stickFileCount } from "@/lib/stick-audio";
 import { enqueueWork } from "@/lib/work-queue";
 import {
+  getStickHandleEpoch,
   hydrateStickMedia,
+  isStickEjecting,
   loadPersistedStickHandle,
   pickAndRememberStick,
   readStickFromHandle,
@@ -83,9 +86,15 @@ export function StickReloadBanner({
           ? existing
           : await pickAndRememberStick("read");
       if (!handle) return;
+      const epoch = getStickHandleEpoch();
       await enqueueWork(async () => {
         const stick = await readStickFromHandle(handle);
-        await hydrateStickMedia(handle, mediaPathsForDraft(draft, stick.library));
+        if (isStickEjecting() || epoch !== getStickHandleEpoch()) return;
+        await hydrateStickMedia(
+          handle,
+          mediaPathsForDraft(readStoredDraft(), stick.library),
+        );
+        if (isStickEjecting() || epoch !== getStickHandleEpoch()) return;
         await finish(stickLibraryRows(stick.library, stick.sets), stick.sets);
       }, {
         operation: "stick-reconnect",
@@ -130,6 +139,7 @@ export function StickReloadBanner({
                 if (!files.length) return;
                 setBusy(true);
                 setError(null);
+                const epoch = getStickHandleEpoch();
                 void enqueueWork(
                   () => readRekordboxStick(files),
                   {
@@ -140,6 +150,7 @@ export function StickReloadBanner({
                   },
                 )
                   .then((stick) => {
+                    if (isStickEjecting() || epoch !== getStickHandleEpoch()) return;
                     rememberStickFiles(files);
                     return finish(stickLibraryRows(stick.library, stick.sets), stick.sets);
                   })
