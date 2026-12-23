@@ -67,12 +67,18 @@ export function equalPowerGains(progress: number): { outgoing: number; incoming:
   return { outgoing: Math.cos(angle), incoming: Math.sin(angle) };
 }
 
+const downbeatCache = new WeakMap<readonly AnlzBeat[], number[]>();
+const barBoundsCache = new WeakMap<readonly number[], { origin: number; bounds: number[] }>();
+
 function downbeatsOf(beats: readonly AnlzBeat[]): number[] {
+  const cached = downbeatCache.get(beats);
+  if (cached) return cached;
   const times: number[] = [];
   for (const beat of beats) {
     if (beat.beat !== 1 || !Number.isFinite(beat.timeMs)) continue;
     times.push(beat.timeMs);
   }
+  downbeatCache.set(beats, times);
   return times;
 }
 
@@ -147,10 +153,13 @@ export type BarLock = {
 /** Mix start, then every downbeat after it. Bar 0 can sit off the grid (ms offset). */
 function mixBarBounds(downs: readonly number[], startMs: number): number[] {
   const origin = Number.isFinite(startMs) ? Math.max(0, startMs) : 0;
+  const cached = barBoundsCache.get(downs);
+  if (cached && cached.origin === origin) return cached.bounds;
   const bounds = [origin];
   for (const time of downs) {
     if (time > origin + 1) bounds.push(time);
   }
+  barBoundsCache.set(downs, { origin, bounds });
   return bounds;
 }
 

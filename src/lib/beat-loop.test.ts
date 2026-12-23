@@ -158,6 +158,18 @@ test("wrap jumps to the start at the end and keeps the overshoot", () => {
   assert.equal(wrapBeatLoop(12_050, loop), 8_050);
 });
 
+test("a stalled frame still wraps inside the loop without scanning a grid", () => {
+  const loop = { startMs: 8_000, endMs: 10_000 };
+  const late = stepBeatLoop(18_350, loop, null);
+  assert.equal(late.fileMs, 8_350);
+  assert.equal(late.seekMs, 8_350);
+  const started = performance.now();
+  for (let index = 0; index < 20_000; index += 1) {
+    stepBeatLoop(10_000 + index, loop, null);
+  }
+  assert.ok(performance.now() - started < 50, "loop wrap is per-frame, not per-grid");
+});
+
 test("a landing seek does not count the same jump twice", () => {
   const loop = { startMs: 8_000, endMs: 10_000 };
   const first = stepBeatLoop(10_000, loop, null);
