@@ -1441,6 +1441,11 @@ function PreviewDock({
   if (joinOpen && joinMiss) {
     setJoinOpen(false);
   }
+  const joinLengthMs = resolvedOverlapMs(
+    { transition: track.transition ?? "unset", overlapMs: track.overlapMs },
+    blendMs,
+  );
+  const zeroLengthJoin = joinOpen && joinLengthMs === 0;
   const nextJoin = next
     ? mixJoin(
         { keyCamelot: track.keyCamelot || "", bpm: track.bpm || "" },
@@ -1727,10 +1732,16 @@ function PreviewDock({
               </button>
             </Tip>
             {src ? (
-              <Tip text={playing ? t("crates.player.pauseTip") : t("crates.player.playTip")}>
+              <Tip
+                disabled={zeroLengthJoin}
+                text={zeroLengthJoin
+                  ? t("crates.player.joinNeedLength")
+                  : playing ? t("crates.player.pauseTip") : t("crates.player.playTip")}
+              >
                 <button
                   type="button"
-                  className="player-play"
+                  className={zeroLengthJoin ? "player-play is-disabled" : "player-play"}
+                  disabled={zeroLengthJoin}
                   onClick={togglePlay}
                   aria-label={playing ? t("crates.player.pause") : t("crates.player.play")}
                 >
@@ -1896,10 +1907,7 @@ function PreviewDock({
                 incomingBpm={next.bpm || ""}
                 incomingCues={next.cues}
                 stickEpoch={stickEpoch}
-                overlapMs={resolvedOverlapMs(
-                  { transition: track.transition ?? "unset", overlapMs: track.overlapMs },
-                  blendMs,
-                )}
+                overlapMs={joinLengthMs}
                 onOverlap={(ms) => rehearsal?.onOverlap(track.id, ms)}
                 pitchPercent={pitchPercent(pitchPosition, pitchRange)}
                 masterTempo={canMasterTempo && masterTempo}

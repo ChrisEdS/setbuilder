@@ -1493,7 +1493,7 @@ export function JoinDeck({
     if (!outgoingSrc || !readyIn.current) return;
     const resume = armed.current;
     const playMs = mixOverlapMs(heardRef.current, overlapMs);
-    if (!resume && !(playMs > 0)) return;
+    if (!(playMs > 0)) return;
     const request = Symbol();
     pendingStart.current = request;
     const isCurrent = () => pendingStart.current === request;
@@ -1537,12 +1537,33 @@ export function JoinDeck({
     });
   }, [masterTempo, outgoingSrc, overlapMs]);
 
-  const releaseFader = useCallback(() => {
+  const returnToStart = useCallback(() => {
+    const out = outRef.current;
+    const inn = inRef.current;
+    const current = planRef.current;
+    if (!out || !inn || !current) return;
+    pendingStart.current = null;
+    out.pause();
+    inn.pause();
+    hearingRef.current = false;
+    out.currentTime = current.outStartMs / 1000;
+    inn.currentTime = current.inStartMs / 1000;
+    armed.current = null;
+    outSlipRef.current = 0;
+    outPendingRef.current = null;
+    inPendingRef.current = null;
+    inHoldRef.current = null;
     crossHeld.current = false;
     crossRef.current = 0;
     setCross(0);
     if (crossInputRef.current) crossInputRef.current.value = "0";
+    onPlayingRef.current(false);
   }, []);
+
+  useEffect(() => {
+    // A zero span has no playback end point. Cancel pending starts and paused resumes too.
+    if (overlapMs === 0 && (armed.current || pendingStart.current)) returnToStart();
+  }, [overlapMs, returnToStart]);
 
   const cuePress = useCallback(() => {
     const out = outRef.current;
@@ -1550,19 +1571,7 @@ export function JoinDeck({
     const current = planRef.current;
     if (!out || !inn || !current) return;
     if (hearingRef.current || pendingStart.current) {
-      pendingStart.current = null;
-      out.pause();
-      inn.pause();
-      hearingRef.current = false;
-      out.currentTime = current.outStartMs / 1000;
-      inn.currentTime = current.inStartMs / 1000;
-      armed.current = null;
-      outSlipRef.current = 0;
-      outPendingRef.current = null;
-      inPendingRef.current = null;
-      inHoldRef.current = null;
-      releaseFader();
-      onPlayingRef.current(false);
+      returnToStart();
       return;
     }
     const running = armed.current;
@@ -1574,7 +1583,7 @@ export function JoinDeck({
     setOutCueMs(nowOut);
     setInFree(true);
     setInCueMs(nowIn);
-  }, [releaseFader]);
+  }, [returnToStart]);
 
   const nudgeIncomingOffset = useCallback((deltaMs: number) => {
     if (!Number.isFinite(deltaMs) || deltaMs === 0) return;
@@ -2405,6 +2414,9 @@ export function JoinDeck({
         </div>
         </div>
       </div>
+      {overlapMs === 0 ? (
+        <p className="player-fallback" role="status">{t("crates.player.joinNeedLength")}</p>
+      ) : null}
       {incomingIssue ? <p className="player-fallback">{t("crates.player.joinNeedStick")}</p> : null}
     </div>
   );
