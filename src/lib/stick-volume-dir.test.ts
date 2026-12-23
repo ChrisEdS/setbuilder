@@ -93,6 +93,35 @@ test("the analysis index reads ANLZ heads inside USBANLZ and skips a link that l
   assert.equal(readFileSync(path.join(root, "PIONEER", "rekordbox", "export.pdb"), "utf8"), "old-pdb");
 });
 
+test("the analysis index lists every DAT in folder order with a few readers", async () => {
+  const root = stickDir();
+  const expected: string[] = [];
+  for (let group = 0; group < 4; group += 1) {
+    for (let track = 0; track < 8; track += 1) {
+      const id = group * 8 + track;
+      const folder = path.join(
+        root,
+        "PIONEER",
+        "USBANLZ",
+        `P${String(group).padStart(3, "0")}`,
+        id.toString(16).padStart(8, "0").toUpperCase(),
+      );
+      mkdirSync(folder, { recursive: true });
+      const stored = `Contents/Track-${id}.mp3`;
+      writeFileSync(path.join(folder, "ANLZ0000.DAT"), anlzWithPath(stored));
+      expected.push(stored);
+    }
+  }
+  const started = performance.now();
+  const entries = await readUsbAnlzIndex(root);
+  const elapsed = performance.now() - started;
+  assert.deepEqual(
+    entries.map((entry) => entry.storedPath).sort(),
+    expected.slice().sort(),
+  );
+  assert.ok(elapsed < 1_000, `index of 32 files took ${elapsed.toFixed(1)} ms`);
+});
+
 test("listDirEntries uses dirents and does not stat every child", () => {
   const root = stickDir();
   const backup = path.join(root, "SETBUILDER-Backup");

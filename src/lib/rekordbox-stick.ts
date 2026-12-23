@@ -7,8 +7,8 @@ import { energyFromRekordboxTags, hasKnownEnergy } from "@/lib/energy";
 import { tDe, type Translate } from "@/lib/i18n/core";
 import { LocalizedError } from "@/lib/i18n/error";
 import { parseKeyValue } from "@/lib/key-import";
+import { parseRekordboxPdbAsync } from "@/lib/rekordbox-pdb-parse";
 import {
-  parseRekordboxPdb,
   rekordboxColorFromAttribute,
   rekordboxStarsFromAttribute,
   type PdbLibrary,
@@ -107,8 +107,7 @@ export async function readRekordboxStick(files: File[]): Promise<RekordboxStickR
     findFile(files, (path) => path.endsWith(".pdb"));
   if (pdb) {
     const buffer = await readBlobBuffer(pdb);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    return stickReadFromPdb(parseRekordboxPdb(buffer), displayPath(pdb));
+    return stickReadFromPdb(await parseRekordboxPdbAsync(buffer), displayPath(pdb));
   }
 
   const xml = findFile(

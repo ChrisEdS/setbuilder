@@ -296,7 +296,8 @@ export function volumeDirectory(root: string, volumeName: string, io: VolumeIo):
 }
 
 const ANALYSIS_DAT = /^ANLZ\d+\.DAT$/i;
-const INDEX_READERS = 16;
+/** USB is slower with 16 overlapping 4 KB reads while preview may also fetch audio. */
+const INDEX_READERS = 4;
 
 export type AnlzIndexEntry = {
   storedPath: string;
