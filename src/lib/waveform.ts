@@ -113,6 +113,46 @@ export function waveformLoudest(bands: WaveformBands): number {
 }
 
 /**
+ * Club files are stereo. Extra channels are ignored so a 5.1 decode
+ * does not darken the strip. Mono returns the original buffer.
+ */
+export function mixdownChannels(channels: readonly Float32Array[]): Float32Array {
+  const first = channels[0];
+  if (!first) return new Float32Array(0);
+  const second = channels[1];
+  if (!second) return first;
+  const mixed = new Float32Array(first.length);
+  for (let index = 0; index < first.length; index += 1) {
+    mixed[index] = ((first[index] ?? 0) + (second[index] ?? 0)) * 0.5;
+  }
+  return mixed;
+}
+
+/** Bucket count used for preview strips. About 180 columns per second. */
+export function waveformBucketCount(durationSeconds: number): number {
+  const duration = Number.isFinite(durationSeconds) ? durationSeconds : 0;
+  return Math.min(24_000, Math.max(1400, Math.floor(duration * 180)));
+}
+
+export type ComputedWaveform = {
+  bands: WaveformBands;
+  durationMs: number;
+};
+
+/** Mixdown plus bands. Safe to run in a worker; the caller keeps decode. */
+export function computeWaveformFromChannels(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  durationSeconds: number,
+): ComputedWaveform {
+  const duration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0;
+  return {
+    bands: waveformBands(mixdownChannels(channels), sampleRate, waveformBucketCount(duration)),
+    durationMs: duration * 1000,
+  };
+}
+
+/**
  * One pass over the decoded samples. A slow filter keeps the kick and bass,
  * a faster one keeps the body, and what is left is the top. Each band is 0–1.
  */

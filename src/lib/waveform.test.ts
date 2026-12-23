@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitLead, trackLead, waveformBands, waveformPeaks, waveformWindow, zoomAround, zoomWindow } from "./waveform.ts";
+import { computeWaveformFromChannels, fitLead, mixdownChannels, trackLead, waveformBands, waveformBucketCount, waveformPeaks, waveformWindow, zoomAround, zoomWindow } from "./waveform.ts";
 
 test("peaks follow the body and the loudest sample in each bucket", () => {
   const samples = new Float32Array(8);
@@ -84,4 +84,31 @@ test("an empty buffer still returns the requested buckets", () => {
   const peaks = waveformPeaks(new Float32Array(), 4);
   assert.equal(peaks.low.length, 4);
   assert.equal(peaks.high[3], 0);
+});
+
+test("stereo mixdown averages the first two channels and ignores a third", () => {
+  const left = new Float32Array([1, 0.5]);
+  const right = new Float32Array([-1, 0.25]);
+  const extra = new Float32Array([9, 9]);
+  assert.deepEqual(Array.from(mixdownChannels([left])), [1, 0.5]);
+  assert.deepEqual(Array.from(mixdownChannels([left, right, extra])), [0, 0.375]);
+  const empty = mixdownChannels([]);
+  assert.equal(empty.length, 0);
+});
+
+test("channel compute matches mixdown plus bands for the same duration", () => {
+  const left = new Float32Array(4000);
+  const right = new Float32Array(4000);
+  for (let index = 0; index < left.length; index += 1) {
+    left[index] = Math.sin((2 * Math.PI * 80 * index) / 4000) * 0.4;
+    right[index] = left[index] * -1;
+  }
+  const duration = 1;
+  const fromChannels = computeWaveformFromChannels([left, right], 4000, duration);
+  const mixed = mixdownChannels([left, right]);
+  const direct = waveformBands(mixed, 4000, waveformBucketCount(duration));
+  assert.equal(fromChannels.durationMs, 1000);
+  assert.deepEqual(Array.from(fromChannels.bands.low), Array.from(direct.low));
+  assert.deepEqual(Array.from(fromChannels.bands.mid), Array.from(direct.mid));
+  assert.deepEqual(Array.from(fromChannels.bands.high), Array.from(direct.high));
 });
