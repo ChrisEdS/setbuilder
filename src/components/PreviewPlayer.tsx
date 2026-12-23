@@ -1313,8 +1313,12 @@ function PreviewDock({
   useEffect(() => {
     if (transport.pauseToken === seenPauseToken.current) return;
     seenPauseToken.current = transport.pauseToken;
+    if (joinOpenRef.current) {
+      joinCommand.current?.setPlaying(false);
+      return;
+    }
     const audio = audioRef.current;
-    if (!audio || !src || joinOpenRef.current) return;
+    if (!audio || !src) return;
     audio.pause();
     setPlaying(false);
   }, [transport.pauseToken, src]);
@@ -1322,8 +1326,12 @@ function PreviewDock({
   useEffect(() => {
     if (transport.playToken === seenPlayToken.current) return;
     seenPlayToken.current = transport.playToken;
+    if (joinOpenRef.current) {
+      joinCommand.current?.setPlaying(true);
+      return;
+    }
     const audio = audioRef.current;
-    if (!audio || !src || joinOpenRef.current) return;
+    if (!audio || !src) return;
     void audio.play().then(
       () => setPlaying(true),
       () => {

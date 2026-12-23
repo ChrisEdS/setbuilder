@@ -86,6 +86,7 @@ import {
 
 export type JoinHandle = {
   toggle: () => void;
+  setPlaying: (playing: boolean) => void;
   cue: () => void;
   jumpBar: (direction: 1 | -1) => void;
 };
@@ -1610,7 +1611,16 @@ export function JoinDeck({
     setInCueMs(nextIn);
   }, [incomingDurationMs, outgoingDurationMs]);
 
-  useImperativeHandle(commandRef, () => ({ toggle, cue: cuePress, jumpBar }), [toggle, cuePress, jumpBar]);
+  useImperativeHandle(commandRef, () => ({
+    toggle,
+    setPlaying(playing: boolean) {
+      // Row and stick commands request a state, not a toggle.
+      const active = hearingRef.current || pendingStart.current !== null;
+      if (playing !== active) toggle();
+    },
+    cue: cuePress,
+    jumpBar,
+  }), [toggle, cuePress, jumpBar]);
 
   function durationOf(side: "out" | "in"): number {
     return side === "out" ? outgoingDurationMs : incomingDurationMs;
