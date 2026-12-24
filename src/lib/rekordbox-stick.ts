@@ -39,6 +39,8 @@ export type StickTrack = {
   /** Provenance for energyLevel after a tag read or measurement. */
   energySource?: EnergySource;
   filePath: string;
+  /** True after ANLZ was read and A–H exist. False after a read found none. */
+  hasCues?: boolean;
   /** Cover path from the stick's Artwork folder (export.pdb only) */
   artworkPath?: string;
   /** Star rating 0–5 from export.pdb or the XML Rating attribute. */

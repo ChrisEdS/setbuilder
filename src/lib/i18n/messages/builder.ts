@@ -371,6 +371,7 @@ const de = {
     "Tags für „{name}“ nicht geschrieben — kein Schreibzugriff. Im Dialog Bearbeiten erlauben oder den Stick unter „Stick laden“ neu verbinden.",
   "builder.tags.stickWrite":
     "Tags für „{name}“ nicht geschrieben — der Stick hat den Schreibvorgang abgelehnt. Datei in rekordbox schließen, Schreibzugriff erlauben und nochmal schreiben.",
+  "builder.energy.menu.loading": "Energie wird noch aus den Dateien gelesen. Messen geht danach.",
   "builder.energy.menu.read": "Aus Tags lesen",
   "builder.energy.menu.readHint":
     "{count} Dateien, ohne Audio zu dekodieren. Der Tag ersetzt den Level in Playlist oder Set.",
@@ -1294,6 +1295,7 @@ const en: Record<keyof typeof de, string> = {
     "Could not write tags for “{name}” — no write access. Allow editing in the dialog, or reconnect the stick under “Load stick”.",
   "builder.tags.stickWrite":
     "Could not write tags for “{name}” — the stick refused the write. Close the file in rekordbox, grant write access, and try again.",
+  "builder.energy.menu.loading": "Energy is still being read from the files. Measure is available after that.",
   "builder.energy.menu.read": "Read from tags",
   "builder.energy.menu.readHint":
     "{count} files, without decoding audio. The tag replaces the level in the playlist or set.",

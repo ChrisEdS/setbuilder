@@ -8267,10 +8267,11 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 /* stick-sets-host is a crate-workspace grid sibling of .set-chrome (z 55).
    Nested z-index cannot beat that grid item. Lift host, fold, and the open
    row with the panel. Match .tip-bubble (120); stay under the player (130). */
-.set-shell .crate-workspace:has(.stick-set-energy-menu[open]) > .stick-sets-host,
-.set-shell .stick-sets-fold:has(.stick-set-energy-menu[open]),
-.set-shell .stick-sets-fold .library-list li:has(.stick-set-energy-menu[open]),
-.set-shell .stick-sets-fold .stick-set-energy-menu[open] {
+.set-shell .crate-workspace:has(.stick-set-energy-menu[open], .stick-set-magic-menu[open]) > .stick-sets-host,
+.set-shell .stick-sets-fold:has(.stick-set-energy-menu[open], .stick-set-magic-menu[open]),
+.set-shell .stick-sets-fold .library-list li:has(.stick-set-energy-menu[open], .stick-set-magic-menu[open]),
+.set-shell .stick-sets-fold .stick-set-energy-menu[open],
+.set-shell .stick-sets-fold .stick-set-magic-menu[open] {
   position: relative;
   z-index: 120;
 }
@@ -8286,6 +8287,97 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 .set-shell .stick-sets-fold .stick-set-energy.is-incomplete .stick-set-energy-label,
 .set-shell .stick-sets-fold .stick-set-energy.is-busy .stick-set-energy-label {
   color: var(--ui-warning);
+}
+
+.set-shell .stick-set-magic-label {
+  font-size: var(--ui-font-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic.is-incomplete .stick-set-magic-label,
+.set-shell .stick-sets-fold .stick-set-magic.is-busy .stick-set-magic-label {
+  color: var(--ui-warning);
+}
+
+.set-shell .stick-sets-fold .library-list li > .stick-set-actions > .stick-set-magic {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow: visible;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic > .tip,
+.set-shell .stick-sets-fold .stick-set-magic-menu {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic-menu > summary.btn {
+  box-sizing: border-box;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 2rem !important;
+  min-width: 2rem !important;
+  max-width: 2rem !important;
+  height: 2rem !important;
+  min-height: 2rem !important;
+  max-height: 2rem !important;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: 999px !important;
+  color: inherit;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu[open] > summary.btn,
+.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.btn:hover {
+  color: var(--ui-focus) !important;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic.is-complete .action-icon[data-icon="cue"] {
+  color: var(--ui-focus);
+}
+
+.set-shell .stick-sets-fold .stick-set-magic.is-incomplete > .tip .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic.is-incomplete > .tip .stick-set-magic-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-magic.is-busy > .tip .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic.is-busy > .tip .stick-set-magic-menu > summary.btn {
+  border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent) !important;
+  background: var(--ui-warning-surface) !important;
+  color: var(--ui-warning) !important;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic.is-busy {
+  opacity: 0.7;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic-menu > .menu-panel {
+  left: auto;
+  right: 0;
+  width: min(22.5rem, calc(100vw - 1.5rem));
+  z-index: 120;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic-menu > .menu-panel .menu-item {
+  min-width: 0;
+  white-space: normal;
+}
+
+.set-shell .stick-sets-fold .stick-set-magic-menu > .menu-panel .menu-item strong,
+.set-shell .stick-sets-fold .stick-set-magic-menu > .menu-panel .menu-item span {
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .set-shell .set-tools-icons > .set-energy-readout {

@@ -15,3 +15,14 @@ test("energy menu keeps the four actions once files exist", () => {
   assert.equal(energyMenuGate({ stickReady: true, fileCount: 1 }), "actions");
   assert.equal(energyMenuGate({ stickReady: true, fileCount: 12 }), "actions");
 });
+
+test("energy menu hides measure until tags have been read", () => {
+  assert.equal(
+    energyMenuGate({ stickReady: true, fileCount: 12, tagsReady: false }),
+    "loading",
+  );
+  assert.equal(
+    energyMenuGate({ stickReady: true, fileCount: 12, tagsReady: true }),
+    "actions",
+  );
+});

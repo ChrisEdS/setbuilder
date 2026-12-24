@@ -31,7 +31,7 @@ import {
 } from "@/lib/stick-session";
 import { ActionIcon } from "@/components/ActionIcon";
 import { Hint } from "@/components/Hint";
-import { SetEnergyMenu } from "@/components/SetTakeaway";
+import { SetEnergyMenu, SetMagicCueMenu } from "@/components/SetTakeaway";
 import { StickHealthCard } from "@/components/StickHealthCard";
 import { probeStickAlive } from "@/lib/stick-alive";
 import { inspectStick, inspectStickFiles, pdbSummaryOf, type StickHealth } from "@/lib/stick-health";
@@ -39,6 +39,7 @@ import { isStickReadBusy } from "@/lib/stick-busy";
 import {
   energyJobForPlaylist,
   enqueueWork,
+  magicJobForPlaylist,
   type WorkJobSnapshot,
 } from "@/lib/work-queue";
 import {
@@ -68,6 +69,11 @@ import {
   stickEnergyCoverage,
   type EnergyScan,
 } from "@/lib/energy";
+import {
+  hasKnownCues,
+  stickCueCoverage,
+  type CueScan,
+} from "@/lib/playlist-magic-cues";
 
 
 export type StickStatusSlice = {
@@ -129,6 +135,10 @@ export function StickSetList({
   energyScan = null,
   energyBusy = false,
   energyJobs = [],
+  magicJobs = [],
+  energyTagsReady = true,
+  cueScan = null,
+  cuesReady = true,
   stickReady = false,
   onTake,
   onDelete,
@@ -137,12 +147,23 @@ export function StickSetList({
   onMeasureMissing,
   onMeasureAll,
   onWriteEnergy,
+  onReadCues,
+  onMissingMix,
+  onMissingOut,
+  onAllMix,
+  onAllOut,
 }: {
   sets: RekordboxStickSet[];
   pending?: boolean;
   energyScan?: EnergyScan | null;
   energyBusy?: boolean;
   energyJobs?: readonly WorkJobSnapshot[];
+  magicJobs?: readonly WorkJobSnapshot[];
+  /** False while ID3 energy is still being read after a stick load. */
+  energyTagsReady?: boolean;
+  cueScan?: CueScan | null;
+  /** False while hot cues are still being read after a stick load. */
+  cuesReady?: boolean;
   stickReady?: boolean;
   onTake: (set: RekordboxStickSet) => void;
   onDelete?: (set: RekordboxStickSet) => void;
@@ -151,6 +172,11 @@ export function StickSetList({
   onMeasureMissing?: (set: RekordboxStickSet) => void;
   onMeasureAll?: (set: RekordboxStickSet) => void;
   onWriteEnergy?: (set: RekordboxStickSet) => void;
+  onReadCues?: (set: RekordboxStickSet) => void;
+  onMissingMix?: (set: RekordboxStickSet) => void;
+  onMissingOut?: (set: RekordboxStickSet) => void;
+  onAllMix?: (set: RekordboxStickSet) => void;
+  onAllOut?: (set: RekordboxStickSet) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -233,13 +259,25 @@ export function StickSetList({
               const scan =
                 energyScan && energyScan.setId === set.id ? energyScan : null;
               const energyJob = energyJobForPlaylist(energyJobs, set.id);
+              const magicJob = magicJobForPlaylist(magicJobs, set.id);
               const fileCount = withPath.length;
               const knownCount = withPath.filter(hasKnownEnergy).length;
               const showEnergy = fileCount > 0;
-              const incomplete = showEnergy && coverage.known < coverage.total;
+              const tagsPending = showEnergy && !energyTagsReady;
+              const incomplete =
+                showEnergy && energyTagsReady && coverage.known < coverage.total;
               const showFraction = Boolean(scan) || incomplete;
               const fractionKnown = scan ? scan.done : coverage.known;
               const fractionTotal = scan ? scan.total : coverage.total;
+              const cueCoverage = stickCueCoverage(withPath);
+              const cueScanForSet = cueScan && cueScan.setId === set.id ? cueScan : null;
+              const cuesPending = showEnergy && !cuesReady;
+              const cuesIncomplete =
+                showEnergy && cuesReady && cueCoverage.known < cueCoverage.total;
+              const showCueFraction = Boolean(cueScanForSet) || cuesIncomplete;
+              const cueFractionKnown = cueScanForSet ? cueScanForSet.done : cueCoverage.known;
+              const cueFractionTotal = cueScanForSet ? cueScanForSet.total : cueCoverage.total;
+              const cueMissingCount = withPath.filter((track) => !hasKnownCues(track)).length;
               return (
                 <li key={set.id}>
                   <div className="stick-set-copy">
@@ -261,8 +299,8 @@ export function StickSetList({
                     <div
                       className={[
                         "stick-set-energy",
-                        incomplete ? "is-incomplete" : "is-complete",
-                        scan || energyJob?.status === "running" ? "is-busy" : "",
+                        incomplete ? "is-incomplete" : energyTagsReady ? "is-complete" : "",
+                        tagsPending || scan || energyJob?.status === "running" ? "is-busy" : "",
                       ]
                         .filter(Boolean)
                         .join(" ")}
@@ -281,6 +319,7 @@ export function StickSetList({
                             : undefined
                         }
                         stickReady={stickReady}
+                        tagsReady={energyTagsReady}
                         onChooseStick={onChooseStick}
                         fileCount={fileCount}
                         missingCount={withPath.filter((track) => !hasKnownEnergy(track)).length}
@@ -299,6 +338,53 @@ export function StickSetList({
                           })}
                         >
                           {`${fractionKnown}/${fractionTotal}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    ) : null}
+                    {showEnergy ? (
+                    <div
+                      className={[
+                        "stick-set-magic",
+                        cuesIncomplete ? "is-incomplete" : cuesReady ? "is-complete" : "",
+                        cuesPending || cueScanForSet || magicJob?.status === "running" ? "is-busy" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <SetMagicCueMenu
+                        className="stick-set-magic-menu"
+                        ariaLabel={`${t("library.stick.magicAria", { name: set.name })}. ${t("library.stick.magicCoverageAria", { known: cueCoverage.known, total: cueCoverage.total })}`}
+                        busy={Boolean(magicJob)}
+                        busyHint={
+                          magicJob
+                            ? magicJob.status === "running"
+                              ? t("library.stick.magicBusyNamed", { name: set.name })
+                              : t("library.stick.magicQueueWaiting", {
+                                  position: magicJob.position,
+                                })
+                            : undefined
+                        }
+                        stickReady={stickReady}
+                        cuesReady={cuesReady}
+                        onChooseStick={onChooseStick}
+                        fileCount={fileCount}
+                        missingCount={cueMissingCount}
+                        onRead={() => onReadCues?.(set)}
+                        onMissingMix={() => onMissingMix?.(set)}
+                        onMissingOut={() => onMissingOut?.(set)}
+                        onAllMix={() => onAllMix?.(set)}
+                        onAllOut={() => onAllOut?.(set)}
+                      />
+                      {showCueFraction ? (
+                        <span
+                          className="stick-set-magic-label"
+                          title={t("library.stick.magicCoverageAria", {
+                            known: cueFractionKnown,
+                            total: cueFractionTotal,
+                          })}
+                        >
+                          {`${cueFractionKnown}/${cueFractionTotal}`}
                         </span>
                       ) : null}
                     </div>

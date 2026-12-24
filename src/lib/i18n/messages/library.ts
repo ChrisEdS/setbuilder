@@ -200,6 +200,43 @@ const de = {
   "library.stick.kindPlaylist": "Playlists",
   "library.stick.kindHistory": "History",
   "library.stick.loadSet": "Als Set laden",
+  "library.stick.magic": "Cues",
+  "library.stick.magicAria": "Cues für „{name}“",
+  "library.stick.magicTip":
+    "Cues vom Stick lesen. Mix fürs Reinmischen, Out fürs Rausmischen.",
+  "library.stick.magicLoading":
+    "Cues werden noch vom Stick gelesen. Mix und Out gehen danach.",
+  "library.stick.magicRead": "Vom Stick lesen",
+  "library.stick.magicReadHint":
+    "{count} Titel. Liest die Hot Cues vom Stick. Danach siehst du, was schon da ist.",
+  "library.stick.magicMissingMix": "Fehlende mit Mix",
+  "library.stick.magicMissingMixHint":
+    "Mix nur auf {count} Titel ohne Cues. Du steigst früh ein und triffst die Abschnitte am Anfang.",
+  "library.stick.magicMissingOut": "Fehlende mit Out",
+  "library.stick.magicMissingOutHint":
+    "Out nur auf {count} Titel ohne Cues. Du steigst später ein und gehst an den Abschnittsenden raus.",
+  "library.stick.magicAllMix": "Alle auf Mix",
+  "library.stick.magicAllMixHint":
+    "Mix auf {count} Titel legen. Vorhandene A–H werden ersetzt.",
+  "library.stick.magicAllOut": "Alle auf Out",
+  "library.stick.magicAllOutHint":
+    "Out auf {count} Titel legen. Vorhandene A–H werden ersetzt.",
+  "library.stick.magicMix": "Mix",
+  "library.stick.magicOut": "Out",
+  "library.stick.magicCoverageAria": "Cues {known} von {total} Titeln",
+  "library.stick.magicBusy": "Cues werden gesetzt.",
+  "library.stick.magicBusyNamed": "Cues für „{name}“…",
+  "library.stick.magicQueueWaiting": "Wartet · Position {position}",
+  "library.stick.magicNoStick":
+    "Kein Stick verbunden. Unter „Stick laden & vorbereiten“ den Stick wählen.",
+  "library.stick.magicNoFile": "Keine Dateien in dieser Playlist.",
+  "library.stick.magicReadDone": "Cues auf {known} von {total} Titeln.",
+  "library.stick.magicDone": "{pass} auf {written} Titel gelegt.",
+  "library.stick.magicDoneSkip":
+    "{pass} auf {written} Titel gelegt. {skipped} mit vorhandenen Cues behalten.",
+  "library.stick.magicNone": "Keine Phrasen auf den Titeln, deshalb keine Cues.",
+  "library.stick.magicNoneMissing": "Alle Titel haben schon Cues.",
+  "library.stick.magicFailed": "{failed} Titel ließen sich nicht setzen.",
   "library.stick.delete": "Löschen",
   "library.stick.deleteAria": "„{name}“ aus der Stick-Datenbank löschen",
   "library.stick.deleteTitle": "„{name}“ aus der Stick-Datenbank löschen?",
@@ -711,6 +748,43 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.kindPlaylist": "Playlists",
   "library.stick.kindHistory": "History",
   "library.stick.loadSet": "Load as set",
+  "library.stick.magic": "Cues",
+  "library.stick.magicAria": "Cues for “{name}”",
+  "library.stick.magicTip":
+    "Read cues from the stick. Mix for mixing in, Out for mixing out.",
+  "library.stick.magicLoading":
+    "Cues are still being read from the stick. Mix and Out come after that.",
+  "library.stick.magicRead": "Read from stick",
+  "library.stick.magicReadHint":
+    "{count} tracks. Reads hot cues from the stick. After that you see what is already there.",
+  "library.stick.magicMissingMix": "Missing with Mix",
+  "library.stick.magicMissingMixHint":
+    "Mix only on {count} tracks without cues. You enter early and hit the sections at the start.",
+  "library.stick.magicMissingOut": "Missing with Out",
+  "library.stick.magicMissingOutHint":
+    "Out only on {count} tracks without cues. You enter later and leave at the section ends.",
+  "library.stick.magicAllMix": "All onto Mix",
+  "library.stick.magicAllMixHint":
+    "Lay Mix on {count} tracks. Existing A–H are replaced.",
+  "library.stick.magicAllOut": "All onto Out",
+  "library.stick.magicAllOutHint":
+    "Lay Out on {count} tracks. Existing A–H are replaced.",
+  "library.stick.magicMix": "Mix",
+  "library.stick.magicOut": "Out",
+  "library.stick.magicCoverageAria": "Cues on {known} of {total} tracks",
+  "library.stick.magicBusy": "Setting cues.",
+  "library.stick.magicBusyNamed": "Cues for “{name}”…",
+  "library.stick.magicQueueWaiting": "Waiting · position {position}",
+  "library.stick.magicNoStick":
+    "No stick connected. Choose the stick under “Load stick & prepare”.",
+  "library.stick.magicNoFile": "No files in this playlist.",
+  "library.stick.magicReadDone": "Cues on {known} of {total} tracks.",
+  "library.stick.magicDone": "Put {pass} on {written} tracks.",
+  "library.stick.magicDoneSkip":
+    "Put {pass} on {written} tracks. Kept {skipped} that already had cues.",
+  "library.stick.magicNone": "No phrases on the tracks, so no cues.",
+  "library.stick.magicNoneMissing": "Every track already has cues.",
+  "library.stick.magicFailed": "Could not set {failed} tracks.",
   "library.stick.delete": "Delete",
   "library.stick.deleteAria": "Delete “{name}” from the stick database",
   "library.stick.deleteTitle": "Delete “{name}” from the stick database?",
