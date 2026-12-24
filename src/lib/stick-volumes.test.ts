@@ -9,6 +9,7 @@ import {
   listPioneerVolumes,
   resolveUnderVolume,
   stickArtworkCandidates,
+  desktopVolumeUnmounted,
   stickVolumeFlag,
   stickVolumeName,
   volumeArtworkUrl,
@@ -23,6 +24,15 @@ test("volume names match the eject allow-list and skip the Mac disk", () => {
       name,
     );
   }
+});
+
+test("a loaded desktop volume is unmounted when it is missing from the live list", () => {
+  assert.equal(desktopVolumeUnmounted("LE_BACKUP", []), true);
+  assert.equal(desktopVolumeUnmounted("LE_BACKUP", [{ name: "LE_BACKUP" }]), false);
+  assert.equal(desktopVolumeUnmounted("LE_BACKUP", [{ name: "ChrisleBeat" }]), true);
+  assert.equal(desktopVolumeUnmounted("LE_BACKUP", null), false);
+  assert.equal(desktopVolumeUnmounted(null, []), false);
+  assert.equal(desktopVolumeUnmounted("", []), false);
 });
 
 test("the volume chip is Reading while the PDB applies, not Connect", () => {

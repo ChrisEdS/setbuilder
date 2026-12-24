@@ -200,6 +200,19 @@ export type PdbCountEntry = {
   counts: PdbCounts | null;
 };
 
+/**
+ * True when a loaded desktop volume is no longer in the mounted Pioneer list.
+ * `volumes == null` means the desktop list is unavailable — do not treat that as unplugged.
+ */
+export function desktopVolumeUnmounted(
+  name: string | null | undefined,
+  volumes: readonly { name: string }[] | null,
+): boolean {
+  const current = name?.trim() ?? "";
+  if (!current || volumes == null) return false;
+  return !volumes.some((volume) => volume.name === current);
+}
+
 /** Volume name saved by the desktop stick loader, or null in node and private mode. */
 export function readSavedVolumeName(): string | null {
   const storage = globalThis.localStorage;

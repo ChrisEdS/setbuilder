@@ -33,6 +33,7 @@ import { ActionIcon } from "@/components/ActionIcon";
 import { Hint } from "@/components/Hint";
 import { SetEnergyMenu } from "@/components/SetTakeaway";
 import { StickHealthCard } from "@/components/StickHealthCard";
+import { probeStickAlive } from "@/lib/stick-alive";
 import { inspectStick, inspectStickFiles, pdbSummaryOf, type StickHealth } from "@/lib/stick-health";
 import { isStickReadBusy } from "@/lib/stick-busy";
 import {
@@ -49,13 +50,19 @@ import {
 import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import {
   clearSavedVolumeName,
+  desktopVolumeName,
   localStickVolume,
   readSavedVolumeName,
   savedVolumeHandle,
   saveVolumeName,
   type PioneerVolumeInfo,
 } from "@/lib/stick-volume-client";
-import { formatMacBytes, stickVolumeFlag, stickVolumeName } from "@/lib/stick-volumes";
+import {
+  desktopVolumeUnmounted,
+  formatMacBytes,
+  stickVolumeFlag,
+  stickVolumeName,
+} from "@/lib/stick-volumes";
 import {
   hasKnownEnergy,
   stickEnergyCoverage,
@@ -111,6 +118,7 @@ type StickError =
   | { kind: "noSets" }
   | { kind: "empty" }
   | { kind: "blocked" }
+  | { kind: "gone" }
   | { kind: "read"; error: unknown };
 
 type LoadPhase = "idle" | "picking" | "listing" | "reading";
@@ -362,8 +370,11 @@ export function RekordboxStick({
   const autoTried = useRef<string | null>(null);
   const labelRef = useRef(label);
   const healthRef = useRef(health);
+  const healthRootRef = useRef(healthRoot);
+  const volumesRef = useRef(volumes);
   const phaseRef = useRef(phase);
   const loadVolumeRef = useRef<(name: string) => Promise<void>>(async () => {});
+  const releaseUnmountedRef = useRef<() => void>(() => {});
   const chooseImpl = useRef<() => void>(() => {});
   const softReconnectImpl = useRef<() => Promise<boolean>>(async () => false);
   const onSetsRef = useRef(onSets);
@@ -386,6 +397,26 @@ export function RekordboxStick({
       .catch(() => setRememberedStick(false));
   }
 
+  /** Drop the green ready strip. The last volume name stays saved so a remount can load again. */
+  function releaseUnmountedStick() {
+    beginLoad();
+    snapGen.current += 1;
+    autoTried.current = null;
+    setHealth(null);
+    setHealthRoot(null);
+    setHealthFiles(null);
+    setLabel(null);
+    setSnapshots([]);
+    publishSets([]);
+    onIndexedRef.current?.([]);
+    setError({ kind: "gone" });
+    setHadStickThisSession(true);
+    setRememberedStick(true);
+    setCheckingHealth(false);
+    setPhase("idle");
+    setLoadingName(null);
+  }
+
   async function refreshHealth(source: { handle?: DirLike | null; files?: File[] | null } = {}) {
     const handle = source.handle !== undefined ? source.handle : healthRoot;
     const files = source.files !== undefined ? source.files : healthFiles;
@@ -393,8 +424,36 @@ export function RekordboxStick({
     setCheckingHealth(true);
     try {
       if (handle) {
+        const volume = desktopVolumeName(handle);
+        if (volume) {
+          let list = volumesRef.current;
+          try {
+            const response = await fetch("/api/desktop/volumes");
+            if (response.ok) {
+              const body = (await response.json()) as { volumes?: PioneerVolumeInfo[] };
+              list = Array.isArray(body.volumes) ? body.volumes : [];
+              volumesRef.current = list;
+              setVolumes(list);
+            }
+          } catch {
+            /* keep the last list */
+          }
+          if (gen !== snapGen.current) return;
+          if (desktopVolumeUnmounted(volume, list)) {
+            releaseUnmountedStick();
+            return;
+          }
+        }
         const next = await inspectStick(handle);
         if (gen !== snapGen.current) return;
+        if (next.pioneer === "none" && !next.pdb.present) {
+          const alive = await probeStickAlive();
+          if (gen !== snapGen.current) return;
+          if (alive !== "alive") {
+            releaseUnmountedStick();
+            return;
+          }
+        }
         setHealth(next);
         void syncStickSnapshots(handle, next.verdict === "ready")
           .then((list) => {
@@ -490,6 +549,8 @@ export function RekordboxStick({
   useEffect(() => {
     labelRef.current = label;
     healthRef.current = health;
+    healthRootRef.current = healthRoot;
+    volumesRef.current = volumes;
     phaseRef.current = phase;
   });
 
@@ -523,6 +584,23 @@ export function RekordboxStick({
         if (stop) return;
         const list = Array.isArray(body.volumes) ? body.volumes : [];
         setVolumes(list);
+        volumesRef.current = list;
+        const loaded = healthRootRef.current;
+        const volume = loaded ? desktopVolumeName(loaded) : null;
+        if ((healthRef.current || labelRef.current) && loaded) {
+          if (volume && desktopVolumeUnmounted(volume, list)) {
+            releaseUnmountedRef.current();
+            return;
+          }
+          if (!volume) {
+            const alive = await probeStickAlive();
+            if (stop) return;
+            if (alive === "gone") {
+              releaseUnmountedRef.current();
+              return;
+            }
+          }
+        }
         considerAuto(list);
       } catch {
         /* keep the last list; the folder picker stays the fallback */
@@ -530,9 +608,12 @@ export function RekordboxStick({
     }
     void poll();
     const timer = window.setInterval(() => void poll(), 12_000);
+    const onFocus = () => void poll();
+    window.addEventListener("focus", onFocus);
     return () => {
       stop = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
@@ -677,6 +758,7 @@ export function RekordboxStick({
 
   useEffect(() => {
     loadVolumeRef.current = loadVolume;
+    releaseUnmountedRef.current = releaseUnmountedStick;
   });
 
   async function chooseFolder() {
@@ -752,8 +834,10 @@ export function RekordboxStick({
       ? { text: t("library.stick.noSets.text"), hint: t("library.stick.noSets.hint") }
       : error.kind === "empty"
         ? { text: t("library.stick.emptyPick.text"), hint: t("library.stick.emptyPick.hint") }
-        : error.kind === "blocked"
-          ? { text: t("library.stick.blocked.text"), hint: t("library.stick.blocked.hint") }
+      : error.kind === "blocked"
+        ? { text: t("library.stick.blocked.text"), hint: t("library.stick.blocked.hint") }
+        : error.kind === "gone"
+          ? { text: t("library.stick.notMounted.text"), hint: t("library.stick.notMounted.hint") }
           : isStickReadBusy(error.error)
             ? {
                 text: t("exports.stick.readBusy"),
@@ -1087,7 +1171,8 @@ export function RekordboxStick({
           hasHealth: Boolean(health),
           kind: error?.kind ?? null,
           noVolume: !volumes || volumes.length === 0,
-          missedUnmountedStick: error?.kind === "read" && isAbsentStickMiss(error.error) && !folderPicked,
+          missedUnmountedStick:
+            error?.kind === "read" && isAbsentStickMiss(error.error) && !folderPicked,
         }) ? (
           <div className="library-source-pane-body stick-import-body">
             <FieldNoticeView notice={notice} />
