@@ -33,6 +33,7 @@ import {
   overlapFromEndDrag,
   quantizeSlipMs,
   resyncIncomingMs,
+  slipResumeMs,
   sharedJoinView,
   slipStartMs,
   JOIN_DRIFT_MS,
@@ -727,6 +728,12 @@ test("outgoing loop slip past the file end still advances mix elapsed", () => {
     inRate: 1,
   };
   assert.equal(resyncIncomingMs(plan, 34_000), 18_000);
+});
+
+test("leaving an outgoing slip loop resumes at the mix clock", () => {
+  assert.equal(slipResumeMs(12_000, 8_000, 180_000), 20_000);
+  assert.equal(slipResumeMs(12_000, 0, 180_000), 12_000);
+  assert.equal(slipResumeMs(170_000, 20_000, 180_000), 180_000);
 });
 
 test("resync seeks the incoming deck onto the outgoing playhead", () => {
