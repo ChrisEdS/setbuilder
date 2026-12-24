@@ -137,7 +137,12 @@ function Menu({
 
   useEffect(() => {
     const node = ref.current;
-    if (!node?.classList.contains("stick-set-energy-menu")) return;
+    if (
+      !node?.classList.contains("stick-set-energy-menu") &&
+      !node?.classList.contains("stick-set-magic-menu")
+    ) {
+      return;
+    }
 
     const margin = 12;
 
@@ -295,6 +300,7 @@ export function SetEnergyMenu({
   busy,
   busyHint,
   stickReady,
+  tagsReady = true,
   fileCount,
   missingCount,
   knownCount,
@@ -310,6 +316,8 @@ export function SetEnergyMenu({
   /** Replaces the generic “Energy…” tip while this playlist is in the queue. */
   busyHint?: string;
   stickReady: boolean;
+  /** False while ID3 energy is still being read from the files. */
+  tagsReady?: boolean;
   fileCount: number;
   missingCount: number;
   knownCount: number;
@@ -323,14 +331,16 @@ export function SetEnergyMenu({
   onWrite: () => void;
 }) {
   const { t } = useI18n();
-  const gate = energyMenuGate({ stickReady, fileCount });
+  const gate = energyMenuGate({ stickReady, fileCount, tagsReady });
   const locked = Boolean(busy);
   return (
     <Tip
       text={
         locked
           ? (busyHint ?? t("builder.tool.energyBusy"))
-          : t("builder.tool.energyTip")
+          : tagsReady === false
+            ? t("builder.energy.menu.loading")
+            : t("builder.tool.energyTip")
       }
       disabled={locked}
     >
@@ -359,6 +369,10 @@ export function SetEnergyMenu({
       ) : gate === "files" ? (
         <p className="menu-prereq" role="presentation">
           {t("builder.energy.noFile")}
+        </p>
+      ) : gate === "loading" ? (
+        <p className="menu-prereq" role="presentation">
+          {t("builder.energy.menu.loading")}
         </p>
       ) : (
         <>
@@ -389,6 +403,121 @@ export function SetEnergyMenu({
         </>
       )}
     </Menu>
+    </Tip>
+  );
+}
+
+export function SetMagicCueMenu({
+  busy,
+  busyHint,
+  stickReady,
+  cuesReady = true,
+  fileCount,
+  missingCount,
+  className,
+  ariaLabel,
+  onChooseStick,
+  onRead,
+  onMissingMix,
+  onMissingOut,
+  onAllMix,
+  onAllOut,
+}: {
+  busy?: boolean;
+  busyHint?: string;
+  stickReady: boolean;
+  /** False while hot cues are still being read from the stick. */
+  cuesReady?: boolean;
+  fileCount: number;
+  missingCount: number;
+  className?: string;
+  ariaLabel?: string;
+  onChooseStick?: () => void;
+  onRead: () => void;
+  onMissingMix: () => void;
+  onMissingOut: () => void;
+  onAllMix: () => void;
+  onAllOut: () => void;
+}) {
+  const { t } = useI18n();
+  const gate = energyMenuGate({ stickReady, fileCount, tagsReady: cuesReady });
+  const locked = Boolean(busy);
+  return (
+    <Tip
+      text={
+        locked
+          ? (busyHint ?? t("library.stick.magicBusy"))
+          : cuesReady === false
+            ? t("library.stick.magicLoading")
+            : t("library.stick.magicTip")
+      }
+      disabled={locked}
+    >
+      <Menu
+        className={["set-tool-icon", className].filter(Boolean).join(" ")}
+        label={<ActionIcon name="cue" />}
+        ariaLabel={ariaLabel ?? t("library.stick.magic")}
+        disabled={locked}
+      >
+        {gate === "stick" ? (
+          <>
+            <p className="menu-prereq" role="presentation">
+              {t("library.stick.magicNoStick")}
+            </p>
+            {onChooseStick ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={onChooseStick}
+              >
+                <strong>{t("library.stick.choose")}</strong>
+              </button>
+            ) : null}
+          </>
+        ) : gate === "files" ? (
+          <p className="menu-prereq" role="presentation">
+            {t("library.stick.magicNoFile")}
+          </p>
+        ) : gate === "loading" ? (
+          <p className="menu-prereq" role="presentation">
+            {t("library.stick.magicLoading")}
+          </p>
+        ) : (
+          <>
+            <MenuItem
+              title={t("library.stick.magicRead")}
+              hint={t("library.stick.magicReadHint", { count: fileCount })}
+              disabled={fileCount === 0}
+              onClick={onRead}
+            />
+            <MenuItem
+              title={t("library.stick.magicMissingMix")}
+              hint={t("library.stick.magicMissingMixHint", { count: missingCount })}
+              disabled={missingCount === 0}
+              onClick={onMissingMix}
+            />
+            <MenuItem
+              title={t("library.stick.magicMissingOut")}
+              hint={t("library.stick.magicMissingOutHint", { count: missingCount })}
+              disabled={missingCount === 0}
+              onClick={onMissingOut}
+            />
+            <MenuItem
+              title={t("library.stick.magicAllMix")}
+              hint={t("library.stick.magicAllMixHint", { count: fileCount })}
+              disabled={fileCount === 0}
+              onClick={onAllMix}
+            />
+            <MenuItem
+              title={t("library.stick.magicAllOut")}
+              hint={t("library.stick.magicAllOutHint", { count: fileCount })}
+              disabled={fileCount === 0}
+              onClick={onAllOut}
+            />
+          </>
+        )}
+      </Menu>
     </Tip>
   );
 }

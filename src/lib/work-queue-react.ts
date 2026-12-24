@@ -5,19 +5,21 @@ import type { Translate } from "@/lib/i18n";
 import {
   energyJobForPlaylist,
   getWorkQueueSnapshot,
+  magicJobForPlaylist,
   playlistIdFromEnergyJobKey,
   subscribeWorkQueue,
   type WorkJobSnapshot,
   type WorkQueueSnapshot,
 } from "@/lib/work-queue";
 
-export { energyJobForPlaylist, playlistIdFromEnergyJobKey };
+export { energyJobForPlaylist, magicJobForPlaylist, playlistIdFromEnergyJobKey };
 
 export type LiveWorkQueue = {
   snapshot: WorkQueueSnapshot;
   jobs: readonly WorkJobSnapshot[];
   /** Energy jobs whose key encodes a stick playlist (`playlist:…`). */
   energyPlaylistJobs: readonly WorkJobSnapshot[];
+  magicPlaylistJobs: readonly WorkJobSnapshot[];
   energyPendingIds: ReadonlySet<string>;
   energyBusy: boolean;
 };
@@ -29,9 +31,11 @@ export function deriveLiveWorkQueue(snapshot: WorkQueueSnapshot): Omit<LiveWorkQ
   const energyPlaylistJobs = jobs.filter(
     (job) => job.operation.startsWith("energy") && playlistIdFromEnergyJobKey(job.key) != null,
   );
+  const magicPlaylistJobs = jobs.filter((job) => job.operation === "magic-cues");
   return {
     jobs,
     energyPlaylistJobs,
+    magicPlaylistJobs,
     energyPendingIds: new Set(
       jobs.filter((job) => job.operation === "energy-track").map((job) => job.key),
     ),

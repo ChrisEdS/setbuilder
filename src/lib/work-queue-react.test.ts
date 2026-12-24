@@ -41,6 +41,7 @@ test("derives live and energy queue state without completed history", () => {
   assert.deepEqual([...view.energyPendingIds], ["track-a"]);
   assert.equal(view.energyBusy, true);
   assert.deepEqual(view.energyPlaylistJobs, []);
+  assert.deepEqual(view.magicPlaylistJobs, []);
 });
 
 test("queue status prioritizes the next waiting job", () => {

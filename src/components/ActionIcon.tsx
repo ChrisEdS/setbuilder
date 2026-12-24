@@ -6,6 +6,7 @@ type ActionIconName =
   | "up"
   | "down"
   | "energy"
+  | "cue"
   | "replace"
   | "exchange"
   | "place"
@@ -58,6 +59,17 @@ export function ActionIcon({ name }: { name: ActionIconName }) {
     up: <path d="m7.5 11 4.5-4.5L16.5 11M12 7v11" />,
     down: <path d="m7.5 13 4.5 4.5L16.5 13M12 17V6" />,
     energy: <path d="m13 3-7 10.5h6.25L11.5 21 19 10.5h-6.25L13 3Z" />,
+    cue: (
+      <>
+        <path d="M4 17h16" />
+        <path d="M8 17V9" />
+        <path d="M12 17V6" />
+        <path d="M16 17v-5" />
+        <circle cx="8" cy="8.2" r="1.35" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="5.2" r="1.35" fill="currentColor" stroke="none" />
+        <circle cx="16" cy="11.2" r="1.35" fill="currentColor" stroke="none" />
+      </>
+    ),
     // Opposing straight arrows = Ersatz (swap with another track).
     replace: (
       <>

@@ -138,6 +138,21 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
+import {
+  applyCuePresenceToStickSets,
+  hasKnownCues,
+  preserveKnownCues,
+  readPlaylistCueCoverage,
+  scanPlaylistMagic,
+  stickPlaylistMagicIo,
+  stickTracksForMagic,
+  tracksForPlaylistMagicWrite,
+  unreadStickTracksForCues,
+  writePlaylistMagic,
+  type CueScan,
+  type PlaylistMagicPass,
+  type PlaylistMagicWrite,
+} from "@/lib/playlist-magic-cues";
 import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
 import { uniqueIncomingDraftTracks } from "@/lib/draft-codec";
 import { ActionIcon } from "@/components/ActionIcon";
@@ -368,6 +383,12 @@ export function SetBuilder() {
   const energyPendingIds = workQueue.energyPendingIds;
   const energyBusy =
     analyzingEnergy || workQueue.energyBusy;
+  const [stickEnergyTagsReady, setStickEnergyTagsReady] = useState(true);
+  const [stickCuesReady, setStickCuesReady] = useState(true);
+  const [cueScan, setCueScan] = useState<CueScan | null>(null);
+  const draftEnergyTagsReady =
+    stickEnergyTagsReady &&
+    !workQueue.jobs.some((job) => job.operation === "stick-merge");
   const setEnergyCoverage = stickEnergyCoverage(draft.tracks);
   const [stickReady, setStickReady] = useState(false);
   /** Bumps after gig-ready stick reselect so checks re-read volume handles. */
@@ -387,6 +408,7 @@ export function SetBuilder() {
   const stickJob = useRef(0);
   const energyJob = useRef(0);
   const stickEnergyHydrate = useRef(0);
+  const stickCueHydrate = useRef(0);
   const saveSetupAnchor = useRef<HTMLLabelElement>(null);
   const stickRootRef = useRef<StickStatusSlice["healthRoot"]>(null);
   const refreshStickHealthRef = useRef<StickStatusSlice["refreshHealth"] | null>(null);
@@ -3177,10 +3199,14 @@ export function SetBuilder() {
   }
 
   function adoptStickSets(next: RekordboxStickSet[]) {
+    setStickEnergyTagsReady(false);
+    setStickCuesReady(false);
     setStickSets((current) => {
-      const merged = preserveKnownEnergy(current, next);
+      const withEnergy = preserveKnownEnergy(current, next);
+      const merged = preserveKnownCues(current, withEnergy);
       queueMicrotask(() => {
         void hydrateStickSetEnergy(merged);
+        void hydrateStickSetCues(merged);
       });
       return merged;
     });
@@ -3188,14 +3214,40 @@ export function SetBuilder() {
 
   async function hydrateStickSetEnergy(sets: RekordboxStickSet[]) {
     const gen = ++stickEnergyHydrate.current;
-    const stick =
-      (stickRootRef.current as PersistableDir | null) ??
-      savedVolumeHandle() ??
-      (await loadPersistedStickHandle().catch(() => null));
-    if (!stick || gen !== stickEnergyHydrate.current) return;
-    const measured = await missingStickEnergyFromFiles(sets, stick);
-    if (gen !== stickEnergyHydrate.current || measured.size === 0) return;
-    setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
+    try {
+      const stick =
+        (stickRootRef.current as PersistableDir | null) ??
+        savedVolumeHandle() ??
+        (await loadPersistedStickHandle().catch(() => null));
+      if (!stick || gen !== stickEnergyHydrate.current) return;
+      const measured = await missingStickEnergyFromFiles(sets, stick);
+      if (gen !== stickEnergyHydrate.current || measured.size === 0) return;
+      setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
+    } finally {
+      if (gen === stickEnergyHydrate.current) setStickEnergyTagsReady(true);
+    }
+  }
+
+  async function hydrateStickSetCues(sets: RekordboxStickSet[]) {
+    const gen = ++stickCueHydrate.current;
+    try {
+      const stick =
+        (stickRootRef.current as PersistableDir | null) ??
+        savedVolumeHandle() ??
+        (await loadPersistedStickHandle().catch(() => null));
+      if (!stick || gen !== stickCueHydrate.current) return;
+      const unread = unreadStickTracksForCues(sets);
+      if (!unread.length) return;
+      const io = stickPlaylistMagicIo(stick, {
+        yieldEach: yieldToUi,
+        isCancelled: () => gen !== stickCueHydrate.current,
+      });
+      const presence = await readPlaylistCueCoverage(unread, io);
+      if (gen !== stickCueHydrate.current || presence.size === 0) return;
+      setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+    } finally {
+      if (gen === stickCueHydrate.current) setStickCuesReady(true);
+    }
   }
 
   async function readEnergyTags() {
@@ -3416,6 +3468,178 @@ export function SetBuilder() {
         target: set.name,
       },
     ).finally(() => setAnalyzingEnergy(false));
+  }
+
+  function patchDraftCuesFromMagic(written: readonly PlaylistMagicWrite[]) {
+    if (!written.length) return;
+    const byPath = new Map(written.map((item) => [item.filePath, item.cues]));
+    setDraft((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) => {
+        const path = track.filePath?.trim() || "";
+        const cues = path ? byPath.get(path) : undefined;
+        return cues ? { ...track, cues } : track;
+      }),
+    }));
+    setLibraryPreview((current) => {
+      if (!current) return current;
+      const path = current.filePath?.trim() || "";
+      const cues = path ? byPath.get(path) : undefined;
+      return cues ? { ...current, cues } : current;
+    });
+  }
+
+  function playlistMagicStatus(
+    result: { written: readonly PlaylistMagicWrite[]; failed: number },
+    pass: PlaylistMagicPass,
+    skippedExisting = 0,
+  ) {
+    const passLabel = pass === "out" ? t("library.stick.magicOut") : t("library.stick.magicMix");
+    if (!result.written.length) {
+      setStatus(
+        result.failed
+          ? t("library.stick.magicFailed", { failed: String(result.failed) })
+          : t("library.stick.magicNone"),
+      );
+      return;
+    }
+    const done =
+      skippedExisting > 0
+        ? t("library.stick.magicDoneSkip", {
+            written: String(result.written.length),
+            skipped: String(skippedExisting),
+            pass: passLabel,
+          })
+        : t("library.stick.magicDone", {
+            written: String(result.written.length),
+            pass: passLabel,
+          });
+    setStatus(
+      result.failed
+        ? `${done} ${t("library.stick.magicFailed", { failed: String(result.failed) })}`
+        : done,
+    );
+  }
+
+  function patchStickCuePresence(presence: ReadonlyMap<string, boolean>, setId?: string) {
+    if (!presence.size) return;
+    setStickSets((current) => applyCuePresenceToStickSets(current, presence, setId));
+  }
+
+  async function playlistMagicReadRoot() {
+    const stick = await stickForEnergy();
+    if (stick === undefined || !stick) {
+      setStatus(t("library.stick.magicNoStick"));
+      return null;
+    }
+    return stick;
+  }
+
+  async function playlistMagicWriteRoot() {
+    const stick = await playlistMagicReadRoot();
+    if (!stick) return null;
+    const writeRoot = await ensureStickWriteAccess(stick);
+    if (!writeRoot) {
+      setStatus(t("library.stick.magicNoStick"));
+      return null;
+    }
+    return writeRoot;
+  }
+
+  async function readPlaylistCues(set: RekordboxStickSet) {
+    const inputs = stickTracksForMagic(set.tracks);
+    if (!inputs.length) {
+      setStatus(t("library.stick.magicNoFile"));
+      return;
+    }
+    const root = await playlistMagicReadRoot();
+    if (!root) return;
+    const io = stickPlaylistMagicIo(root, {
+      yieldEach: yieldToUi,
+      isCancelled: isRunningWorkCancelled,
+    });
+    await queueHeavy(
+      async () => {
+        const presence = await readPlaylistCueCoverage(inputs, io, (done, total) => {
+          setCueScan({ done, total, setId: set.id });
+        });
+        patchStickCuePresence(presence, set.id);
+        const coverage = { known: [...presence.values()].filter(Boolean).length, total: presence.size };
+        setStatus(
+          t("library.stick.magicReadDone", {
+            known: String(coverage.known),
+            total: String(coverage.total),
+          }),
+        );
+      },
+      {
+        operation: "magic-cues",
+        key: `magic:read:${set.id}`,
+        label: t("library.stick.magicRead"),
+        target: set.name,
+      },
+    ).finally(() => setCueScan(null));
+  }
+
+  async function writePlaylistMagicMode(
+    set: RekordboxStickSet,
+    pass: PlaylistMagicPass,
+    mode: "missing" | "all",
+  ) {
+    const withPath = set.tracks.filter((track) => track.filePath.trim());
+    const targets =
+      mode === "missing" ? withPath.filter((track) => !hasKnownCues(track)) : withPath;
+    const inputs = stickTracksForMagic(targets);
+    if (!withPath.length) {
+      setStatus(t("library.stick.magicNoFile"));
+      return;
+    }
+    if (!inputs.length) {
+      setStatus(t("library.stick.magicNoneMissing"));
+      return;
+    }
+    const root = await playlistMagicWriteRoot();
+    if (!root) return;
+    const io = stickPlaylistMagicIo(root, {
+      yieldEach: yieldToUi,
+      isCancelled: isRunningWorkCancelled,
+    });
+    await queueHeavy(
+      async () => {
+        const scan = await scanPlaylistMagic(inputs, io);
+        const ready = tracksForPlaylistMagicWrite(scan, mode === "missing" ? "skip" : "replace");
+        if (!ready.length) {
+          setStatus(
+            mode === "missing" ? t("library.stick.magicNoneMissing") : t("library.stick.magicNone"),
+          );
+          return;
+        }
+        const result = await writePlaylistMagic(ready, pass, (key) => t(key), io);
+        patchDraftCuesFromMagic(result.written);
+        patchStickCuePresence(
+          new Map(result.written.map((item) => [item.filePath, true])),
+          set.id,
+        );
+        playlistMagicStatus(
+          result,
+          pass,
+          mode === "missing" ? scan.existingCount : 0,
+        );
+      },
+      {
+        operation: "magic-cues",
+        key: `magic:${mode}:${pass}:${set.id}`,
+        label:
+          mode === "missing"
+            ? pass === "out"
+              ? t("library.stick.magicMissingOut")
+              : t("library.stick.magicMissingMix")
+            : pass === "out"
+              ? t("library.stick.magicAllOut")
+              : t("library.stick.magicAllMix"),
+        target: set.name,
+      },
+    );
   }
 
   async function writeEnergyToFiles() {
@@ -4334,6 +4558,7 @@ export function SetBuilder() {
                 energyScan={energyScan}
                 energyBusy={energyBusy}
                 energyJobs={workQueue.energyPlaylistJobs}
+                energyTagsReady={stickEnergyTagsReady}
                 stickReady={stickReady}
                 onTake={requestStickSet}
                 onDelete={requestDeleteStickPlaylist}
@@ -4342,6 +4567,14 @@ export function SetBuilder() {
                 onMeasureMissing={(set) => void measurePlaylistEnergy(set, "missing")}
                 onMeasureAll={(set) => void measurePlaylistEnergy(set, "all")}
                 onWriteEnergy={(set) => void writePlaylistEnergy(set)}
+                magicJobs={workQueue.magicPlaylistJobs}
+                cueScan={cueScan}
+                cuesReady={stickCuesReady}
+                onReadCues={(set) => void readPlaylistCues(set)}
+                onMissingMix={(set) => void writePlaylistMagicMode(set, "mix", "missing")}
+                onMissingOut={(set) => void writePlaylistMagicMode(set, "out", "missing")}
+                onAllMix={(set) => void writePlaylistMagicMode(set, "mix", "all")}
+                onAllOut={(set) => void writePlaylistMagicMode(set, "out", "all")}
               />
             ) : (
               <section className="library-browser stick-sets builder-card" aria-label={t("builder.playlist.title")}>
@@ -4874,6 +5107,7 @@ export function SetBuilder() {
                   <SetEnergyMenu
                     busy={energyBusy}
                     stickReady={stickReady}
+                    tagsReady={draftEnergyTagsReady}
                     onChooseStick={openStickPicker}
                     fileCount={
                       draft.tracks.filter((track) => track.filePath?.trim())

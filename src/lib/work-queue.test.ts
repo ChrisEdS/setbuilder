@@ -4,6 +4,7 @@ import {
   cancelWorkJob,
   energyJobForPlaylist,
   enqueueWork,
+  magicJobForPlaylist,
   getWorkQueueSnapshot,
   isRunningWorkCancelled,
   playlistIdFromEnergyJobKey,
@@ -148,4 +149,51 @@ test("playlist energy job keys decode to the stick playlist id", () => {
     },
   ];
   assert.equal(energyJobForPlaylist(jobs, "history:2")?.id, "wait");
+});
+
+test("playlist Magic Cue jobs match the stick playlist id", () => {
+  const jobs = [
+    {
+      id: "magic",
+      operation: "magic-cues" as const,
+      key: "magic:playlist:47",
+      label: "Cues",
+      status: "running" as const,
+      position: 0,
+    },
+    {
+      id: "energy",
+      operation: "energy-measure" as const,
+      key: "playlist:all:playlist:47",
+      label: "Energy",
+      status: "queued" as const,
+      position: 1,
+    },
+  ];
+  assert.equal(magicJobForPlaylist(jobs, "playlist:47")?.id, "magic");
+  assert.equal(magicJobForPlaylist(jobs, "playlist:9"), undefined);
+});
+
+test("playlist cue jobs match read, missing, and all keys", () => {
+  const jobs = [
+    {
+      id: "read",
+      operation: "magic-cues" as const,
+      key: "magic:read:playlist:47",
+      label: "Vom Stick lesen",
+      status: "running" as const,
+      position: 0,
+    },
+    {
+      id: "missing",
+      operation: "magic-cues" as const,
+      key: "magic:missing:mix:history:2",
+      label: "Fehlende mit Mix",
+      status: "queued" as const,
+      position: 1,
+    },
+  ];
+  assert.equal(magicJobForPlaylist(jobs, "playlist:47")?.id, "read");
+  assert.equal(magicJobForPlaylist(jobs, "history:2")?.id, "missing");
+  assert.equal(magicJobForPlaylist(jobs, "playlist:9"), undefined);
 });

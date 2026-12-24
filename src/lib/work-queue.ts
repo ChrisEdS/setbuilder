@@ -51,6 +51,25 @@ export function energyJobForPlaylist(
   return jobs.find((job) => playlistIdFromEnergyJobKey(job.key) === playlistId);
 }
 
+/**
+ * Playlist cue jobs use `magic:{id}` or `magic:read|missing:mix|missing:out|all:mix|all:out:{id}`.
+ * `id` itself is `playlist:123` / `history:4`.
+ */
+export function playlistIdFromMagicJobKey(key: string): string | null {
+  if (!key.startsWith("magic:")) return null;
+  const id = key.replace(/^magic:(?:read:|missing:mix:|missing:out:|all:mix:|all:out:)?/, "");
+  return id.length > 0 ? id : null;
+}
+
+export function magicJobForPlaylist(
+  jobs: readonly WorkJobSnapshot[],
+  playlistId: string,
+): WorkJobSnapshot | undefined {
+  return jobs.find(
+    (job) => job.operation === "magic-cues" && playlistIdFromMagicJobKey(job.key) === playlistId,
+  );
+}
+
 export const WORK_CANCELLED = "Work cancelled";
 
 export function isWorkCancelled(error: unknown): boolean {
