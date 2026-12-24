@@ -41,6 +41,7 @@ import {
   mixClock,
   mixOverlapMs,
   mixPlayheadMs,
+  slipResumeMs,
   overlapFromEndDrag,
   pairedIncomingStartMs,
   phraseAlignedStartMs,
@@ -72,6 +73,7 @@ import { loadPersistedStickHandle } from "@/lib/stick-session";
 import { savedVolumeHandle } from "@/lib/stick-volume-client";
 import { loadWaveformBands, readAudioSource } from "@/lib/waveform-load";
 import { WAVE_ZOOM_MIN, waveformLoudest, type WaveformBands } from "@/lib/waveform";
+import { magicCues, magicToTrackCues } from "@/lib/magic-cue";
 import { cueColor, cueLetter } from "@/lib/set";
 import {
   PHRASE_COLOR,
@@ -458,6 +460,8 @@ function cueTone(slot: number): CSSProperties {
   return { ["--cue-color"]: cueColor(slot) } as CSSProperties;
 }
 
+type JoinCueMark = { slot: number; timeMs: number; name?: string };
+
 function WaveCues({
   cues,
   view,
@@ -466,14 +470,16 @@ function WaveCues({
   label,
   tip,
   marksRef,
+  magic = false,
 }: {
-  cues?: readonly { slot: number; timeMs: number }[];
+  cues?: readonly JoinCueMark[];
   view: ZoomedView;
   activeMs: number | null;
   onJump: (timeMs: number) => void;
   label: (letter: string) => string;
   tip: string;
   marksRef: RefObject<Map<number, HTMLElement>>;
+  magic?: boolean;
 }) {
   const marks = (cues ?? [])
     .filter((cue) => Number.isFinite(cue.timeMs))
@@ -485,22 +491,23 @@ function WaveCues({
     <>
       {marks.map((cue) => {
         const letter = cueLetter(cue.slot);
+        const name = cue.name?.trim() || letter;
         const pressed = activeMs != null && Math.abs(activeMs - cue.timeMs) < 1;
         const left = span > 0 ? ((cue.timeMs - view.startMs) / span) * 100 : 0;
         const hidden = span > 0 && (cue.timeMs < view.startMs || cue.timeMs > view.endMs);
         return (
           <button
-            key={cue.slot}
+            key={`${magic ? "magic" : "hot"}-${cue.slot}`}
             type="button"
-            className="preview-cue-mark"
+            className={magic ? "preview-cue-mark is-magic" : "preview-cue-mark"}
             aria-pressed={pressed}
-            aria-label={label(letter)}
-            title={tip}
+            aria-label={magic ? name : label(letter)}
+            title={magic ? `${name} · ${tip}` : tip}
             data-time-ms={String(cue.timeMs)}
             ref={(node) => {
-              const marks = marksRef.current;
-              if (node) marks.set(cue.slot, node);
-              else marks.delete(cue.slot);
+              const held = marksRef.current;
+              if (node) held.set(cue.slot, node);
+              else held.delete(cue.slot);
             }}
             style={{ left: `${left}%`, display: hidden ? "none" : undefined, ...cueTone(cue.slot) }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -511,7 +518,7 @@ function WaveCues({
           >
             <i />
             <em>
-              <span>{letter}</span>
+              <span>{magic ? name : letter}</span>
             </em>
           </button>
         );
@@ -641,13 +648,15 @@ function OverviewCues({
   onJump,
   label,
   tip,
+  magic = false,
 }: {
-  cues?: readonly { slot: number; timeMs: number }[];
+  cues?: readonly JoinCueMark[];
   durationMs: number;
   activeMs: number | null;
   onJump: (timeMs: number) => void;
   label: (letter: string) => string;
   tip: string;
+  magic?: boolean;
 }) {
   if (!(durationMs > 0)) return null;
   const marks = (cues ?? [])
@@ -659,16 +668,17 @@ function OverviewCues({
     <>
       {marks.map((cue) => {
         const letter = cueLetter(cue.slot);
+        const name = cue.name?.trim() || letter;
         const pressed = activeMs != null && Math.abs(activeMs - cue.timeMs) < 1;
         const ratio = Math.min(1, Math.max(0, cue.timeMs / durationMs));
         return (
           <button
-            key={cue.slot}
+            key={`${magic ? "magic" : "hot"}-${cue.slot}`}
             type="button"
-            className="preview-overview-cue is-pip"
+            className={magic ? "preview-overview-cue is-pip is-magic" : "preview-overview-cue is-pip"}
             aria-pressed={pressed}
-            aria-label={label(letter)}
-            title={`${letter} · ${tip}`}
+            aria-label={magic ? name : label(letter)}
+            title={`${magic ? name : letter} · ${tip}`}
             style={{ ["--cue-ratio"]: String(ratio), ["--cue-color"]: cueColor(cue.slot) } as CSSProperties}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -787,6 +797,8 @@ export function JoinDeck({
   const inHoldRef = useRef<"loop" | null>(null);
   const outCueMarksRef = useRef(new Map<number, HTMLElement>());
   const inCueMarksRef = useRef(new Map<number, HTMLElement>());
+  const outMagicMarksRef = useRef(new Map<number, HTMLElement>());
+  const inMagicMarksRef = useRef(new Map<number, HTMLElement>());
   const outOverviewPaint = useRef<OverviewPaint>({
     bands: null,
     durationMs: Number.NaN,
@@ -885,6 +897,14 @@ export function JoinDeck({
     gridSyncRate(outGrid, incomingBeats, 0, 0, outBpm, inBpm, pitchPercent) != null;
   const shownInCues = incomingCues?.length ? incomingCues : (stickInCues ?? undefined);
   const shownOutCues = outgoingCues?.length ? outgoingCues : (stickOutCues ?? undefined);
+  const magicOutCues = magicToTrackCues(
+    magicCues(outPhraseList, outGrid, true, { id: "mix", pass: "play" }),
+    (key) => t(key),
+  );
+  const magicInCues = magicToTrackCues(
+    magicCues(incomingPhrases, incomingBeats, true, { id: "mix", pass: "play" }),
+    (key) => t(key),
+  );
   const chosenIn = inCueMs ?? cueStartMs(shownInCues);
   const plan = joinPlan({
     outgoingDurationMs,
@@ -1349,6 +1369,8 @@ export function JoinDeck({
       }
       placeWaveCues(outCueMarksRef.current, shown.out);
       placeWaveCues(inCueMarksRef.current, shown.inn);
+      placeWaveCues(outMagicMarksRef.current, shown.out);
+      placeWaveCues(inMagicMarksRef.current, shown.inn);
       placeLoopRegion(outLoopRef.current, outBeatRef.current, shown.out);
       placeLoopRegion(inLoopRef.current, inBeatRef.current, shown.inn);
       const chainNode = chainCanvas.current;
@@ -1833,7 +1855,7 @@ export function JoinDeck({
         inRate: next.inRate,
         overlapMs: playMs,
       };
-      pairSyncedLoops(next);
+      reseatExistingLoops(next);
       return;
     }
     out.currentTime = Math.max(0, next.outStartMs) / 1000;
@@ -1842,8 +1864,8 @@ export function JoinDeck({
     outSlipRef.current = 0;
     outPendingRef.current = null;
     inPendingRef.current = null;
-    inHoldRef.current = null;
-    pairSyncedLoops(next);
+    inHoldRef.current = incomingLoopHold(Boolean(inBeatRef.current));
+    reseatExistingLoops(next);
   }
 
   function dropSync() {
@@ -1909,11 +1931,11 @@ export function JoinDeck({
         running.inRate = next.inRate;
         running.inStartMs = next.inStartMs;
         inn.currentTime = resyncIncomingMs(next, outNow) / 1000;
-        pairSyncedLoops(next);
+        reseatExistingLoops(next);
       } else {
         inn.currentTime = aligned.startMs / 1000;
         running.inStartMs = cue;
-        pairSyncedLoops(planRef.current ?? plan);
+        reseatExistingLoops(planRef.current ?? plan);
       }
       return;
     }
@@ -1936,38 +1958,45 @@ export function JoinDeck({
   const outPlayed = playedBpm(outBpm, pitchPercent);
   const inPlayed = sync && canSync ? outPlayed : inBpm > 0 ? inBpm : null;
 
-  function outgoingMixHeadMs(nextPlan: JoinPlan): number {
-    const running = armed.current;
-    const out = outRef.current;
-    if (running && out) return mixPlayheadMs(out.currentTime * 1000, outSlipRef.current);
-    const shown = headMsRef.current.out;
-    return Number.isFinite(shown) ? shown : nextPlan.outStartMs;
+  function fileHeadMs(side: "out" | "in", fallbackMs: number): number {
+    const node = side === "out" ? outRef.current : inRef.current;
+    if (node && Number.isFinite(node.currentTime)) return node.currentTime * 1000;
+    const shown = side === "out" ? headMsRef.current.out : headMsRef.current.inn;
+    return Number.isFinite(shown) ? shown : fallbackMs;
   }
 
-  function pairSyncedLoops(nextPlan: JoinPlan, bars?: BeatLoopBars) {
-    const length = bars ?? outBeatRef.current?.bars ?? inBeatRef.current?.bars;
-    if (!length) return;
+  /** Rebuild a deck's loop only when a seek left that deck's playhead outside it. */
+  function reseatExistingLoop(side: "out" | "in", nextPlan: JoinPlan) {
+    const existing = side === "out" ? outBeatRef.current : inBeatRef.current;
+    if (!existing) return;
+    const playhead = fileHeadMs(side, side === "out" ? nextPlan.outStartMs : nextPlan.inStartMs);
+    if (playhead >= existing.startMs && playhead < existing.endMs) return;
     const heard = playedBpm(outBpm, pitchPercent) ?? 0;
-    const incomingHeard = heard > 0 ? heard : inBpm > 0 ? inBpm : 0;
-    const outHead = outgoingMixHeadMs(nextPlan);
-    const inHead = resyncIncomingMs(nextPlan, outHead);
-    const outLoop = loopAtPlayhead(outHead, length, outGrid, heard, nextPlan.outRate);
-    const inLoop = loopAtPlayhead(inHead, length, incomingBeats, incomingHeard, nextPlan.inRate);
-    if (outLoop) {
-      outBeatRef.current = outLoop;
+    const played =
+      side === "out" ? heard : syncing.current ? (heard > 0 ? heard : inBpm > 0 ? inBpm : 0) : inBpm > 0 ? inBpm : 0;
+    const rate = side === "out" ? nextPlan.outRate : nextPlan.inRate;
+    const beats = side === "out" ? outGrid : incomingBeats;
+    const next = loopAtPlayhead(playhead, existing.bars, beats, played, rate);
+    if (!next) return;
+    if (side === "out") {
+      outBeatRef.current = next;
       outPendingRef.current = null;
-      setOutBeat(outLoop);
-      seekNodeIntoLoop(outRef.current, outLoop, (delta) => {
+      setOutBeat(next);
+      seekNodeIntoLoop(outRef.current, next, (delta) => {
         if (armed.current) outSlipRef.current += delta;
       });
+      return;
     }
-    if (inLoop) {
-      inBeatRef.current = inLoop;
-      inPendingRef.current = null;
-      inHoldRef.current = incomingLoopHold(true);
-      setInBeat(inLoop);
-      seekNodeIntoLoop(inRef.current, inLoop);
-    }
+    inBeatRef.current = next;
+    inPendingRef.current = null;
+    inHoldRef.current = incomingLoopHold(true);
+    setInBeat(next);
+    seekNodeIntoLoop(inRef.current, next);
+  }
+
+  function reseatExistingLoops(nextPlan: JoinPlan) {
+    reseatExistingLoop("out", nextPlan);
+    reseatExistingLoop("in", nextPlan);
   }
 
   function clearBeatLoop(side: "out" | "in") {
@@ -1977,6 +2006,14 @@ export function JoinDeck({
       outBeatRef.current = null;
       outPendingRef.current = null;
       setOutBeat(null);
+      const slip = outSlipRef.current;
+      if (node && Number.isFinite(here) && slip !== 0) {
+        const resume = slipResumeMs(here, slip, outgoingDurationMs);
+        node.currentTime = resume / 1000;
+        outSlipRef.current = 0;
+        headMsRef.current = { ...headMsRef.current, out: resume };
+        return;
+      }
     } else {
       inBeatRef.current = null;
       inPendingRef.current = null;
@@ -1987,18 +2024,6 @@ export function JoinDeck({
   }
 
   function armBeatLoop(side: "out" | "in", bars: BeatLoopBars) {
-    if (syncing.current && canSync) {
-      const mine = side === "out" ? outBeatRef.current : inBeatRef.current;
-      if (mine?.bars === bars) {
-        clearBeatLoop("out");
-        clearBeatLoop("in");
-        return;
-      }
-      pairSyncedLoops(planRef.current ?? plan, bars);
-      const node = side === "out" ? outRef.current : inRef.current;
-      if (armed.current && hearingRef.current && node?.paused) void node.play();
-      return;
-    }
     const existing = side === "out" ? outBeatRef.current : inBeatRef.current;
     if (existing?.bars === bars) {
       clearBeatLoop(side);
@@ -2073,6 +2098,16 @@ export function JoinDeck({
             />
             <span className="preview-loop-region" ref={outLoopRef} aria-hidden="true" />
             <WaveCues
+              cues={magicOutCues}
+              view={outView}
+              activeMs={outCueAt}
+              onJump={(timeMs) => jumpCue("out", timeMs)}
+              label={(letter) => t("crates.player.joinCue", { letter })}
+              tip={t("crates.player.joinCueTip")}
+              marksRef={outMagicMarksRef}
+              magic
+            />
+            <WaveCues
               cues={shownOutCues}
               view={outView}
               activeMs={outCueAt}
@@ -2121,6 +2156,15 @@ export function JoinDeck({
               <span className="preview-join-mark" ref={outMarkRef} style={markStyle(plan.outStartMs, outgoingDurationMs)} />
             ) : null}
             <OverviewCues
+              cues={magicOutCues}
+              durationMs={outgoingDurationMs}
+              activeMs={outCueAt}
+              onJump={(timeMs) => jumpCue("out", timeMs)}
+              label={(letter) => t("crates.player.joinCue", { letter })}
+              tip={t("crates.player.joinCueTip")}
+              magic
+            />
+            <OverviewCues
               cues={shownOutCues}
               durationMs={outgoingDurationMs}
               activeMs={outCueAt}
@@ -2160,6 +2204,16 @@ export function JoinDeck({
             />
             <span className="preview-loop-region" ref={inLoopRef} aria-hidden="true" />
             <WaveCues
+              cues={magicInCues}
+              view={inView}
+              activeMs={inCueAt}
+              onJump={(timeMs) => jumpCue("in", timeMs)}
+              label={(letter) => t("crates.player.joinCue", { letter })}
+              tip={t("crates.player.joinCueTip")}
+              marksRef={inMagicMarksRef}
+              magic
+            />
+            <WaveCues
               cues={shownInCues}
               view={inView}
               activeMs={inCueAt}
@@ -2194,6 +2248,15 @@ export function JoinDeck({
             {incomingDurationMs > 0 ? (
               <span className="preview-join-mark" ref={inMarkRef} style={markStyle(plan.inStartMs, incomingDurationMs)} />
             ) : null}
+            <OverviewCues
+              cues={magicInCues}
+              durationMs={incomingDurationMs}
+              activeMs={inCueAt}
+              onJump={(timeMs) => jumpCue("in", timeMs)}
+              label={(letter) => t("crates.player.joinCue", { letter })}
+              tip={t("crates.player.joinCueTip")}
+              magic
+            />
             <OverviewCues
               cues={shownInCues}
               durationMs={incomingDurationMs}

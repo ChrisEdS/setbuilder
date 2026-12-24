@@ -5100,12 +5100,12 @@
 
 /* rekordbox/Serato overview: colored triangle on the mini-wave, no letter. */
 .preview-player .preview-join-overview .preview-overview-cue {
-  --overview-cue: 0.5rem;
+  --overview-cue: 0.85rem;
   position: absolute;
-  top: auto;
+  top: 0;
   bottom: 0;
   z-index: 5;
-  height: 0.45rem;
+  height: auto;
   width: var(--overview-cue);
   left: clamp(0px, calc(var(--cue-ratio) * 100% - 0.25rem), calc(100% - var(--overview-cue)));
   margin: 0;
@@ -6109,6 +6109,18 @@
   width: 1.15rem;
   transform: translateX(-2px);
   cursor: pointer;
+  pointer-events: auto;
+}
+
+.preview-player .preview-join-wave .preview-cue-mark.is-magic {
+  z-index: 3;
+  width: auto;
+  min-width: 1.15rem;
+}
+
+.preview-player .preview-join-wave .preview-cue-mark.is-magic em {
+  min-width: 1.15rem;
+  padding: 0 0.18rem;
 }
 
 .preview-player .preview-join-wave .preview-cue-mark i {

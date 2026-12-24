@@ -484,6 +484,17 @@ export function mixPlayheadMs(fileMs: number, slipMs: number): number {
 }
 
 /**
+ * Outgoing file time after a slip loop ends.
+ * The mix clock kept moving while the loop wrapped, so playback resumes there.
+ */
+export function slipResumeMs(fileMs: number, slipMs: number, durationMs: number): number {
+  const mix = mixPlayheadMs(fileMs, slipMs);
+  if (!Number.isFinite(mix)) return 0;
+  if (!(durationMs > 0) || !Number.isFinite(durationMs)) return Math.max(0, mix);
+  return Math.min(durationMs, Math.max(0, mix));
+}
+
+/**
  * Incoming file time that sits on the outgoing playhead for this plan.
  * A resync seeks here even when the drift is still inside the nudge window.
  * `outgoingNowMs` must be the mix clock (file time + loop slip), not a wrapped
