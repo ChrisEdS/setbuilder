@@ -318,7 +318,7 @@ test("restore leaves the stick alone while rekordbox still holds the baseline op
   assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, library);
 });
 
-test("a snapshot the player cannot read is rolled back", async () => {
+test("a snapshot the player cannot read is not written onto the stick", async () => {
   const original = new Uint8Array(fixture());
   const library = new Uint8Array([1, 2, 3, 4]);
   const { root, db, rekordbox } = stick(original, library);
@@ -330,7 +330,7 @@ test("a snapshot the player cannot read is rolled back", async () => {
   const baseline = new MemFile("exportSyncCore.db");
   baseline.data = new Uint8Array([5, 5, 5]);
   rekordbox.files.set("exportSyncCore.db", baseline);
-  await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /zurückgelegt/);
+  await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /kein vollständiger Stand/);
   assert.deepEqual(db.data, original);
   assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, library);
   assert.deepEqual(rekordbox.files.get("exportSyncCore.db")?.data, new Uint8Array([5, 5, 5]));
@@ -350,4 +350,65 @@ test("a snapshot missing its player library is not written onto the stick", asyn
   await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /kein vollständiger Stand/);
   assert.deepEqual(db.data, original);
   assert.deepEqual(rekordbox.files.get("exportLibrary.db")?.data, library);
+});
+
+test("chooseSnapshotId skips a damaged tree even when it was marked player-ready", () => {
+  const picked = chooseSnapshotId(
+    [
+      info({
+        id: "20261226-172100",
+        kind: "player-ready",
+        playerReady: true,
+        treeOk: false,
+      }),
+      info({
+        id: "20261224-035729",
+        kind: "player-ready",
+        playerReady: true,
+        treeOk: true,
+      }),
+    ],
+    true,
+  );
+  assert.equal(picked, "20261224-035729");
+});
+
+test("a wrecked tree cannot be captured as player-ready", async () => {
+  const wrecked = new Uint8Array(fixture({ wreckedTree: true }));
+  const { root } = stick(wrecked, new Uint8Array([1, 2, 3]));
+  const id = await captureStickSnapshot(root, "player-ready", {
+    now: new Date(2026, 11, 26, 17, 21, 0),
+    pdb: wrecked,
+    library: new Uint8Array([1, 2, 3]),
+  });
+  assert.equal(id, null);
+});
+
+test("listing demotes a player-ready snapshot whose playlist tree is damaged", async () => {
+  const original = new Uint8Array(fixture());
+  const wrecked = new Uint8Array(fixture({ wreckedTree: true }));
+  const { root } = stick(original, new Uint8Array([1, 2, 3]));
+  const id = await captureStickSnapshot(root, "before-write", {
+    now: new Date(2026, 11, 26, 17, 21, 0),
+    pdb: wrecked,
+    library: new Uint8Array([1, 2, 3]),
+  });
+  const listed = await listStickSnapshots(root);
+  const item = listed.find((entry) => entry.id === id);
+  assert.equal(item?.treeOk, false);
+  assert.equal(item?.playerReady, false);
+});
+
+test("restore refuses a snapshot whose playlist tree is damaged", async () => {
+  const original = new Uint8Array(fixture());
+  const wrecked = new Uint8Array(fixture({ wreckedTree: true }));
+  const library = new Uint8Array([1, 2, 3, 4]);
+  const { root, db } = stick(original, library);
+  const id = await captureStickSnapshot(root, "before-write", {
+    now: new Date(2026, 11, 26, 17, 22, 0),
+    pdb: wrecked,
+    library,
+  });
+  await assert.rejects(restoreStickSnapshot(root, id ?? undefined), /kein vollständiger Stand/);
+  assert.deepEqual(db.data, original);
 });

@@ -31,6 +31,8 @@ function verdictKey(health: StickHealth, canPrepare: boolean): MessageKey {
       return canPrepare
         ? "library.stickHealth.verdict.needsRekordbox"
         : "library.stickHealth.verdict.needsRekordboxFiles";
+    case "needsRestore":
+      return "library.stickHealth.verdict.needsRestore";
     case "hiddenFolder":
       return "library.stickHealth.verdict.hiddenFolder";
     case "empty":
@@ -56,6 +58,8 @@ function meaningKey(health: StickHealth, canPrepare: boolean): MessageKey {
       return canPrepare
         ? "library.stickHealth.meaning.needsRekordbox"
         : "library.stickHealth.meaning.needsRekordboxFiles";
+    case "needsRestore":
+      return "library.stickHealth.meaning.needsRestore";
     case "hiddenFolder":
       return "library.stickHealth.meaning.hiddenFolder";
     case "empty":
@@ -75,6 +79,8 @@ function nextKey(action: StickAction): MessageKey {
       return "library.stickHealth.next.prepare";
     case "openRekordbox":
       return "library.stickHealth.next.openRekordbox";
+    case "restoreSnapshot":
+      return "library.stickHealth.next.restoreSnapshot";
   }
 }
 
@@ -83,6 +89,7 @@ function verdictTone(health: StickHealth): Tone {
     case "ready":
       return "ok";
     case "broken":
+    case "needsRestore":
       return "bad";
     case "empty":
       return "mute";
@@ -282,11 +289,13 @@ export function StickHealthCard({
     };
   }, []);
 
+  const playableId = chooseSnapshotId(snapshots ?? [], health.libraryDb.present);
   const caps = {
     canPrepare: Boolean(canFix && onPrepare && health.libraryDb.present),
     canEject: Boolean(onEject),
     canOpenRekordbox: rekordbox,
     canRestore: Boolean(canFix && onRestoreLibrary),
+    canRestoreSnapshot: Boolean(canFix && onRestoreSnapshot && playableId),
   };
   const actionOpts = deprioritizeEject && !afterWrite
     ? { deprioritizeEject: true as const }
@@ -301,6 +310,7 @@ export function StickHealthCard({
     (ejected ||
       ejectFailed ||
       health.verdict === "broken" ||
+      health.verdict === "needsRestore" ||
       health.verdict === "incomplete");
   // After write or repair the copy says “eject now” — that CTA must be visible.
   const repairedOk = noteOk && note === "library.stickHealth.fix.repaired";
@@ -329,7 +339,6 @@ export function StickHealthCard({
           !(kind === "eject" && rowEject) &&
           !(waitingRecheck && kind === "openRekordbox"),
       );
-  const playableId = chooseSnapshotId(snapshots ?? [], health.libraryDb.present);
   const showPlayable =
     Boolean(onRestoreSnapshot && playableId) && health.verdict !== "ready" && !ejected;
 
@@ -494,6 +503,8 @@ export function StickHealthCard({
         return t(working ? "library.stickHealth.prepare.opening" : "library.stickHealth.prepare.open");
       case "restore":
         return t("library.stickHealth.fix.restore");
+      case "restoreSnapshot":
+        return t(working ? "library.stickSnapshot.working" : "library.stickSnapshot.restore");
     }
   }
 
@@ -509,6 +520,8 @@ export function StickHealthCard({
         return t("library.stickHealth.tip.openRekordbox");
       case "restore":
         return t("library.stickHealth.tip.restore");
+      case "restoreSnapshot":
+        return t("library.stickSnapshot.tip");
     }
   }
 
@@ -693,7 +706,7 @@ export function StickHealthCard({
             </button>
           </Tip>
         ) : null}
-        {primary ? (
+        {primary && primary !== "restoreSnapshot" ? (
           <Tip text={tip(primary)} disabled={busy !== null}>
             <button
               type="button"

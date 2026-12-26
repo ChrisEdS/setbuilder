@@ -111,7 +111,7 @@ export function parseRekordboxPdb(buffer: ArrayBuffer): PdbLibrary {
     artwork,
     genres,
   );
-  const tree = readPlaylistTree(view, pageLen, tables.get(TABLE.playlistTree));
+  const tree = dedupePlaylistTree(readRawPlaylistTree(view, pageLen, tables.get(TABLE.playlistTree)));
   const entries = readPlaylistEntries(view, pageLen, tables.get(TABLE.playlistEntries));
   const history = readHistoryPlaylists(view, pageLen, tables.get(TABLE.historyPlaylists));
   const historyEntries = readHistoryEntries(view, pageLen, tables.get(TABLE.historyEntries));
@@ -130,6 +130,75 @@ export function parseRekordboxPdb(buffer: ArrayBuffer): PdbLibrary {
   }
 
   return { tracks, playlists };
+}
+
+/** Pioneer playlist ids on a USB export stay well below this. Garbage rows do not. */
+export const PLAYLIST_ID_MAX = 100_000;
+
+export type PlaylistTreeIssue =
+  | "duplicateId"
+  | "emptyName"
+  | "placeholderName"
+  | "nulName"
+  | "leftoverRow"
+  | "wildId";
+
+export type PlaylistTreeReport = {
+  ok: boolean;
+  issues: PlaylistTreeIssue[];
+};
+
+/** Name/id checks used on live trees and on samples taken from a wrecked stick. */
+export function playlistNameIssues(name: string, id: number): PlaylistTreeIssue[] {
+  const issues: PlaylistTreeIssue[] = [];
+  if (name.includes("\0")) issues.push("nulName");
+  const trimmed = name.replaceAll("\0", "").trim();
+  if (!trimmed) issues.push("emptyName");
+  else if (trimmed === "Playlist" || /^\(\d+\)$/.test(trimmed)) issues.push("placeholderName");
+  if (!Number.isSafeInteger(id) || id <= 0 || id > PLAYLIST_ID_MAX) issues.push("wildId");
+  return issues;
+}
+
+/**
+ * Walks the playlist tree without hiding leftover rows.
+ * A parseable export.pdb can still be unplayable in rekordbox 7.3.
+ */
+export function inspectPlaylistTree(buffer: ArrayBuffer): PlaylistTreeReport {
+  const found = new Set<PlaylistTreeIssue>();
+  try {
+    if (buffer.byteLength < 64) return { ok: false, issues: [] };
+    const view = new DataView(buffer);
+    const pageLen = view.getUint32(4, true);
+    const tableCount = view.getUint32(8, true);
+    if (pageLen < 512 || pageLen > 65536 || pageLen % 16 !== 0 || tableCount < 1 || tableCount > 64) {
+      return { ok: false, issues: [] };
+    }
+    let tree: { first: number; last: number } | undefined;
+    for (let i = 0; i < tableCount; i++) {
+      const at = 28 + i * 16;
+      if (at + 16 > pageLen) break;
+      if (view.getUint32(at, true) === TABLE.playlistTree) {
+        tree = { first: view.getUint32(at + 8, true), last: view.getUint32(at + 12, true) };
+        break;
+      }
+    }
+    const rows = readRawPlaylistTree(view, pageLen, tree);
+    const seen = new Map<number, TreeRow[]>();
+    for (const row of rows) {
+      for (const issue of playlistNameIssues(row.name, row.id)) found.add(issue);
+      const group = seen.get(row.id);
+      if (group) group.push(row);
+      else seen.set(row.id, [row]);
+    }
+    for (const group of seen.values()) {
+      if (group.length < 2) continue;
+      found.add("duplicateId");
+      if (group.some((row) => row.parentId === 0 && row.sort === 0)) found.add("leftoverRow");
+    }
+  } catch {
+    return { ok: false, issues: [...found] };
+  }
+  return { ok: found.size === 0, issues: [...found] };
 }
 
 function readNamedRows(
@@ -329,7 +398,7 @@ type TreeRow = {
   name: string;
 };
 
-function readPlaylistTree(
+function readRawPlaylistTree(
   view: DataView,
   pageLen: number,
   table: { first: number; last: number } | undefined,
@@ -348,7 +417,7 @@ function readPlaylistTree(
       name: readDeviceString(view, row + 20, pageEnd) || "Playlist",
     });
   });
-  return dedupePlaylistTree(rows);
+  return rows;
 }
 
 // Leftover tree rows repeat a live playlist id with parent 0 and sort 0, and

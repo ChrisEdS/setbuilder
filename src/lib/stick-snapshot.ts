@@ -12,7 +12,7 @@
 
 import { BACKUP_DIR, BACKUP_DIR_LEGACY } from "@/lib/brand";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
-import { parseRekordboxPdb } from "@/lib/rekordbox-pdb";
+import { inspectPlaylistTree, parseRekordboxPdb } from "@/lib/rekordbox-pdb";
 import { PdbWriteError } from "@/lib/rekordbox-pdb-write";
 import type { MessageKey } from "@/lib/i18n/core";
 import { inspectStick, type StickHealth } from "@/lib/stick-health";
@@ -44,6 +44,8 @@ export type StickSnapshotInfo = {
   hasLibrary: boolean;
   /** Manifest and the files it names are present and the sizes match. */
   complete: boolean;
+  /** Playlist tree is rekordbox-safe. Missing on older list rows means unknown. */
+  treeOk?: boolean;
 };
 
 type FileStamp = { bytes: number; sha256: string };
@@ -176,7 +178,10 @@ export function chooseSnapshotId(
   liveHasLibrary: boolean,
 ): string | null {
   const fits = (item: StickSnapshotInfo) =>
-    item.complete && item.playlists > 0 && (!liveHasLibrary || item.hasLibrary);
+    item.complete &&
+    item.playlists > 0 &&
+    item.treeOk !== false &&
+    (!liveHasLibrary || item.hasLibrary);
   const ready = newest(list.filter((item) => item.playerReady && fits(item)));
   if (ready) return ready.id;
   const before = newest(list.filter((item) => item.kind === "before-write" && fits(item)));
@@ -185,9 +190,10 @@ export function chooseSnapshotId(
 
 /** The pair a player reads. Folder names and sidecars are outside what a restore can repair. */
 export function restoredPairPlays(
-  health: Pick<StickHealth, "pdb" | "libraryDb">,
+  health: Pick<StickHealth, "pdb" | "libraryDb" | "tree" | "verdict">,
   expectLibrary: boolean,
 ): boolean {
+  if (health.verdict === "needsRestore" || health.tree?.ok === false) return false;
   if (!health.pdb.present || health.pdb.error || health.pdb.playlists < 1) return false;
   if (!expectLibrary) return !health.libraryDb.present;
   return health.libraryDb.present && health.libraryDb.synced;
@@ -248,15 +254,25 @@ async function describe(id: string, dir: DirLike): Promise<StickSnapshotInfo | n
     const size = libraryFile ? (await libraryFile.getFile()).size : -1;
     libraryOk = size === manifest.library.bytes;
   }
+  let treeOk = true;
+  if (pdb && pdbOk) {
+    try {
+      const bytes = await readBytes(pdb);
+      treeOk = inspectPlaylistTree(bufferOf(bytes)).ok;
+    } catch {
+      treeOk = false;
+    }
+  }
   return {
     id,
     kind: manifest.kind,
-    playerReady: manifest.playerReady || manifest.kind === "player-ready",
+    playerReady: treeOk && (manifest.playerReady || manifest.kind === "player-ready"),
     createdAt: manifest.createdAt,
     tracks: manifest.tracks,
     playlists: manifest.playlists,
     hasLibrary: manifest.library != null,
     complete: pdbOk && libraryOk,
+    treeOk,
   };
 }
 
@@ -401,6 +417,7 @@ export async function captureStickSnapshot(
   const { pdb, library } = await livePair(root, options);
   const summary = summarize(pdb);
   if (kind === "player-ready" && summary.playlists < 1) return null;
+  if (kind === "player-ready" && !inspectPlaylistTree(bufferOf(pdb)).ok) return null;
 
   if (kind === "player-ready") {
     const match = await matchingSnapshot(root, pdb, library);
@@ -612,6 +629,12 @@ export async function restoreStickSnapshot(
     );
   }
   const pdb = await readBytes(pdbHandle);
+  if (!inspectPlaylistTree(bufferOf(pdb)).ok) {
+    throw snapshotError(
+      "exports.stickWrite.noPlayableSnapshot",
+      "Auf diesem Stick liegt kein vollständiger Stand, der auf einem Player läuft.",
+    );
+  }
   if ((await sha256(pdb)) !== manifest.pdb.sha256) {
     throw snapshotError(
       "exports.stickWrite.snapshotRestoreFailed",
