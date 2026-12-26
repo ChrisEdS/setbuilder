@@ -183,6 +183,25 @@ export function stickWriteBlocked(
   return health?.verdict === "needsRekordbox" || health?.verdict === "needsRestore";
 }
 
+/** The four words a DJ needs on the stick strip. Internals stay behind Details. */
+export type GigStickStatus = "ready" | "notSafe" | "rekordboxHasStick" | "ejected";
+
+export function gigStickStatus(
+  health: Pick<StickHealth, "verdict">,
+  opts?: { ejected?: boolean; rekordboxRunning?: boolean },
+): GigStickStatus {
+  if (opts?.ejected) return "ejected";
+  if (opts?.rekordboxRunning) return "rekordboxHasStick";
+  switch (health.verdict) {
+    case "ready":
+      return "ready";
+    case "needsRekordbox":
+      return "rekordboxHasStick";
+    default:
+      return "notSafe";
+  }
+}
+
 /** The one button the strip shows. Everything else goes into the details fold. */
 export type StickAction = "prepare" | "eject" | "openRekordbox" | "restoreSnapshot";
 
