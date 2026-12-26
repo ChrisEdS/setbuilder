@@ -5,6 +5,7 @@ import {
   inspectStick,
   primaryStickAction,
   secondaryStickActions,
+  stickWriteBlocked,
   type StickActionCaps,
 } from "./stick-health.ts";
 import type { DirLike, FileLike } from "./rekordbox-stick-write.ts";
@@ -203,6 +204,15 @@ test("a missing or empty database is broken", () => {
     }).verdict,
     "broken",
   );
+});
+
+test("playlist writes wait for a playable tree and a closed rekordbox", () => {
+  assert.equal(stickWriteBlocked({ verdict: "ready" }), false);
+  assert.equal(stickWriteBlocked({ verdict: "needsRekordbox" }), true);
+  assert.equal(stickWriteBlocked({ verdict: "needsRestore" }), true);
+  assert.equal(stickWriteBlocked({ verdict: "ready" }, true), true);
+  assert.equal(stickWriteBlocked(null, true), true);
+  assert.equal(stickWriteBlocked(null), false);
 });
 
 const ALL: StickActionCaps = { canPrepare: true, canEject: true, canOpenRekordbox: true };

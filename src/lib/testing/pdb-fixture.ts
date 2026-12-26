@@ -12,6 +12,8 @@ export type Options = {
   duplicateTree?: boolean;
   /** Numbered, empty, NUL, leftover and wild ids — the LE_BACKUP wreck pattern. */
   wreckedTree?: boolean;
+  /** Pioneer-style 0x64 index page at the start of the playlist tables. */
+  playlistIndex?: boolean;
 };
 
 export const ARTIST_PAGE = 1;
@@ -25,24 +27,38 @@ export const HISTORY_PAGE = 8;
 export const HISTORY_ENTRY_PAGE = 9;
 export const TREE_RESERVED = 10; // blank page inside the file, reserved for the tree table
 export const ENTRY_RESERVED = 11; // beyond the end of the file, reserved for the entries table
+export const TREE_INDEX = 12;
+export const ENTRY_INDEX = 13;
 export const TOTAL_PAGES = 11;
+export const INDEXED_PAGES = 14;
 
 export function fixture(options: Options = {}): ArrayBuffer {
-  const file = new Uint8Array(TOTAL_PAGES * PAGE);
+  const pages = options.playlistIndex ? INDEXED_PAGES : TOTAL_PAGES;
+  const file = new Uint8Array(pages * PAGE);
   const view = new DataView(file.buffer);
   const tables: Array<{ type: number; first: number; last: number; empty?: number }> = [
     { type: 2, first: ARTIST_PAGE, last: ARTIST_PAGE },
     { type: 3, first: ALBUM_PAGE, last: ALBUM_PAGE },
     { type: 5, first: KEY_PAGE, last: KEY_PAGE },
     { type: 0, first: TRACK_PAGE, last: TRACK_PAGE },
-    { type: 7, first: TREE_PAGE, last: TREE_PAGE, empty: TREE_RESERVED },
-    { type: 8, first: ENTRY_FIRST, last: ENTRY_LAST, empty: ENTRY_RESERVED },
+    {
+      type: 7,
+      first: options.playlistIndex ? TREE_INDEX : TREE_PAGE,
+      last: TREE_PAGE,
+      empty: TREE_RESERVED,
+    },
+    {
+      type: 8,
+      first: options.playlistIndex ? ENTRY_INDEX : ENTRY_FIRST,
+      last: ENTRY_LAST,
+      empty: ENTRY_RESERVED,
+    },
     { type: 11, first: HISTORY_PAGE, last: HISTORY_PAGE },
     { type: 12, first: HISTORY_ENTRY_PAGE, last: HISTORY_ENTRY_PAGE },
   ];
   view.setUint32(4, PAGE, true);
   view.setUint32(8, tables.length, true);
-  view.setUint32(12, 12, true);
+  view.setUint32(12, pages, true);
   view.setUint32(0x14, 5, true);
   tables.forEach((table, index) => {
     const at = 28 + index * 16;
@@ -98,6 +114,10 @@ export function fixture(options: Options = {}): ArrayBuffer {
   page(file, ENTRY_LAST, 8, ENTRY_RESERVED, lastRows);
   page(file, HISTORY_PAGE, 11, 0, [historyPlaylistRow()]);
   page(file, HISTORY_ENTRY_PAGE, 12, 0, [historyEntryRow()]);
+  if (options.playlistIndex) {
+    indexPage(file, TREE_INDEX, 7, TREE_PAGE, [TREE_PAGE]);
+    indexPage(file, ENTRY_INDEX, 8, ENTRY_FIRST, [ENTRY_FIRST, ENTRY_LAST]);
+  }
   return file.buffer;
 }
 
@@ -108,6 +128,35 @@ function fillWithEntries(rows: Uint8Array[], leave = 20) {
     const free = PAGE - 0x28 - next * 12 - (2 * next + 4 * Math.ceil(next / 16));
     if (free < leave) break;
     rows.push(entryRow(rows.length + 1, 8, 3));
+  }
+}
+
+function indexPage(
+  file: Uint8Array,
+  index: number,
+  type: number,
+  firstData: number,
+  listed: number[],
+) {
+  const view = new DataView(file.buffer);
+  const start = index * PAGE;
+  view.setUint32(start + 4, index, true);
+  view.setUint32(start + 8, type, true);
+  view.setUint32(start + 12, firstData, true);
+  view.setUint32(start + 0x10, 3, true);
+  view.setUint8(start + 27, 0x64);
+  view.setUint16(start + 0x20, 0x1fff, true);
+  view.setUint16(start + 0x22, 0x1fff, true);
+  view.setUint16(start + 0x24, 0x03ec, true);
+  view.setUint16(start + 0x26, listed.length, true);
+  view.setUint32(start + 0x28, index, true);
+  view.setUint32(start + 0x2c, firstData, true);
+  view.setUint32(start + 0x30, 0x03ffffff, true);
+  view.setUint16(start + 0x38, listed.length, true);
+  view.setUint16(start + 0x3a, 0x1fff, true);
+  const cap = Math.min(0x03ec, Math.floor((PAGE - 0x3c) / 4));
+  for (let i = 0; i < cap; i++) {
+    view.setUint32(start + 0x3c + i * 4, i < listed.length ? listed[i]! << 3 : 0x1ffffff8, true);
   }
 }
 

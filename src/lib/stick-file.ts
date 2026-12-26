@@ -17,6 +17,7 @@ import {
 } from "@/lib/stick-audio";
 import { BACKUP_DIR, pruneMp3Backups, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
 import { getStickFile, readBlobBuffer } from "@/lib/stick-busy";
+import { withStickWriteLock } from "@/lib/stick-write-lock";
 import {
   loadPersistedStickHandle,
   resolveStickFile,
@@ -322,6 +323,14 @@ export type StickFileWriteOptions = {
  * if anything fails.
  */
 export async function writeVerifiedStickFileBytes(
+  handle: FileLike,
+  data: Uint8Array,
+  options?: StickFileWriteOptions,
+): Promise<void> {
+  return withStickWriteLock(() => writeVerifiedStickFileBytesUnlocked(handle, data, options));
+}
+
+async function writeVerifiedStickFileBytesUnlocked(
   handle: FileLike,
   data: Uint8Array,
   options?: StickFileWriteOptions,

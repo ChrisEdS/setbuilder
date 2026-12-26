@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { StickHealthCard } from "@/components/StickHealthCard";
 import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
-import { inspectStick, type StickHealth } from "@/lib/stick-health";
+import { inspectStick, stickWriteBlocked, type StickHealth } from "@/lib/stick-health";
 import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import {
   latestBackupName,
@@ -110,7 +110,25 @@ export function StickWriteDialog({
   const [backupName, setBackupName] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
   const [syncPlan, setSyncPlan] = useState<StickSyncPlan | null>(null);
+  const [rekordboxRunning, setRekordboxRunning] = useState(false);
   const snapGen = useRef(0);
+
+  async function refreshRekordboxRunning() {
+    try {
+      const response = await fetch("/api/desktop/rekordbox");
+      if (!response.ok) {
+        setRekordboxRunning(false);
+        return false;
+      }
+      const body = (await response.json()) as { running?: boolean };
+      const running = Boolean(body.running);
+      setRekordboxRunning(running);
+      return running;
+    } catch {
+      setRekordboxRunning(false);
+      return false;
+    }
+  }
 
   async function refreshHealth(handle = root.current) {
     if (!handle) return;
@@ -171,9 +189,11 @@ export function StickWriteDialog({
       setEjectFailed(false);
       setBackupName(null);
       setSyncPlan(null);
+      setRekordboxRunning(false);
       root.current = null;
       setCanPick(stickPicker() !== null);
       node.showModal();
+      void refreshRekordboxRunning();
       void (async () => {
         const handle = await loadPersistedStickHandle();
         if (!handle || !(await stickPermission(handle, "readwrite", false))) return;
@@ -233,6 +253,11 @@ export function StickWriteDialog({
 
   async function finishWrite(writer: typeof writeSetToStick) {
     if (!root.current) return;
+    const running = await refreshRekordboxRunning();
+    if (stickWriteBlocked(health, running)) {
+      if (step.kind === "confirm" && step.plan) setStep({ kind: "planned", plan: step.plan });
+      return;
+    }
     setStep({ kind: "busy", label: sync ? "copying" : "writing" });
     try {
       const freeBytes = sync ? await volumeFreeBytes(root.current.name) : null;
@@ -334,7 +359,8 @@ export function StickWriteDialog({
       ),
   );
   const healthReady = health?.verdict === "ready";
-  const deferHealthPrimary = healthReady || job === "blocked";
+  const writeBlocked = stickWriteBlocked(health, rekordboxRunning);
+  const deferHealthPrimary = !writeBlocked && (healthReady || job === "blocked");
 
   function dialogTitle(): string {
     if (step.kind === "done") return t("library.stickWrite.doneTitle");
@@ -674,6 +700,15 @@ export function StickWriteDialog({
               {t("library.stickWrite.ejectFailed")}
             </p>
           ) : null}
+          {writeBlocked && !ejected ? (
+            <p className="stick-warn" role="alert">
+              {t(
+                rekordboxRunning
+                  ? "library.stickWrite.blockedRunning"
+                  : "library.stickWrite.blockedHealth",
+              )}
+            </p>
+          ) : null}
           {!ejected ? (
             <details className="stick-safety-fold">
               <summary>{t("library.stickWrite.safetyMore")}</summary>
@@ -691,7 +726,7 @@ export function StickWriteDialog({
                 <button type="button" className="btn ghost" onClick={onClose} disabled={ejecting}>
                   {t("library.stickWrite.cancel")}
                 </button>
-                {job === "blocked" ? (
+                {writeBlocked ? null : job === "blocked" ? (
                   <>
                     {health?.libraryAside ? (
                       <button
@@ -720,7 +755,7 @@ export function StickWriteDialog({
                       type="button"
                       className="btn ghost"
                       onClick={() => askConfirm("rewrite", plan)}
-                      disabled={ejecting}
+                      disabled={ejecting || writeBlocked}
                     >
                       {t("library.stickWrite.rewrite")}
                     </button>
@@ -740,7 +775,7 @@ export function StickWriteDialog({
                     type="button"
                     className="btn"
                     onClick={() => askConfirm("rewrite", plan)}
-                    disabled={ejecting}
+                    disabled={ejecting || writeBlocked}
                   >
                     {t("library.stickWrite.rewritePrimary")}
                   </button>
@@ -751,6 +786,7 @@ export function StickWriteDialog({
                     onClick={() => void finishWrite(writeSetToStick)}
                     disabled={
                       ejecting ||
+                      writeBlocked ||
                       (sync
                         ? !syncPlan?.toCopy.length && !syncPlan?.already.length
                         : !plan.performanceCount && !plan.alternativesCount)

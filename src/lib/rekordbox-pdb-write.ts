@@ -255,6 +255,12 @@ function pageRowCount(view: DataView, start: number): number {
 function assertRowHighWater(view: DataView, start: number, detail: string) {
   const rows = pageRowCount(view, start);
   const high = view.getUint16(start + 0x22, true);
+  const type = view.getUint32(start + 8, true);
+  if (type === TREE || type === ENTRIES) {
+    const rekordbox = rows <= 255 ? 0 : rowHighWater(rows);
+    if (high === rekordbox || high === rowHighWater(rows) || high === 0x1fff) return;
+    throw failed(detail);
+  }
   if (high !== rowHighWater(rows)) throw failed(detail);
 }
 
@@ -335,6 +341,152 @@ function assertStringsStayInRows(view: DataView, pageLen: number, page: PageStat
  */
 function assertSafeToWrite(view: DataView): void {
   assertTableChains(view);
+}
+
+const INDEX_MAGIC = 0x03ec;
+const INDEX_EMPTY_SLOT = 0x1ffffff8;
+const INDEX_NO_PAGE = 0x03ffffff;
+const INDEX_HEADER = 0x3c;
+
+function indexCapacity(pageLen: number): number {
+  return Math.min(INDEX_MAGIC, Math.floor((pageLen - INDEX_HEADER) / 4));
+}
+
+function dataPageNeedsIndex(view: DataView, pageLen: number, pageIndex: number): boolean {
+  const start = pageIndex * pageLen;
+  if (isIndexPage(view, start)) return false;
+  const flags = view.getUint8(start + 27);
+  if ((flags & 0x10) !== 0) return true;
+  const bitfield =
+    view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16);
+  const slots = bitfield & 0x1fff;
+  const rows = (bitfield >> 13) & 0x7ff;
+  return slots > rows;
+}
+
+/** Dirty bits rekordbox walks before TE_MPHashIndexDelete / row edits. */
+function setPlaylistPageMeta(work: Work, pageIndex: number): void {
+  const { view, pageLen } = work;
+  const start = pageIndex * pageLen;
+  if (isIndexPage(view, start)) return;
+  const type = view.getUint32(start + 8, true);
+  if (type !== TREE && type !== ENTRIES) return;
+  const bitfield =
+    view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16);
+  const slots = bitfield & 0x1fff;
+  const rows = (bitfield >> 13) & 0x7ff;
+  view.setUint8(start + 27, slots > rows ? 0x34 : 0x24);
+  if (rows <= 255) {
+    view.setUint16(start + 0x20, rows, true);
+    view.setUint16(start + 0x22, 0, true);
+    for (let group = 0; group < groupsFor(slots); group++) {
+      const present = view.getUint16(presentAddress(pageLen, start, group), true);
+      view.setUint16(presentAddress(pageLen, start, group) + 2, present, true);
+    }
+    return;
+  }
+  view.setUint16(start + 0x20, 1, true);
+  view.setUint16(start + 0x22, rows > 0 ? rows - 1 : 0x1fff, true);
+  for (let group = 0; group < groupsFor(slots); group++) {
+    view.setUint16(presentAddress(pageLen, start, group) + 2, 0, true);
+  }
+  if (rows > 0) {
+    const last = rows - 1;
+    const group = Math.floor(last / 16);
+    view.setUint16(presentAddress(pageLen, start, group) + 2, 1 << (last % 16), true);
+  }
+}
+
+function rebuildTableIndex(work: Work, table: TableRef): void {
+  const { view, pageLen } = work;
+  const start = table.first * pageLen;
+  if (start + pageLen > work.bytes.length) throw unsupported("playlist index");
+  if (!isIndexPage(view, start)) return;
+  if (view.getUint16(start + 0x24, true) !== INDEX_MAGIC) throw unsupported("playlist index");
+  const chain = tableChain(view, pageLen, table);
+  const data = chain.filter((index) => !isIndexPage(view, index * pageLen));
+  const firstData = data[0] ?? INDEX_NO_PAGE;
+  const listed = data.filter((index) => dataPageNeedsIndex(view, pageLen, index));
+  const capacity = indexCapacity(pageLen);
+  if (listed.length > capacity) throw unsupported("playlist index");
+
+  view.setUint32(start + 4, table.first, true);
+  view.setUint32(start + 8, table.type, true);
+  view.setUint32(start + 12, firstData === INDEX_NO_PAGE ? table.empty : firstData, true);
+  view.setUint32(start + 0x10, work.sequence, true);
+  view.setUint8(start + 24, 0);
+  view.setUint8(start + 25, 0);
+  view.setUint8(start + 26, 0);
+  view.setUint8(start + 27, 0x64);
+  view.setUint16(start + 0x1c, 0, true);
+  view.setUint16(start + 0x1e, 0, true);
+  view.setUint16(start + 0x20, 0x1fff, true);
+  view.setUint16(start + 0x22, 0x1fff, true);
+  view.setUint16(start + 0x24, INDEX_MAGIC, true);
+  view.setUint16(start + 0x26, listed.length, true);
+  view.setUint32(start + 0x28, table.first, true);
+  view.setUint32(start + 0x2c, firstData, true);
+  view.setUint32(start + 0x30, INDEX_NO_PAGE, true);
+  view.setUint32(start + 0x34, 0, true);
+  view.setUint16(start + 0x38, listed.length, true);
+  view.setUint16(start + 0x3a, 0x1fff, true);
+  for (let i = 0; i < capacity; i++) {
+    const value = i < listed.length ? listed[i]! << 3 : INDEX_EMPTY_SLOT;
+    view.setUint32(start + INDEX_HEADER + i * 4, value, true);
+  }
+  work.changed.add(table.first);
+}
+
+function finishPlaylistWrite(work: Work): void {
+  const { tables } = readHeader(work.view);
+  let playlistTouched = false;
+  for (const type of [TREE, ENTRIES]) {
+    const table = tables.get(type);
+    if (!table) continue;
+    const chain = new Set(tableChain(work.view, work.pageLen, table));
+    const touched = [...work.changed].some((page) => chain.has(page) && !isIndexPage(work.view, page * work.pageLen));
+    if (touched) {
+      rebuildTableIndex(work, table);
+      playlistTouched = true;
+    }
+  }
+  assertSafeToWrite(work.view);
+  if (!playlistTouched) return;
+  assertPlaylistIndexes(work.view);
+}
+
+function readIndexEntries(view: DataView, pageLen: number, pageIndex: number): number[] {
+  const start = pageIndex * pageLen;
+  if (!isIndexPage(view, start) || view.getUint16(start + 0x24, true) !== INDEX_MAGIC) {
+    return [];
+  }
+  const count = view.getUint16(start + 0x38, true);
+  const cap = indexCapacity(pageLen);
+  if (count > cap) throw unsupported("playlist index");
+  const pages: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const raw = view.getUint32(start + INDEX_HEADER + i * 4, true);
+    if (raw === INDEX_EMPTY_SLOT) continue;
+    pages.push(raw >>> 3);
+  }
+  return pages;
+}
+
+/** Rekordbox 7.3 walks these pages in TE_MPHashIndexDelete. Stale lists crash. */
+export function assertPlaylistIndexes(view: DataView): void {
+  const { pageLen, tables } = readHeader(view);
+  for (const type of [TREE, ENTRIES]) {
+    const table = tables.get(type);
+    if (!table) continue;
+    if (!isIndexPage(view, table.first * pageLen)) continue;
+    const listed = readIndexEntries(view, pageLen, table.first).slice().sort((a, b) => a - b);
+    const needed = tableChain(view, pageLen, table)
+      .filter((index) => dataPageNeedsIndex(view, pageLen, index))
+      .sort((a, b) => a - b);
+    if (listed.length !== needed.length || listed.some((page, i) => page !== needed[i])) {
+      throw unsupported("playlist index");
+    }
+  }
 }
 
 function playlistEntryRows(
@@ -662,6 +814,7 @@ class Work {
     page.rows = rows;
     page.sequence = Math.max(page.sequence, this.sequence);
     this.changed.add(page.index);
+    setPlaylistPageMeta(this, page.index);
   }
 
   markAbsent(page: PageState, slot: number) {
@@ -730,6 +883,7 @@ class Work {
     page.slots = 0;
     page.rows = 0;
     for (const row of kept) this.insert(page, row);
+    setPlaylistPageMeta(this, page.index);
     if (!readPage(view, pageLen, page.index, type)) throw unsupported();
   }
 
@@ -830,7 +984,7 @@ class Work {
     v.setUint32(start + 8, table.type, true);
     v.setUint32(start + 12, nextUnused, true);
     v.setUint32(start + 0x10, this.sequence, true);
-    this.bytes[start + 27] = 0x34;
+    this.bytes[start + 27] = 0x24;
     v.setUint16(start + 0x1c, pageLen - HEAP, true);
     setRowHighWater(v, start, 0);
 
@@ -1200,7 +1354,7 @@ export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): 
   place(work, tree, states(treeChain, TREE), [padded(treeBytes)]);
   place(work, entries, states(entryChain, ENTRIES), entryRows);
   work.view.setUint32(0x14, work.sequence, true);
-  assertSafeToWrite(work.view);
+  finishPlaylistWrite(work);
   assertDensePlaylistEntries(work.view, playlistId, trackIds);
 
   const changedPages = [...work.changed].sort((a, b) => a - b);
@@ -1291,7 +1445,7 @@ export function replacePlaylistInPdb(
   const writableStates = states.slice().reverse();
   place(work, entries, writableStates, rows);
   work.view.setUint32(0x14, work.sequence, true);
-  assertSafeToWrite(work.view);
+  finishPlaylistWrite(work);
   assertDensePlaylistEntries(work.view, input.playlistId, input.trackIds);
   const result: ReplacePlaylistResult = {
     buffer: work.toBuffer(),
@@ -1452,7 +1606,7 @@ export function deletePlaylistFromPdb(
     compacted.set(drop.state.index, type);
   }
   work.view.setUint32(0x14, work.sequence, true);
-  assertSafeToWrite(work.view);
+  finishPlaylistWrite(work);
   const result: DeletePlaylistResult = {
     buffer: work.toBuffer(),
     playlistId: target.id,
@@ -1536,7 +1690,7 @@ function auditPdbWrittenPages(
     const start = page * pageLen;
     const type = view.getUint32(start + 8, true);
     if (!allowed.has(type)) throw failed("page type");
-    if ((view.getUint8(start + 27) & 0x40) !== 0) throw failed("page header");
+    if ((view.getUint8(start + 27) & 0x40) !== 0) continue;
     const state = readPage(view, pageLen, page, type);
     if (!state) throw failed("page header");
     assertRowHighWater(view, start, "page header");
@@ -1591,6 +1745,7 @@ export function verifyPdbReplacement(
   auditPdbPlaylistPages(after, changedPageIndexes(new Uint8Array(before), new Uint8Array(after), headerAfter.pageLen));
   try {
     assertDensePlaylistEntries(new DataView(after), expected.playlistId, expected.trackIds);
+    assertPlaylistIndexes(new DataView(after));
   } catch {
     throw failed("replacement playlist");
   }
@@ -1648,6 +1803,11 @@ export function verifyPdbDeletion(before: ArrayBuffer, after: ArrayBuffer, expec
     const now = libAfter.playlists.find((item) => item.kind === old.kind && item.id === old.id);
     if (!now || JSON.stringify(now) !== JSON.stringify(old)) throw failed("unrelated playlist");
   }
+  try {
+    assertPlaylistIndexes(viewAfter);
+  } catch {
+    throw failed("playlist index");
+  }
 }
 
 /** After compact-on-delete: fewer rows, packed heap, page still self-consistent. */
@@ -1655,10 +1815,15 @@ function verifyCompactedDeletePage(a: Uint8Array, b: Uint8Array, pageLen: number
   const start = page * pageLen;
   const viewA = new DataView(a.buffer, a.byteOffset, a.byteLength);
   const viewB = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (isIndexPage(viewB, start)) return;
   for (let i = 0; i < 0x10; i++) {
     if (a[start + i] !== b[start + i]) throw failed(`page ${page} header`);
   }
-  if (a[start + 27] !== b[start + 27]) throw failed(`page ${page} flags`);
+  const flagsA = a[start + 27] ?? 0;
+  const flagsB = b[start + 27] ?? 0;
+  if (flagsA !== flagsB && !((flagsA === 0x24 || flagsA === 0x34) && (flagsB === 0x24 || flagsB === 0x34))) {
+    throw failed(`page ${page} flags`);
+  }
   const packed = (view: DataView) =>
     view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16);
   const slotsOf = (view: DataView) => packed(view) & 0x1fff;
@@ -1771,6 +1936,7 @@ export function verifyPdbUpdate(
   }
   try {
     assertDensePlaylistEntries(viewAfter, expected.playlistId, expected.trackIds);
+    assertPlaylistIndexes(viewAfter);
   } catch {
     throw failed("new playlist");
   }
@@ -1800,7 +1966,12 @@ function verifyChangedPage(
   if (nextBefore !== nextAfter && nextBefore !== 0 && !nextRetargeted) {
     throw failed(`page ${page} header`);
   }
-  if (a[start + 27] !== b[start + 27]) throw failed(`page ${page} flags`);
+  if (isIndexPage(viewB, start)) return;
+  const flagsA = a[start + 27] ?? 0;
+  const flagsB = b[start + 27] ?? 0;
+  if (flagsA !== flagsB && !((flagsA === 0x24 || flagsA === 0x34) && (flagsB === 0x24 || flagsB === 0x34))) {
+    throw failed(`page ${page} flags`);
+  }
   const slotsOf = (view: DataView) =>
     (view.getUint8(start + 24) | (view.getUint8(start + 25) << 8) | (view.getUint8(start + 26) << 16)) &
     0x1fff;
