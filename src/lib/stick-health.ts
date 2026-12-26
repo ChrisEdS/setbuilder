@@ -174,6 +174,15 @@ export function assessStick(input: StickHealthInput): StickHealth {
   };
 }
 
+/** Playlist writes wait until rekordbox is closed and the tree is playable. */
+export function stickWriteBlocked(
+  health: Pick<StickHealth, "verdict"> | null,
+  rekordboxRunning = false,
+): boolean {
+  if (rekordboxRunning) return true;
+  return health?.verdict === "needsRekordbox" || health?.verdict === "needsRestore";
+}
+
 /** The one button the strip shows. Everything else goes into the details fold. */
 export type StickAction = "prepare" | "eject" | "openRekordbox" | "restoreSnapshot";
 

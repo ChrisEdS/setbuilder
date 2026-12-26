@@ -4,6 +4,7 @@ import { parseRekordboxPdb } from "./rekordbox-pdb.ts";
 import {
   addPlaylistToPdb,
   addTracksToPdb,
+  assertPlaylistIndexes,
   auditPdbPlaylistPages,
   deletePlaylistFromPdb,
   replacePlaylistInPdb,
@@ -13,8 +14,10 @@ import {
   verifyPdbUpdate,
   PdbWriteError,
 } from "./rekordbox-pdb-write.ts";
+import { inspectPlaylistTree } from "./rekordbox-pdb.ts";
 import {
   ENTRY_FIRST,
+  ENTRY_INDEX,
   ENTRY_LAST,
   ENTRY_RESERVED,
   HISTORY_ENTRY_PAGE,
@@ -22,6 +25,7 @@ import {
   PAGE,
   TRACK_PAGE,
   TOTAL_PAGES,
+  TREE_INDEX,
   TREE_PAGE,
   TREE_RESERVED,
   fixture,
@@ -222,7 +226,8 @@ test("a page with leftover 0x1fff writes rows the player can see", () => {
   const afterView = new DataView(result.buffer);
   const rows = pageRows(afterView, treeStart);
   assert.ok(rows > 0);
-  assert.equal(afterView.getUint16(treeStart + 0x22, true), rows - 1);
+  assert.equal(afterView.getUint16(treeStart + 0x20, true), rows);
+  assert.equal(afterView.getUint16(treeStart + 0x22, true), 0);
   const added = parseRekordboxPdb(result.buffer.slice(0)).playlists.find(
     (playlist) => playlist.id === result.playlistId,
   );
@@ -556,5 +561,66 @@ test("verification catches any other change", () => {
 
   const shorter = result.buffer.slice(0, result.buffer.byteLength - PAGE);
   assert.throws(() => verifyPdbUpdate(source, shorter, expected), PdbWriteError);
+});
+
+function indexListed(buffer: ArrayBuffer, pageIndex: number): number[] {
+  const view = new DataView(buffer);
+  const count = view.getUint16(pageIndex * PAGE + 0x38, true);
+  const listed: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const raw = view.getUint32(pageIndex * PAGE + 0x3c + i * 4, true);
+    if (raw !== 0x1ffffff8) listed.push(raw >>> 3);
+  }
+  return listed;
+}
+
+function rekordboxCanMoveLists(buffer: ArrayBuffer) {
+  const view = new DataView(buffer);
+  assert.equal(view.getUint8(TREE_INDEX * PAGE + 27), 0x64);
+  assert.equal(view.getUint8(ENTRY_INDEX * PAGE + 27), 0x64);
+  assert.equal(view.getUint16(TREE_INDEX * PAGE + 0x24, true), 0x03ec);
+  assert.equal(inspectPlaylistTree(buffer).ok, true);
+  assertPlaylistIndexes(view);
+}
+
+test("add/replace/delete keep DeviceSQL playlist indexes aligned", () => {
+  const source = fixture({ playlistIndex: true });
+  rekordboxCanMoveLists(source);
+
+  const added = addPlaylistToPdb(source, { name: "SETBUILDER - Friday", trackIds: [7, 8] });
+  rekordboxCanMoveLists(added.buffer);
+  assert.equal(parseRekordboxPdb(added.buffer.slice(0)).playlists.find((item) => item.id === added.playlistId)?.name, "SETBUILDER - Friday");
+
+  const replaced = replacePlaylistInPdb(added.buffer, { playlistId: added.playlistId, trackIds: [8] });
+  rekordboxCanMoveLists(replaced.buffer);
+  assert.deepEqual(
+    parseRekordboxPdb(replaced.buffer.slice(0)).playlists.find((item) => item.id === added.playlistId)?.trackIds,
+    [8],
+  );
+
+  const deleted = deletePlaylistFromPdb(replaced.buffer, { playlistId: added.playlistId, kind: "playlist" });
+  rekordboxCanMoveLists(deleted.buffer);
+  assert.equal(
+    parseRekordboxPdb(deleted.buffer.slice(0)).playlists.some((item) => item.id === added.playlistId),
+    false,
+  );
+});
+
+test("a playlist write does not leave garbled SETBUILDER names on an indexed Pioneer file", () => {
+  let buffer = fixture({ playlistIndex: true });
+  for (const name of [
+    "Chris le Beat - Vino",
+    "SETBUILDER - Chris le Beat - Stellwerk - Jules Birthday Alternatives",
+    "SETBUILDER - Chris le Beat - Wohnzimmer Session (test) Alternativen",
+  ]) {
+    buffer = addPlaylistToPdb(buffer, { name, trackIds: [7, 8] }).buffer;
+  }
+  const middle = parseRekordboxPdb(buffer.slice(0)).playlists.find((item) => item.name.includes("Birthday"));
+  assert.ok(middle);
+  const deleted = deletePlaylistFromPdb(buffer, { playlistId: middle.id, kind: "playlist" });
+  const names = parseRekordboxPdb(deleted.buffer.slice(0)).playlists.map((item) => item.name);
+  assert.ok(!names.some((name) => /SETyhris|1is le Beat|^BUI$|^Playlist$/.test(name)));
+  rekordboxCanMoveLists(deleted.buffer);
+  assert.ok(indexListed(deleted.buffer, TREE_INDEX).every((page) => page > 0));
 });
 

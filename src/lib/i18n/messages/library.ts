@@ -400,6 +400,10 @@ const de = {
   "library.stickWrite.sidecar": "Zusätzlich im Ordner SETBUILDER: {files} — nützlich, falls neuere Player die Stick-Playlist nicht zeigen.",
   "library.stickWrite.oneLibrary": "Neuere Player lesen manchmal eine andere Bibliothek und zeigen die Playlist dann nicht. SETBUILDER legt deshalb auch XML und M3U in den Ordner SETBUILDER.",
   "library.stickWrite.refused": "Dieser Stick kann nicht sicher beschrieben werden. {reason}",
+  "library.stickWrite.blockedRunning":
+    "rekordbox ist offen. Dort auswerfen oder rekordbox schließen, dann hier schreiben.",
+  "library.stickWrite.blockedHealth":
+    "Dieser Stick ist noch nicht schreibbereit. Zuerst den nächsten Schritt oben, dann schreiben.",
   "library.stickWrite.write": "Auf Stick schreiben",
   "library.stickWrite.done": "Fertig: „{name}“ mit {count} Titeln. Auswerfen, abziehen, in den Player.",
   "library.stickWrite.where.written": "Steht in export.pdb und in der Player-Bibliothek ({library} Titel).",
@@ -968,6 +972,10 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.sidecar": "Also in the SETBUILDER folder: {files} — useful if newer players don’t show the stick playlist.",
   "library.stickWrite.oneLibrary": "Newer players sometimes read a different library and then won’t show the playlist. SETBUILDER therefore also puts XML and M3U in the SETBUILDER folder.",
   "library.stickWrite.refused": "This stick can't be written to safely. {reason}",
+  "library.stickWrite.blockedRunning":
+    "rekordbox is open. Eject the stick there or quit rekordbox, then write here.",
+  "library.stickWrite.blockedHealth":
+    "This stick is not ready to write. Do the next step above first, then write.",
   "library.stickWrite.write": "Write to stick",
   "library.stickWrite.done": "Done: “{name}” with {count} tracks. Eject, unplug, put it in the player.",
   "library.stickWrite.where.written": "It is in export.pdb and in the player library ({library} tracks).",
