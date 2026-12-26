@@ -122,6 +122,20 @@ export async function resolveTrackAudio(
       };
     }
   }
+  if (filePath.replaceAll("\\", "/").startsWith("/") || /^[A-Za-z]:\//.test(filePath.replaceAll("\\", "/"))) {
+    try {
+      const { isLocalMusicPath } = await import("@/lib/local-library");
+      const { readLocalLibraryFile } = await import("@/lib/local-library-client");
+      if (isLocalMusicPath(filePath)) {
+        const local = await readLocalLibraryFile(filePath);
+        if (local) {
+          return { file: local, handle: null, relativePath: filePath.replaceAll("\\", "/") };
+        }
+      }
+    } catch {
+      /* Browser without the desktop library API. */
+    }
+  }
   const remembered = lookupRememberedStickFile(filePath);
   if (!remembered) return null;
   return {

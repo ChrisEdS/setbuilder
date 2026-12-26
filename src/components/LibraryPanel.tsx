@@ -19,6 +19,9 @@ import {
   type KeyImportRow,
 } from "@/lib/key-import";
 import { parseRekordboxFile } from "@/lib/rekordbox";
+import { parseRekordboxCollectionXml } from "@/lib/rekordbox-xml";
+import { grantLocalLibrary } from "@/lib/local-library-client";
+import { stickLibraryRows } from "@/lib/rekordbox-stick";
 import { enqueueWork } from "@/lib/work-queue";
 import { CAMELOT_CODES, camelotColor } from "@/lib/harmonic";
 import { boundOf, matchesLibraryFilter } from "@/lib/library-filter";
@@ -1264,6 +1267,36 @@ export function LibraryPanel({
     if (!file) return;
     setBusy(true);
     try {
+      if (/\.xml$/i.test(file.name)) {
+        const text = await file.text();
+        const collection = parseRekordboxCollectionXml(text);
+        if (collection.library.length) {
+          onStickSets?.(collection.sets);
+          const rows = stickLibraryRows(collection.library, collection.sets);
+          setLibraryCount(collection.library.length);
+          setLibraryRows(rows);
+          void grantLocalLibrary(
+            collection.library.flatMap((track) => [track.filePath, track.artworkPath ?? ""]),
+          );
+          const keyRows: KeyImportRow[] = collection.library.map((track) => ({
+            artist: track.artist,
+            title: track.title,
+            keyRaw: track.keyRaw,
+            keyCamelot: parseKeyValue(track.keyCamelot || track.keyRaw),
+            bpm: track.bpm,
+            energyLevel: track.energyLevel,
+          }));
+          const result = applyKeyImportRows(draft, keyRows);
+          onApply(
+            result.draft,
+            t("library.collection.loaded", {
+              tracks: collection.library.length,
+              playlists: collection.sets.length,
+            }),
+          );
+          return;
+        }
+      }
       const parsed = await enqueueWork(
         async () => parseRekordboxFile(file, t),
         {

@@ -26,13 +26,16 @@ import type { MessageKey } from "@/lib/i18n/core";
 import { parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
 import {
   addPlaylistToPdb,
+  addTracksToPdb,
   deletePlaylistFromPdb,
   PdbWriteError,
   replacePlaylistInPdb,
   verifyPdbDeletion,
+  verifyPdbTrackUpdate,
   verifyPdbUpdate,
   verifyPdbReplacement,
   type AddPlaylistResult,
+  type PdbTrackInput,
 } from "@/lib/rekordbox-pdb-write";
 import { buildM3u, buildM3uAlternatives, buildRekordboxXml } from "@/lib/export-booth";
 import type { Translate } from "@/lib/i18n/core";
@@ -892,7 +895,9 @@ async function stagePlayerLibrary(
     throw libraryUnwritable();
   }
   const original = await readBytes(handle);
-  const planned = await updateOneLibrary(new Uint8Array(original), playlists, now);
+  const planned = await updateOneLibrary(new Uint8Array(original), playlists, now, {
+    createMissingContent: true,
+  });
   if (planned.status !== "written" || planned.trackCount !== expected) {
     throw libraryUnwritable();
   }
@@ -960,11 +965,14 @@ export async function writeSetToStick(
   title: string,
   now: Date = new Date(),
   alternativesLabel = "Alternativen",
+  extraTracks: PdbTrackInput[] = [],
 ): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
-  const library = parseRekordboxPdb(original.slice(0));
-  const staged = stageStickWrite(original, library, tracks, title, alternativesLabel);
+  const added = extraTracks.length ? addTracksToPdb(original.slice(0), extraTracks) : null;
+  const source = added ? added.buffer : original;
+  const library = parseRekordboxPdb(source.slice(0));
+  const staged = stageStickWrite(source, library, tracks, title, alternativesLabel);
   if (!staged.match.trackIds.length) {
     throw stickError(
       "exports.stickWrite.noneOnStick",
@@ -972,31 +980,44 @@ export async function writeSetToStick(
     );
   }
   if (staged.alreadyOnStick || (!staged.writePerf && !staged.writeAlt)) {
-    throw stickError(
-      "exports.stickWrite.alreadyThere",
-      "Das Set liegt schon auf diesem Stick. Es wurde nichts verändert.",
-    );
+    if (!added) {
+      throw stickError(
+        "exports.stickWrite.alreadyThere",
+        "Das Set liegt schon auf diesem Stick. Es wurde nichts verändert.",
+      );
+    }
   }
   if (staged.refusal) throw staged.refusal;
 
   // Everything is computed and checked before the first byte is written.
+  const writePlaylist = Boolean(staged.writePerf || staged.writeAlt);
   const { result, altResult, final, perfMatch, altMatch } = staged;
+  const plannedPdb = writePlaylist ? final : added?.buffer ?? final;
   const lists = [
     ...(result ? [{ name: result.name, ids: perfMatch.trackIds }] : []),
     ...(altResult ? [{ name: altResult.name, ids: altMatch.trackIds }] : []),
   ];
-  const stagedLibrary = await stagePlayerLibrary(location.dir, library, lists, now);
+  const stagedLibrary = lists.length
+    ? await stagePlayerLibrary(location.dir, library, lists, now)
+    : { kind: "missing" as const, dir: location.dir, dropBaseline: false };
 
   const { backupName } = await commitStickPdb({
     root,
     location,
     original,
-    planned: final,
+    planned: plannedPdb,
     now,
     libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
+      if (added) {
+        verifyPdbTrackUpdate(original, added.buffer, {
+          tracks: added.tracks,
+          changedPages: added.changedPages,
+          allocated: added.allocated,
+        });
+      }
       if (altResult) {
-        verifyPdbUpdate(result?.buffer ?? original, written, {
+        verifyPdbUpdate(result?.buffer ?? added?.buffer ?? original, written, {
           playlistId: altResult.playlistId,
           name: altResult.name,
           trackIds: altMatch.trackIds,
@@ -1004,7 +1025,7 @@ export async function writeSetToStick(
           allocated: altResult.allocated,
         });
       } else if (result) {
-        verifyPdbUpdate(original, written, {
+        verifyPdbUpdate(added?.buffer ?? original, written, {
           playlistId: result.playlistId,
           name: result.name,
           trackIds: perfMatch.trackIds,
@@ -1044,7 +1065,7 @@ export async function writeSetToStick(
   await rememberWrittenSnapshot(
     root,
     now,
-    final,
+    plannedPdb,
     stagedLibrary.kind === "planned" ? stagedLibrary.bytes : null,
   );
   return {

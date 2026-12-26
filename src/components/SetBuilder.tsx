@@ -314,10 +314,13 @@ export function SetBuilder() {
   );
   const [crateView, setCrateView] = useState<"list" | "roles" | "keys">("list");
   const [stickOpen, setStickOpen] = useState(false);
+  const [stickSync, setStickSync] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [rehearsal, setRehearsal] = useState(false);
   const [stickHealth, setStickHealth] = useState<StickHealth | null>(null);
-  const [pendingTake, setPendingTake] = useState<"stick" | "pdf" | "copy" | "xml" | "m3u" | null>(
+  const [pendingTake, setPendingTake] = useState<
+    "stick" | "sync" | "pdf" | "copy" | "xml" | "m3u" | null
+  >(
     null,
   );
   const [manualTitle, setManualTitle] = useState("");
@@ -2097,7 +2100,13 @@ export function SetBuilder() {
   function confirmTake() {
     const kind = pendingTake;
     setPendingTake(null);
-    if (kind === "stick") setStickOpen(true);
+    if (kind === "stick") {
+      setStickSync(false);
+      setStickOpen(true);
+    } else if (kind === "sync") {
+      setStickSync(true);
+      setStickOpen(true);
+    }
     else if (kind === "pdf") exportPdf();
     else if (kind === "copy") void copyExport();
     else if (kind === "xml") exportRekordbox();
@@ -2144,7 +2153,7 @@ export function SetBuilder() {
       ? assessGigReady({
           tracks: draft.tracks,
           action:
-            pendingTake === "stick"
+            pendingTake === "stick" || pendingTake === "sync"
               ? "stick"
               : pendingTake === "xml" || pendingTake === "m3u"
                 ? "desk"
@@ -5074,6 +5083,7 @@ export function SetBuilder() {
                   onExportM3u={() => setPendingTake("m3u")}
                   onExportRekordbox={() => setPendingTake("xml")}
                   onWriteStick={() => setPendingTake("stick")}
+                  onSyncStick={() => setPendingTake("sync")}
                   onCopyText={() => setPendingTake("copy")}
                 />
                 {draft.tracks.length > 0 ? (
@@ -5094,15 +5104,21 @@ export function SetBuilder() {
                 onClose={() => setPendingTake(null)}
                 onContinue={confirmTake}
                 continueLabel={
-                  pendingTake === "stick" ? t("builder.ready.continueStick") : undefined
+                  pendingTake === "stick" || pendingTake === "sync"
+                    ? t("builder.ready.continueStick")
+                    : undefined
                 }
                 onReselectStick={reselectStickForGigReady}
                 onReselectStickFiles={reselectStickFilesForGigReady}
               />
               <StickWriteDialog
                 open={stickOpen}
-                onClose={() => setStickOpen(false)}
+                onClose={() => {
+                  setStickOpen(false);
+                  setStickSync(false);
+                }}
                 draft={draft}
+                sync={stickSync}
               />
               <ResetSetDialog
                 open={resetOpen}

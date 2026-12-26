@@ -8,6 +8,7 @@ import {
   anlzPathsMatch,
   readAnlzBeatGrid,
   readAnlzContentPath,
+  rewriteAnlzContentPath,
   readAnlzHotCues,
   readAnlzPhrases,
   anchorAnlzGrid,
@@ -159,6 +160,8 @@ test("the analysis path is the link to the track, not the database id", () => {
   assert.equal(anlzPathsMatch("/Contents/Other.mp3", path), false);
   const umlaut = "/Contents/HÄWK/No Diggity/HÄWK - No Diggity.mp3";
   assert.equal(anlzPathsMatch(umlaut.normalize("NFD"), umlaut.normalize("NFC")), true);
+  const rewritten = rewriteAnlzContentPath(pmai([tag]), "/Contents/Ada/Floor/Late Ride.mp3");
+  assert.equal(readAnlzContentPath(rewritten), "/Contents/Ada/Floor/Late Ride.mp3");
 });
 
 test("a real PQTZ grid keeps the first-beat offset instead of starting at zero", () => {

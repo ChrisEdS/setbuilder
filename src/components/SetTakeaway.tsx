@@ -820,6 +820,7 @@ type MenusProps = {
   onExportM3u?: () => void;
   onExportRekordbox?: () => void;
   onWriteStick?: () => void;
+  onSyncStick?: () => void;
   onCopyText?: () => void;
 };
 
@@ -831,6 +832,7 @@ export function SetMenus({
   onExportM3u,
   onExportRekordbox,
   onWriteStick,
+  onSyncStick,
   onCopyText,
 }: MenusProps) {
   const { t } = useI18n();
@@ -851,6 +853,12 @@ export function SetMenus({
           primary
           disabled={!canExport}
           onClick={onWriteStick}
+        />
+        <MenuItem
+          title={t("library.menu.sync")}
+          hint={t("library.menu.syncHint")}
+          disabled={!canExport}
+          onClick={onSyncStick}
         />
         <MenuGroup label={t("library.menu.groupBooth")} />
         <MenuItem

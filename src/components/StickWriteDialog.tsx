@@ -20,6 +20,8 @@ import {
   type StickPrepareReporter,
   type StickWriteDone,
 } from "@/lib/rekordbox-stick-write";
+import { desktopLocalLibrarySource } from "@/lib/local-library-client";
+import { planStickSync, syncSetToStick, type StickSyncPlan } from "@/lib/stick-sync";
 import type { SetDraft, SetTrack } from "@/lib/set";
 import { requestPreviewPause } from "@/lib/preview-transport";
 import { clearSavedVolumeName } from "@/lib/stick-volume-client";
@@ -37,7 +39,7 @@ type ConfirmAction = "rewrite" | "restore" | "restoreLibrary";
 
 type Step =
   | { kind: "idle" }
-  | { kind: "busy"; label: "reading" | "writing" | "restoring" }
+  | { kind: "busy"; label: "reading" | "writing" | "restoring" | "copying"; copied?: number; total?: number }
   | { kind: "planned"; plan: StickPlan }
   | {
       kind: "confirm";
@@ -51,9 +53,12 @@ type Step =
 
 type WriteJob = "write" | "update" | "matches" | "altsOnly" | "blocked" | "none";
 
-function writeJob(plan: StickPlan): WriteJob {
+function writeJob(plan: StickPlan, syncPlan: StickSyncPlan | null, sync: boolean): WriteJob {
+  const canCopy = Boolean(sync && syncPlan && syncPlan.toCopy.length);
+  const canSync = Boolean(sync && syncPlan && (syncPlan.toCopy.length || syncPlan.already.length));
   if (plan.refusal) return "blocked";
-  if (!plan.performanceCount && !plan.alternativesCount) return "none";
+  if (!plan.performanceCount && !plan.alternativesCount && !canSync) return "none";
+  if (canCopy) return plan.playlistExists ? "update" : "write";
   if (plan.playlistExists && plan.playlistMatches) {
     if (plan.skippedPerformance && plan.alternativesName && !plan.alreadyOnStick) return "altsOnly";
     return "matches";
@@ -66,15 +71,30 @@ function withHints(tracks: SetTrack[], hints: Record<string, number>) {
   return tracks.map((track) => ({ ...track, stickId: hints[track.id] }));
 }
 
+async function volumeFreeBytes(name: string | undefined): Promise<number | null> {
+  if (!name) return null;
+  try {
+    const response = await fetch("/api/desktop/volumes");
+    if (!response.ok) return null;
+    const body = (await response.json()) as { volumes?: { name?: string; freeBytes?: number }[] };
+    const hit = body.volumes?.find((volume) => volume.name === name);
+    return typeof hit?.freeBytes === "number" ? hit.freeBytes : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Writes the set into the database of a rekordbox stick. Asks, shows what will happen, then does it. */
 export function StickWriteDialog({
   open,
   onClose,
   draft,
+  sync = false,
 }: {
   open: boolean;
   onClose: () => void;
   draft: SetDraft;
+  sync?: boolean;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -89,6 +109,7 @@ export function StickWriteDialog({
   const [ejectFailed, setEjectFailed] = useState(false);
   const [backupName, setBackupName] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
+  const [syncPlan, setSyncPlan] = useState<StickSyncPlan | null>(null);
   const snapGen = useRef(0);
 
   async function refreshHealth(handle = root.current) {
@@ -149,6 +170,7 @@ export function StickWriteDialog({
       setEjected(false);
       setEjectFailed(false);
       setBackupName(null);
+      setSyncPlan(null);
       root.current = null;
       setCanPick(stickPicker() !== null);
       node.showModal();
@@ -160,9 +182,11 @@ export function StickWriteDialog({
         try {
           const checked = inspectStick(handle).catch(() => null);
           const backup = latestBackupName(handle).catch(() => null);
+          const nextPlan = await planStickWrite(handle, withHints(tracks, {}), title, altLabel);
+          setSyncPlan(sync ? planStickSync(withHints(tracks, {}), nextPlan.library) : null);
           setStep({
             kind: "planned",
-            plan: await planStickWrite(handle, withHints(tracks, {}), title, altLabel),
+            plan: nextPlan,
           });
           setHealth(await checked);
           setBackupName(await backup);
@@ -183,9 +207,11 @@ export function StickWriteDialog({
     try {
       const checked = inspectStick(handle).catch(() => null);
       const backup = latestBackupName(handle).catch(() => null);
+      const nextPlan = await planStickWrite(handle, withHints(tracks, nextHints), title, altLabel);
+      setSyncPlan(sync ? planStickSync(withHints(tracks, nextHints), nextPlan.library) : null);
       setStep({
         kind: "planned",
-        plan: await planStickWrite(handle, withHints(tracks, nextHints), title, altLabel),
+        plan: nextPlan,
       });
       setHealth(await checked);
       setBackupName(await backup);
@@ -207,15 +233,38 @@ export function StickWriteDialog({
 
   async function finishWrite(writer: typeof writeSetToStick) {
     if (!root.current) return;
-    setStep({ kind: "busy", label: "writing" });
+    setStep({ kind: "busy", label: sync ? "copying" : "writing" });
     try {
-      const result = await writer(
-        root.current,
-        withHints(tracks, hints),
-        title,
-        new Date(),
-        altLabel,
-      );
+      const freeBytes = sync ? await volumeFreeBytes(root.current.name) : null;
+      const result = sync
+        ? await syncSetToStick(
+            root.current,
+            withHints(tracks, hints),
+            title,
+            desktopLocalLibrarySource(),
+            new Date(),
+            altLabel,
+            (progress) => {
+              if (progress.stage === "copy") {
+                setStep({
+                  kind: "busy",
+                  label: "copying",
+                  copied: progress.copied,
+                  total: progress.total,
+                });
+              } else {
+                setStep({ kind: "busy", label: "writing" });
+              }
+            },
+            freeBytes,
+          )
+        : await writer(
+            root.current,
+            withHints(tracks, hints),
+            title,
+            new Date(),
+            altLabel,
+          );
       const sidecars = await writeStickSidecars(root.current, draft, t).catch(() => []);
       setStep({ kind: "done", result, sidecars });
       await refreshHealth(root.current);
@@ -268,12 +317,16 @@ export function StickWriteDialog({
 
   const busy = step.kind === "busy";
   const plan = step.kind === "planned" || step.kind === "confirm" ? step.plan : null;
-  const job = plan ? writeJob(plan) : null;
+  const job = plan ? writeJob(plan, syncPlan, sync) : null;
   const missing = plan?.match.missing ?? [];
   const suggestions = plan?.suggestions ?? [];
-  const setTotal = (plan?.match.matched.length ?? 0) + missing.length;
-  const leftOut = missing.filter(
+  const setTotal =
+    sync && syncPlan
+      ? syncPlan.already.length + syncPlan.toCopy.length + syncPlan.missingLocal.length
+      : (plan?.match.matched.length ?? 0) + missing.length;
+  const leftOut = (sync && syncPlan ? syncPlan.missingLocal : missing).filter(
     (track) =>
+      sync ||
       !suggestions.some(
         (item) =>
           item.track.name === track.name &&
@@ -293,7 +346,7 @@ export function StickWriteDialog({
     }
     if (job === "update") return t("library.stickWrite.titleUpdate");
     if (job === "matches") return t("library.stickWrite.titleAlready");
-    return t("library.stickWrite.title");
+    return t(sync ? "library.stickSync.title" : "library.stickWrite.title");
   }
   const healthHandlers = {
     onRecheck: () => void refreshHealth(),
@@ -342,7 +395,9 @@ export function StickWriteDialog({
       {step.kind === "idle" || step.kind === "error" ? (
         <>
           <div className="stick-write-copy">
-            <p className="modal-status">{t("library.stickWrite.intro")}</p>
+            <p className="modal-status">
+              {t(sync ? "library.stickSync.intro" : "library.stickWrite.intro")}
+            </p>
             <p className="modal-next">{t("library.stickWrite.introNext")}</p>
             <details className="stick-safety-fold">
               <summary>{t("library.stickWrite.safetyMore")}</summary>
@@ -369,7 +424,12 @@ export function StickWriteDialog({
 
       {busy ? (
         <p className="modal-status" role="status">
-          {t(`library.stickWrite.busy.${step.label}`)}
+          {step.label === "copying"
+            ? t("library.stickSync.copying", {
+                copied: step.copied ?? 0,
+                total: step.total ?? 0,
+              })
+            : t(`library.stickWrite.busy.${step.label}`)}
         </p>
       ) : null}
 
@@ -383,7 +443,7 @@ export function StickWriteDialog({
                   ? t("library.stickWrite.restoreConfirm")
                   : t("library.stickWrite.restoreLibraryConfirm")}
             </p>
-            {step.action === "rewrite" && step.plan && writeJob(step.plan) === "update" ? (
+            {step.action === "rewrite" && step.plan && writeJob(step.plan, syncPlan, sync) === "update" ? (
               <p className="modal-next stick-write-next">
                 {step.plan.performanceCount === step.plan.existingTrackCount
                   ? t("library.stickWrite.willUpdateSameCount")
@@ -422,12 +482,19 @@ export function StickWriteDialog({
           <div className="stick-write-copy">
             {setTotal ? (
               <p className="modal-status stick-write-status">
-                {missing.length
-                  ? t("library.stickWrite.found", {
-                      found: plan.match.matched.length,
-                      total: setTotal,
-                    })
-                  : t("library.stickWrite.allFound", { total: setTotal })}
+                {sync && syncPlan
+                  ? leftOut.length
+                    ? t("library.stickWrite.found", {
+                        found: syncPlan.already.length + syncPlan.toCopy.length,
+                        total: setTotal,
+                      })
+                    : t("library.stickWrite.allFound", { total: setTotal })
+                  : missing.length
+                    ? t("library.stickWrite.found", {
+                        found: plan.match.matched.length,
+                        total: setTotal,
+                      })
+                    : t("library.stickWrite.allFound", { total: setTotal })}
               </p>
             ) : null}
             {suggestions.length ? (
@@ -487,7 +554,7 @@ export function StickWriteDialog({
             ) : null}
             {leftOut.length ? (
               <div className="stick-missing">
-                <strong>{t("library.stickWrite.missingTitle")}</strong>
+                <strong>{t(sync ? "library.stickSync.missingTitle" : "library.stickWrite.missingTitle")}</strong>
                 <ul>
                   {leftOut.slice(0, 6).map((track, index) => (
                     <li key={`${track.name}-${index}`}>
@@ -538,10 +605,15 @@ export function StickWriteDialog({
                   {plan.performanceCount === plan.existingTrackCount
                     ? t("library.stickWrite.willUpdateSameCount")
                     : t("library.stickWrite.willUpdate", {
-                        count: plan.performanceCount,
+                        count: plan.performanceCount + (syncPlan?.toCopy.length ?? 0),
                         existing: plan.existingTrackCount,
                       })}
                 </p>
+                {sync && syncPlan?.toCopy.length ? (
+                  <p className="modal-info stick-hint">
+                    {t("library.stickSync.willCopy", { count: syncPlan.toCopy.length })}
+                  </p>
+                ) : null}
                 {plan.alternativesName ? (
                   <p className="modal-info stick-hint">
                     {t("library.stickWrite.willWriteAlts", { name: plan.alternativesName })}
@@ -555,20 +627,34 @@ export function StickWriteDialog({
                   alts: plan.alternativesName,
                 })}
               </p>
-            ) : plan.performanceCount || plan.alternativesCount ? (
-              <p className="modal-next stick-write-next">
-                {plan.performanceCount
-                  ? t("library.stickWrite.willWrite", {
-                      name: plan.playlistName,
-                      count: plan.performanceCount,
-                    })
-                  : ""}
-                {plan.alternativesName
-                  ? ` ${t("library.stickWrite.willWriteAlts", { name: plan.alternativesName })}`
-                  : ""}
-              </p>
+            ) : plan.performanceCount || plan.alternativesCount || (sync && syncPlan && (syncPlan.toCopy.length || syncPlan.already.length)) ? (
+              <>
+                {sync && syncPlan?.toCopy.length ? (
+                  <p className="modal-next stick-write-next">
+                    {t("library.stickSync.willCopy", { count: syncPlan.toCopy.length })}
+                  </p>
+                ) : null}
+                {sync && syncPlan?.already.length ? (
+                  <p className="modal-info stick-hint">
+                    {t("library.stickSync.alreadyOnStick", { count: syncPlan.already.length })}
+                  </p>
+                ) : null}
+                <p className="modal-next stick-write-next">
+                  {plan.performanceCount || syncPlan?.toCopy.length
+                    ? t("library.stickWrite.willWrite", {
+                        name: plan.playlistName,
+                        count: plan.performanceCount + (syncPlan?.toCopy.length ?? 0),
+                      })
+                    : ""}
+                  {plan.alternativesName
+                    ? ` ${t("library.stickWrite.willWriteAlts", { name: plan.alternativesName })}`
+                    : ""}
+                </p>
+              </>
             ) : (
-              <p className="stick-warn">{t("library.stickWrite.noneFound")}</p>
+              <p className="stick-warn">
+                {t(sync ? "library.stickSync.nonePlayable" : "library.stickWrite.noneFound")}
+              </p>
             )}
           </div>
           {health && !ejected ? (
@@ -665,10 +751,12 @@ export function StickWriteDialog({
                     onClick={() => void finishWrite(writeSetToStick)}
                     disabled={
                       ejecting ||
-                      (!plan.performanceCount && !plan.alternativesCount)
+                      (sync
+                        ? !syncPlan?.toCopy.length && !syncPlan?.already.length
+                        : !plan.performanceCount && !plan.alternativesCount)
                     }
                   >
-                    {t("library.stickWrite.write")}
+                    {t(sync ? "library.stickSync.write" : "library.stickWrite.write")}
                   </button>
                 )}
               </>

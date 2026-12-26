@@ -26,10 +26,17 @@ import { parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
 
 const HEAP = 0x28;
 const GROUP = 0x24;
+const TRACKS = 0;
+const GENRES = 1;
+const ARTISTS = 2;
+const ALBUMS = 3;
+const KEYS = 5;
 const TREE = 7;
 const ENTRIES = 8;
 const HISTORY = 11;
 const HISTORY_ENTRIES = 12;
+const ARTWORK = 13;
+const TRACK_STRINGS = 21;
 
 function isIndexPage(view: DataView, start: number): boolean {
   return (view.getUint8(start + 27) & 0x40) !== 0;
@@ -148,6 +155,38 @@ function deviceStringBytes(view: DataView, pos: number, limit: number): number {
   return view.getUint16(pos + 1, true);
 }
 
+function stringEnd(view: DataView, row: number, ofs: number, limit: number): number {
+  if (!ofs) return 0;
+  const size = deviceStringBytes(view, row + ofs, limit);
+  return size ? ofs + size : 0;
+}
+
+function trackRowPayloadBytes(view: DataView, row: number, limit: number): number {
+  if (row + 136 > limit) return 0;
+  let end = 136;
+  for (let i = 0; i < TRACK_STRINGS; i++) {
+    const ofs = view.getUint16(row + 94 + i * 2, true);
+    end = Math.max(end, stringEnd(view, row, ofs, limit));
+  }
+  return end;
+}
+
+function artistRowPayloadBytes(view: DataView, row: number, limit: number): number {
+  if (row + 10 > limit) return 0;
+  const subtype = view.getUint16(row, true);
+  const far = (subtype & 0x04) === 0x04;
+  const ofs = far ? view.getUint16(row + 0x0a, true) : view.getUint8(row + 9);
+  return Math.max(10, stringEnd(view, row, ofs, limit));
+}
+
+function albumRowPayloadBytes(view: DataView, row: number, limit: number): number {
+  if (row + 22 > limit) return 0;
+  const subtype = view.getUint16(row, true);
+  const far = (subtype & 0x04) === 0x04;
+  const ofs = far ? view.getUint16(row + 0x16, true) : view.getUint8(row + 21);
+  return Math.max(22, stringEnd(view, row, ofs, limit));
+}
+
 /** Bytes of one present row, from the page start. History rows are shorter than playlist rows. */
 function rowPayloadBytes(
   view: DataView,
@@ -160,6 +199,11 @@ function rowPayloadBytes(
   const limit = pageStart + pageLen;
   if (type === ENTRIES || type === HISTORY_ENTRIES) return 12;
   if (type === HISTORY) return 4 + deviceStringBytes(view, at + 4, limit);
+  if (type === TRACKS) return trackRowPayloadBytes(view, at, limit);
+  if (type === GENRES || type === ARTWORK) return 4 + deviceStringBytes(view, at + 4, limit);
+  if (type === KEYS) return 8 + deviceStringBytes(view, at + 8, limit);
+  if (type === ARTISTS) return artistRowPayloadBytes(view, at, limit);
+  if (type === ALBUMS) return albumRowPayloadBytes(view, at, limit);
   return 20 + deviceStringBytes(view, at + 20, limit);
 }
 
@@ -747,17 +791,22 @@ class Work {
     const pageLen = this.pageLen;
     const reserved = table.empty;
     const lastStart = table.last * pageLen;
-    if (!reserved || table.last * pageLen + pageLen > this.bytes.length) {
+    if (table.last * pageLen + pageLen > this.bytes.length) {
       throw unsupported("no reserved page");
     }
     const lastNext = this.view.getUint32(lastStart + 12, true);
     // Pioneer often leaves last.next = 0 while empty_candidate is already reserved.
-    if (lastNext !== reserved && lastNext !== 0) {
+    if (reserved && lastNext !== reserved && lastNext !== 0) {
+      throw unsupported("no reserved page");
+    }
+    if (!reserved && lastNext !== 0) {
       throw unsupported("no reserved page");
     }
 
     let take: number;
-    if (reserved < this.pages && this.pageIsBlank(reserved)) {
+    if (!reserved) {
+      take = this.growPastDirtyReserved(table);
+    } else if (reserved < this.pages && this.pageIsBlank(reserved)) {
       take = reserved;
     } else if (reserved === this.pages) {
       take = this.growOnePage();
@@ -814,6 +863,280 @@ function place(
     }
     work.insert(target, row);
   }
+}
+
+function writablePages(work: Work, table: TableRef, type: number): PageState[] {
+  return tableChain(work.view, work.pageLen, table)
+    .map((index) => readPage(work.view, work.pageLen, index, type))
+    .filter((page): page is PageState => page !== null)
+    .reverse();
+}
+
+function namedRows(
+  view: DataView,
+  pageLen: number,
+  table: TableRef | undefined,
+  read: (view: DataView, row: number, pageEnd: number) => { id: number; name: string } | null,
+): { byName: Map<string, number>; max: number } {
+  const byName = new Map<string, number>();
+  let max = 0;
+  if (!table) return { byName, max };
+  for (const page of tableChain(view, pageLen, table)) {
+    const pageEnd = page * pageLen + pageLen;
+    for (const row of presentRows(view, pageLen, page)) {
+      const item = read(view, row, pageEnd);
+      if (!item?.id) continue;
+      max = Math.max(max, item.id);
+      if (item.name) byName.set(item.name.toLowerCase(), item.id);
+    }
+  }
+  return { byName, max };
+}
+
+function namedIdAt(
+  view: DataView,
+  row: number,
+  pageEnd: number,
+  idAt: number,
+  nameAt: number,
+): { id: number; name: string } | null {
+  if (row + Math.max(idAt + 4, nameAt + 1) > pageEnd) return null;
+  const id = view.getUint32(row + idAt, true);
+  const name = readName(view, row + nameAt, pageEnd);
+  return id ? { id, name } : null;
+}
+
+function artistNamed(view: DataView, row: number, pageEnd: number) {
+  if (row + 10 > pageEnd) return null;
+  const subtype = view.getUint16(row, true);
+  const id = view.getUint32(row + 4, true);
+  const far = (subtype & 0x04) === 0x04;
+  const ofs = far ? view.getUint16(row + 0x0a, true) : view.getUint8(row + 9);
+  return id ? { id, name: ofs ? readName(view, row + ofs, pageEnd) : "" } : null;
+}
+
+function albumNamed(view: DataView, row: number, pageEnd: number) {
+  if (row + 22 > pageEnd) return null;
+  const subtype = view.getUint16(row, true);
+  const id = view.getUint32(row + 12, true);
+  const far = (subtype & 0x04) === 0x04;
+  const ofs = far ? view.getUint16(row + 0x16, true) : view.getUint8(row + 21);
+  return id ? { id, name: ofs ? readName(view, row + ofs, pageEnd) : "" } : null;
+}
+
+function buildArtistRow(id: number, name: string): Uint8Array {
+  const label = deviceString(name);
+  const row = new Uint8Array(10 + label.length);
+  const view = new DataView(row.buffer);
+  view.setUint16(0, 0x60, true);
+  view.setUint32(4, id, true);
+  row[8] = 0x03;
+  row[9] = 10;
+  row.set(label, 10);
+  return padded(row);
+}
+
+function buildAlbumRow(id: number, name: string): Uint8Array {
+  const label = deviceString(name);
+  const row = new Uint8Array(22 + label.length);
+  const view = new DataView(row.buffer);
+  view.setUint16(0, 0x80, true);
+  view.setUint32(8, 1, true);
+  view.setUint32(12, id, true);
+  row[20] = 0x03;
+  row[21] = 22;
+  row.set(label, 22);
+  return padded(row);
+}
+
+function buildKeyRow(id: number, name: string): Uint8Array {
+  const label = deviceString(name);
+  const row = new Uint8Array(8 + label.length);
+  const view = new DataView(row.buffer);
+  view.setUint32(0, id, true);
+  view.setUint32(4, id, true);
+  row.set(label, 8);
+  return padded(row);
+}
+
+function buildNamedIdRow(id: number, name: string): Uint8Array {
+  const label = deviceString(name);
+  const row = new Uint8Array(4 + label.length);
+  new DataView(row.buffer).setUint32(0, id, true);
+  row.set(label, 4);
+  return padded(row);
+}
+
+function buildTrackRow(
+  id: number,
+  input: PdbTrackInput,
+  ids: { artist: number; album: number; key: number; genre: number; artwork: number },
+): Uint8Array {
+  const title = deviceString(input.title);
+  const comment = deviceString(input.comment);
+  const mixName = deviceString(input.mixName ?? "");
+  const filename = deviceString(input.filename);
+  const filePath = deviceString(input.filePath);
+  const row = new Uint8Array(136 + title.length + comment.length + mixName.length + filename.length + filePath.length);
+  const view = new DataView(row.buffer);
+  view.setUint16(0, 0x24, true);
+  view.setUint32(28, ids.artwork, true);
+  view.setUint32(32, ids.key, true);
+  const bpm = Number(input.bpm);
+  view.setUint32(56, Number.isFinite(bpm) ? Math.round(bpm * 100) : 0, true);
+  view.setUint32(60, ids.genre, true);
+  view.setUint32(64, ids.album, true);
+  view.setUint32(68, ids.artist, true);
+  view.setUint32(72, id, true);
+  view.setUint16(84, Math.max(0, Math.round(input.durationMs / 1000)), true);
+  view.setUint8(88, input.color && input.color >= 1 && input.color <= 8 ? input.color : 0);
+  view.setUint8(89, input.rating && input.rating >= 1 && input.rating <= 5 ? input.rating : 0);
+  let cursor = 136;
+  const put = (index: number, bytes: Uint8Array) => {
+    if (!bytes.length) return;
+    view.setUint16(94 + index * 2, cursor, true);
+    row.set(bytes, cursor);
+    cursor += bytes.length;
+  };
+  put(12, mixName);
+  put(16, comment);
+  put(17, title);
+  put(19, filename);
+  put(20, filePath);
+  return padded(row);
+}
+
+export type PdbTrackInput = {
+  title: string;
+  artist: string;
+  album: string;
+  key: string;
+  bpm: string;
+  durationMs: number;
+  comment: string;
+  mixName?: string;
+  filePath: string;
+  filename: string;
+  artworkPath?: string;
+  rating?: number;
+  color?: number;
+  genre?: string;
+};
+
+export type AddTracksResult = {
+  buffer: ArrayBuffer;
+  tracks: { id: number; filePath: string }[];
+  changedPages: number[];
+  allocated: Allocation[];
+};
+
+function ensureNamed(
+  work: Work,
+  table: TableRef | undefined,
+  type: number,
+  name: string,
+  existing: { byName: Map<string, number>; max: number },
+  build: (id: number, name: string) => Uint8Array,
+): number {
+  const key = name.trim().toLowerCase();
+  if (!key) return 0;
+  const have = existing.byName.get(key);
+  if (have) return have;
+  if (!table) throw unsupported("lookup table");
+  const id = existing.max + 1;
+  place(work, table, writablePages(work, table, type), [build(id, name.trim())]);
+  existing.byName.set(key, id);
+  existing.max = id;
+  return id;
+}
+
+/**
+ * Appends tracks (and missing artist/album/key/genre/artwork names) to export.pdb.
+ * Existing rows stay. Playlists stay. New ids continue from the live high-water.
+ */
+export function addTracksToPdb(source: ArrayBuffer, tracks: PdbTrackInput[]): AddTracksResult {
+  if (!tracks.length) {
+    throw new PdbWriteError(
+      "exports.pdbWrite.unknownTracks",
+      undefined,
+      "Ein Titel des Sets liegt nicht in dieser Stick-Datenbank.",
+    );
+  }
+  assertSafeToWrite(new DataView(source));
+  const work = new Work(source);
+  const { pageLen, tables } = readHeader(work.view);
+  const trackTable = tables.get(TRACKS);
+  if (!trackTable) throw unsupported("track table");
+
+  const library = parseRekordboxPdb(source.slice(0));
+  let nextTrackId = library.tracks.reduce((max, track) => Math.max(max, track.id), 0) + 1;
+  const artists = namedRows(work.view, pageLen, tables.get(ARTISTS), artistNamed);
+  const albums = namedRows(work.view, pageLen, tables.get(ALBUMS), albumNamed);
+  const keys = namedRows(work.view, pageLen, tables.get(KEYS), (tableView, row, end) =>
+    namedIdAt(tableView, row, end, 0, 8),
+  );
+  const genres = namedRows(work.view, pageLen, tables.get(GENRES), (tableView, row, end) =>
+    namedIdAt(tableView, row, end, 0, 4),
+  );
+  const artwork = namedRows(work.view, pageLen, tables.get(ARTWORK), (tableView, row, end) =>
+    namedIdAt(tableView, row, end, 0, 4),
+  );
+
+  const added: { id: number; filePath: string }[] = [];
+  const trackRows: Uint8Array[] = [];
+  for (const input of tracks) {
+    const title = input.title.trim();
+    const filePath = input.filePath.trim();
+    if (!title || !filePath) throw unsupported("track");
+    const artistId = ensureNamed(
+      work,
+      tables.get(ARTISTS),
+      ARTISTS,
+      input.artist,
+      artists,
+      buildArtistRow,
+    );
+    const albumId = ensureNamed(work, tables.get(ALBUMS), ALBUMS, input.album, albums, buildAlbumRow);
+    const keyId = ensureNamed(work, tables.get(KEYS), KEYS, input.key, keys, buildKeyRow);
+    const genreTable = tables.get(GENRES);
+    const genreId =
+      input.genre && genreTable
+        ? ensureNamed(work, genreTable, GENRES, input.genre, genres, buildNamedIdRow)
+        : 0;
+    const artworkTable = tables.get(ARTWORK);
+    const artworkId =
+      input.artworkPath && artworkTable
+        ? ensureNamed(work, artworkTable, ARTWORK, input.artworkPath, artwork, buildNamedIdRow)
+        : 0;
+    const id = nextTrackId;
+    nextTrackId += 1;
+    trackRows.push(
+      buildTrackRow(id, { ...input, title, filePath, filename: input.filename || title }, {
+        artist: artistId,
+        album: albumId,
+        key: keyId,
+        genre: genreId,
+        artwork: artworkId,
+      }),
+    );
+    added.push({ id, filePath });
+  }
+  place(work, trackTable, writablePages(work, trackTable, TRACKS), trackRows);
+  work.view.setUint32(0x14, work.sequence, true);
+  assertSafeToWrite(work.view);
+
+  const result: AddTracksResult = {
+    buffer: work.toBuffer(),
+    tracks: added,
+    changedPages: [...work.changed].sort((a, b) => a - b),
+    allocated: work.allocated,
+  };
+  verifyPdbTrackUpdate(source, result.buffer, {
+    tracks: added,
+    changedPages: result.changedPages,
+    allocated: work.allocated,
+  });
+  return result;
 }
 
 export function addPlaylistToPdb(source: ArrayBuffer, input: AddPlaylistInput): AddPlaylistResult {
@@ -1184,7 +1507,26 @@ function failed(detail: string): PdbWriteError {
  * A page that was already inconsistent and was not written is left for the player
  * as it was; a page this write changed has to pass or the write is refused.
  */
+const WRITABLE_PAGE_TYPES = new Set([
+  TRACKS,
+  GENRES,
+  ARTISTS,
+  ALBUMS,
+  KEYS,
+  TREE,
+  ENTRIES,
+  ARTWORK,
+]);
+
 export function auditPdbPlaylistPages(buffer: ArrayBuffer, pageIndexes: number[]): void {
+  auditPdbWrittenPages(buffer, pageIndexes, new Set([TREE, ENTRIES]));
+}
+
+function auditPdbWrittenPages(
+  buffer: ArrayBuffer,
+  pageIndexes: number[],
+  allowed = WRITABLE_PAGE_TYPES,
+): void {
   const view = new DataView(buffer);
   const { pageLen } = readHeader(view);
   if (pageLen < 0x40 || buffer.byteLength % pageLen !== 0) throw failed("page length");
@@ -1193,7 +1535,7 @@ export function auditPdbPlaylistPages(buffer: ArrayBuffer, pageIndexes: number[]
     if (page <= 0 || page >= pages) throw failed("page header");
     const start = page * pageLen;
     const type = view.getUint32(start + 8, true);
-    if (type !== TREE && type !== ENTRIES) throw failed("page type");
+    if (!allowed.has(type)) throw failed("page type");
     if ((view.getUint8(start + 27) & 0x40) !== 0) throw failed("page header");
     const state = readPage(view, pageLen, page, type);
     if (!state) throw failed("page header");
@@ -1498,6 +1840,105 @@ function verifyChangedPage(
 
 function sameLibrary(before: PdbLibrary, after: PdbLibrary) {
   if (JSON.stringify(before.tracks) !== JSON.stringify(after.tracks)) throw failed("tracks");
+  for (const old of before.playlists) {
+    const now = after.playlists.find((item) => item.kind === old.kind && item.id === old.id);
+    if (!now || JSON.stringify(now) !== JSON.stringify(old)) throw failed("playlists");
+  }
+}
+
+export type ExpectedTrackUpdate = {
+  tracks: { id: number; filePath: string }[];
+  changedPages: number[];
+  allocated: Allocation[];
+};
+
+/**
+ * Throws unless `after` is `before` plus the announced tracks, with playlists
+ * unchanged. Same page rules as a playlist append.
+ */
+export function verifyPdbTrackUpdate(
+  before: ArrayBuffer,
+  after: ArrayBuffer,
+  expected: ExpectedTrackUpdate,
+): void {
+  const a = new Uint8Array(before);
+  const b = new Uint8Array(after);
+  const viewBefore = new DataView(before);
+  const viewAfter = new DataView(after);
+  const { pageLen, tables } = readHeader(viewBefore);
+  const afterHeader = readHeader(viewAfter);
+  if (afterHeader.pageLen !== pageLen) throw failed("page size");
+  const pagesBefore = a.length / pageLen;
+  const pagesAfter = b.length / pageLen;
+  if (pagesAfter < pagesBefore) throw failed("size");
+
+  const allowed = new Set<number>();
+  for (let i = 0x14; i < 0x18; i++) allowed.add(i);
+  if (expected.allocated.length) for (let i = 0x0c; i < 0x10; i++) allowed.add(i);
+  for (const { table } of expected.allocated) {
+    const entry = tables.get(table);
+    if (!entry) throw failed("table");
+    for (let i = 4; i < 8; i++) allowed.add(entry.at + i);
+    for (let i = 12; i < 16; i++) allowed.add(entry.at + i);
+  }
+  for (let i = 0; i < pageLen; i++) {
+    if (a[i] !== b[i] && !allowed.has(i)) throw failed("header");
+  }
+  if (viewAfter.getUint32(0x14, true) <= viewBefore.getUint32(0x14, true)) throw failed("sequence");
+  const allocatedPages = new Set(expected.allocated.map((item) => item.page));
+  const auditPages = [...allocatedPages];
+  for (const page of expected.changedPages) {
+    if (allocatedPages.has(page) || page <= 0 || page >= pagesAfter) continue;
+    const start = page * pageLen;
+    const type = viewAfter.getUint32(start + 8, true);
+    if (WRITABLE_PAGE_TYPES.has(type) && readPage(viewAfter, pageLen, page, type)) {
+      auditPages.push(page);
+    }
+  }
+  auditPdbWrittenPages(after, auditPages);
+
+  const changedSet = new Set(expected.changedPages);
+  for (let page = 1; page < pagesBefore; page++) {
+    const from = page * pageLen;
+    if (changedSet.has(page)) {
+      verifyChangedPage(a, b, pageLen, page, allocatedPages);
+      continue;
+    }
+    for (let i = 0; i < pageLen; i++) {
+      if (a[from + i] !== b[from + i]) throw failed(`page ${page}`);
+    }
+  }
+  for (let page = pagesBefore; page < pagesAfter; page++) {
+    if (allocatedPages.has(page)) continue;
+    const from = page * pageLen;
+    for (let i = 0; i < pageLen; i++) {
+      if (b[from + i] !== 0) throw failed(`new page ${page}`);
+    }
+  }
+  for (const item of expected.allocated) {
+    if (item.page >= pagesBefore) continue;
+    const from = item.page * pageLen;
+    for (let i = 0; i < pageLen; i++) if (a[from + i] !== 0) throw failed(`reserved page ${item.page}`);
+  }
+
+  const libBefore = parseRekordboxPdb(before.slice(0));
+  const libAfter = parseRekordboxPdb(after.slice(0));
+  samePlaylists(libBefore, libAfter);
+  if (libAfter.tracks.length !== libBefore.tracks.length + expected.tracks.length) {
+    throw failed("track count");
+  }
+  for (const old of libBefore.tracks) {
+    const now = libAfter.tracks.find((track) => track.id === old.id);
+    if (!now || JSON.stringify(now) !== JSON.stringify(old)) throw failed("tracks");
+  }
+  for (const added of expected.tracks) {
+    const now = libAfter.tracks.find((track) => track.id === added.id);
+    if (!now || now.filePath !== added.filePath) throw failed("new track");
+  }
+}
+
+function samePlaylists(before: PdbLibrary, after: PdbLibrary) {
+  if (before.playlists.length !== after.playlists.length) throw failed("playlists");
   for (const old of before.playlists) {
     const now = after.playlists.find((item) => item.kind === old.kind && item.id === old.id);
     if (!now || JSON.stringify(now) !== JSON.stringify(old)) throw failed("playlists");

@@ -1,3 +1,5 @@
+import { isLocalMusicPath } from "@/lib/local-library";
+
 export type StickFileRef = {
   name: string;
   path: string;
@@ -300,6 +302,7 @@ export function stickFileAvailableForGig(
   const path = filePath.trim();
   if (!path) return false;
   if (stickFileInSession(path)) return true;
+  if (isLocalMusicPath(path)) return true;
   return options.stickReady && options.desktopVolume;
 }
 

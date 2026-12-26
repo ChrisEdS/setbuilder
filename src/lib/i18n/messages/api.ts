@@ -69,6 +69,9 @@ const de = {
   "api.volume.badPath": "Der Pfad liegt nicht auf diesem Stick.",
   "api.volume.notFound": "Diese Datei liegt nicht auf dem Stick.",
   "api.volume.failed": "Der Stick konnte nicht gelesen oder geschrieben werden.",
+  "api.library.badPath": "Dieser lokale Pfad ist nicht erlaubt.",
+  "api.library.notFound": "Diese lokale Datei wurde nicht gefunden.",
+  "api.library.failed": "Die lokale Datei konnte nicht gelesen werden.",
 } as const;
 
 const en: Record<keyof typeof de, string> = {
@@ -135,6 +138,9 @@ const en: Record<keyof typeof de, string> = {
   "api.volume.badPath": "That path is not on this stick.",
   "api.volume.notFound": "That file is not on the stick.",
   "api.volume.failed": "The stick could not be read or written.",
+  "api.library.badPath": "That local path is not allowed.",
+  "api.library.notFound": "That local file was not found.",
+  "api.library.failed": "The local file could not be read.",
 };
 
 export const api = { de, en };

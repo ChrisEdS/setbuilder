@@ -332,6 +332,47 @@ function matchContent(rows: { id: string; path: string }[], filePath: string): s
   return hits[0]!.id;
 }
 
+function ensureContentRows(
+  db: SqlDb,
+  table: string,
+  columns: string[],
+  paths: string[],
+  existing: { id: string; path: string }[],
+): { id: string; path: string }[] {
+  const template = selectTemplateRow(db, table, columns);
+  const idCol = column(columns, "content_id") ?? column(columns, "ID");
+  if (!template || !idCol) return existing;
+  const pathCol = column(columns, "path");
+  const folderCol = column(columns, "FolderPath");
+  const fileCol = column(columns, "FileNameL");
+  const titleCol = column(columns, "Title") ?? column(columns, "title");
+  const uuidCol = column(columns, "UUID");
+  let serial = nextNumber(existing.map((row) => row.id));
+  const rows = existing.slice();
+  for (const filePath of paths) {
+    if (!filePath || matchContent(rows, filePath)) continue;
+    const id = String(serial);
+    serial += 1;
+    const fileName = filePath.replaceAll("\\", "/").split("/").pop() ?? filePath;
+    const folder = filePath.replaceAll("\\", "/").replace(/\/[^/]+$/, "");
+    insertRow(
+      db,
+      table,
+      columns,
+      cloneRow(template, {
+        [idCol]: id,
+        ...(pathCol ? { [pathCol]: filePath } : {}),
+        ...(folderCol ? { [folderCol]: folder } : {}),
+        ...(fileCol ? { [fileCol]: fileName } : {}),
+        ...(titleCol ? { [titleCol]: fileName.replace(/\.[^.]+$/, "") } : {}),
+        ...(uuidCol ? { [uuidCol]: crypto.randomUUID() } : {}),
+      }),
+    );
+    rows.push({ id, path: filePath });
+  }
+  return rows;
+}
+
 function insertRow(db: SqlDb, table: string, columns: string[], values: Record<string, string | number | null>) {
   const used = columns.filter((column) => Object.prototype.hasOwnProperty.call(values, column));
   if (!used.length) throw new Error("columns");
@@ -437,10 +478,16 @@ function column(list: string[], wanted: string): string | null {
  * Device Library Plus: `playlist`, `playlist_content`, `content`.
  * Returns null when this file is not that schema.
  */
+export type OneLibraryOptions = {
+  /** Insert content rows for playlist paths that are not in the player library yet. */
+  createMissingContent?: boolean;
+};
+
 function applyDevicePlaylists(
   db: SqlDb,
   names: string[],
   playlists: OneLibraryPlaylist[],
+  options?: OneLibraryOptions,
 ): OneLibraryPlan | null {
   const playlistTable = findTable(names, "playlist");
   const linkTable = findTable(names, "playlist_content");
@@ -469,10 +516,16 @@ function applyDevicePlaylists(
     return { status: "untouched" };
   }
 
-  const contentRows = rowsOf(
+  const contentRows = ensureContentRows(
     db,
-    `SELECT ${quoteIdent(contentIdCol)}, ${quoteIdent(pathCol)} FROM ${quoteIdent(contentTable)}`,
-  ).map((row) => ({ id: String(row[0] ?? ""), path: String(row[1] ?? "") }));
+    contentTable,
+    contentCols,
+    options?.createMissingContent ? playlists.flatMap((playlist) => playlist.paths) : [],
+    rowsOf(
+      db,
+      `SELECT ${quoteIdent(contentIdCol)}, ${quoteIdent(pathCol)} FROM ${quoteIdent(contentTable)}`,
+    ).map((row) => ({ id: String(row[0] ?? ""), path: String(row[1] ?? "") })),
+  );
   const existing = rowsOf(
     db,
     `SELECT ${quoteIdent(playlistIdCol)}, ${quoteIdent(playlistNameCol)} FROM ${quoteIdent(playlistTable)}`,
@@ -578,6 +631,7 @@ export async function applyOneLibraryPlaylists(
   sqliteBytes: Uint8Array,
   playlists: OneLibraryPlaylist[],
   now = new Date(),
+  options?: OneLibraryOptions,
 ): Promise<OneLibraryPlan> {
   if (!playlists.length) return { status: "untouched" };
   const db = await openDb(sqliteBytes.slice());
@@ -586,7 +640,7 @@ export async function applyOneLibraryPlaylists(
       String(row[0]),
     );
     const names = tables ?? [];
-    const device = applyDevicePlaylists(db, names, playlists);
+    const device = applyDevicePlaylists(db, names, playlists, options);
     if (device) return device;
     const playlistTable = findTable(names, "djmdPlaylist");
     const songTable = findTable(names, "djmdSongPlaylist");
@@ -614,10 +668,16 @@ export async function applyOneLibraryPlaylists(
     const selectPath = [quoteIdent(idCol), folderCol ? quoteIdent(folderCol) : "''", fileCol ? quoteIdent(fileCol) : "''"].join(
       ", ",
     );
-    const contentRows = rowsOf(db, `SELECT ${selectPath} FROM ${quoteIdent(contentTable)}`).map((row) => ({
-      id: String(row[0] ?? ""),
-      path: contentPath(folderCol ? String(row[1] ?? "") : "", fileCol ? String(row[2] ?? "") : ""),
-    }));
+    const contentRows = ensureContentRows(
+      db,
+      contentTable,
+      contentCols,
+      options?.createMissingContent ? playlists.flatMap((playlist) => playlist.paths) : [],
+      rowsOf(db, `SELECT ${selectPath} FROM ${quoteIdent(contentTable)}`).map((row) => ({
+        id: String(row[0] ?? ""),
+        path: contentPath(folderCol ? String(row[1] ?? "") : "", fileCol ? String(row[2] ?? "") : ""),
+      })),
+    );
 
     const existing = rowsOf(
       db,
@@ -823,12 +883,13 @@ export async function updateOneLibrary(
   fileBytes: Uint8Array,
   playlists: OneLibraryPlaylist[],
   now = new Date(),
+  options?: OneLibraryOptions,
 ): Promise<OneLibraryPlan> {
   const original = fileBytes.slice();
   try {
     const logical = await decryptOneLibrary(original);
     if (!logical) return { status: "untouched" };
-    const applied = await applyOneLibraryPlaylists(logical, playlists, now);
+    const applied = await applyOneLibraryPlaylists(logical, playlists, now, options);
     if (applied.status !== "written") return { status: "untouched" };
     if (headerReserve(applied.bytes) !== RESERVE) return { status: "untouched" };
     const sealed = await encryptOneLibrary(applied.bytes, original.slice(0, SALT_LEN));
