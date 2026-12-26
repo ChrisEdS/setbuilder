@@ -95,6 +95,10 @@ const de = {
     "Dieser Eintrag ist in der Stick-Datenbank nicht eindeutig. Es wurde nichts verändert.",
   "exports.stickWrite.libraryUnwritable":
     "Die Player-Bibliothek auf dem Stick lässt sich nicht mit derselben Playlist schreiben. Es wurde nichts verändert.",
+  "exports.stickSync.fileMissing":
+    "Die Datei {path} wurde lokal nicht gefunden. Es wurde nichts in die Stick-Datenbank geschrieben.",
+  "exports.stickSync.noSpace":
+    "Auf dem Stick ist nicht genug freier Speicher für die fehlenden Dateien. Es wurde nichts verändert.",
 } as const;
 
 const en: Record<keyof typeof de, string> = {
@@ -185,6 +189,10 @@ const en: Record<keyof typeof de, string> = {
     "This entry is not unique in the stick database. Nothing was changed.",
   "exports.stickWrite.libraryUnwritable":
     "The player library on this stick cannot take the same playlist. Nothing was changed.",
+  "exports.stickSync.fileMissing":
+    "The file {path} was not found locally. Nothing was written to the stick database.",
+  "exports.stickSync.noSpace":
+    "The stick does not have enough free space for the missing files. Nothing was changed.",
 };
 
 export const exports_ = { de, en };

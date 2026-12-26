@@ -96,3 +96,14 @@ test("stickFileAvailableForGig accepts desktop volume paths without session File
   assert.equal(stickFileInSession("/Contents/Night Drive.mp3"), true);
   forgetStickFiles();
 });
+
+test("stickFileAvailableForGig accepts local collection XML paths", () => {
+  forgetStickFiles();
+  assert.equal(
+    stickFileAvailableForGig("/Users/dj/Music/Late Ride.mp3", {
+      stickReady: false,
+      desktopVolume: false,
+    }),
+    true,
+  );
+});

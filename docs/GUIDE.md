@@ -35,6 +35,8 @@ The desktop app (port **4317**) is what you normally install. If you run from th
 
 Under **Build set**, **Start with a playlist** lists the playlists on the stick. Titles from the stick can play in the player once the stick is loaded.
 
+Without a stick: in rekordbox choose **File → Export Collection in XML…**, then **Load collection** in SETBUILDER. Playlists and the library show up like a stick. Preview and file copy need the desktop app. After changes in rekordbox, export the collection again.
+
 ---
 
 ## 2. Start with a playlist
@@ -107,11 +109,12 @@ The status line under the set shows **playing time** and the slot. **Playing tim
 
 1. Open **Export**.
 2. **For the player** — **Write to stick**. SETBUILDER saves the set as a new playlist on the stick (performance titles plus alternatives). Only titles already on the stick are included. Before the write it keeps a snapshot of `export.pdb` and the player library. If that copy fails, the stick stays as it was. After a successful write it keeps the bytes that landed, and it keeps the rekordbox 7.3 library in step so the next rekordbox connect does not merge against an older copy. If the check fails, the write rolls back. **Restore backup** still puts back only the last playlist database. If the player cannot read the stick, use **Back to the last playable snapshot** on the stick card.
-3. **In SETBUILDER** — **Save set** keeps your work in the app without touching the stick.
-4. **For the booth** — **PDF** or **Copy text** for a paper cheat sheet (brief, order, keys, BPM, energy when known).
-5. **For the computer** — **XML for rekordbox** or **M3U** for importing elsewhere (not the same as writing the stick).
+3. **Sync to stick** — for sets built from collection XML. Missing audio, analysis (USBANLZ) and artwork are copied onto the stick, new titles are added to `export.pdb` and the player library, then the playlist is written as with **Write to stick**. The stick already needs a rekordbox export. The rekordbox library on this computer (`master.db`) is left untouched. Titles without a local file are listed and left out.
+4. **In SETBUILDER** — **Save set** keeps your work in the app without touching the stick.
+5. **For the booth** — **PDF** or **Copy text** for a paper cheat sheet (brief, order, keys, BPM, energy when known).
+6. **For the computer** — **XML for rekordbox** or **M3U** for importing elsewhere (not the same as writing the stick).
 
-6. When the write finishes, eject the stick in SETBUILDER before unplugging.
+7. When the write finishes, eject the stick in SETBUILDER before unplugging.
 
 ---
 

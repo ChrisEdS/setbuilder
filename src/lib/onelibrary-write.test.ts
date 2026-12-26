@@ -118,6 +118,32 @@ async function sampleLibrary(): Promise<Uint8Array> {
   return bytes;
 }
 
+test("createMissingContent inserts a content row then the playlist", async () => {
+  const source = await sampleLibrary();
+  const missed = await applyOneLibraryPlaylists(
+    source,
+    [{ name: "SETBUILDER - New", paths: ["/Contents/Ada/Floor/Late Ride.mp3"] }],
+    new Date(2026, 9, 14, 3, 0, 0),
+  );
+  assert.deepEqual(missed, { status: "untouched" });
+  const written = await applyOneLibraryPlaylists(
+    source,
+    [{ name: "SETBUILDER - New", paths: ["/Contents/Ada/Floor/Late Ride.mp3"] }],
+    new Date(2026, 9, 14, 3, 0, 0),
+    { createMissingContent: true },
+  );
+  assert.equal(written.status, "written");
+  if (written.status !== "written") return;
+  const initSqlJs = (await import("sql.js")).default;
+  const SQL = await initSqlJs({
+    locateFile: (file: string) => `${process.cwd()}/node_modules/sql.js/dist/${file}`,
+  });
+  const db = new SQL.Database(written.bytes);
+  const content = db.exec("SELECT FolderPath FROM djmdContent WHERE FileNameL = 'Late Ride.mp3'");
+  assert.equal(content[0]?.values[0]?.[0], "/Contents/Ada/Floor");
+  db.close();
+});
+
 test("a playlist lands on the matching paths and leaves the other rows alone", async () => {
   const source = await sampleLibrary();
   const before = source.slice();

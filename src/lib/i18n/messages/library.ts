@@ -15,7 +15,7 @@ const de = {
   // Library panel: key sources
   "library.sources.aria": "Key-Quelle",
   "library.sources.rekordboxNote":
-    "Der Stick lädt ein fertiges Set. Die Collection legt nur Key und BPM auf die Tracks, die schon da sind.",
+    "Der Stick lädt ein fertiges Set. Die Collection-XML lädt Playlists und Bibliothek lokal; Key und BPM werden auch aufs bestehende Set gematcht.",
   "library.sources.tidalNote": "Tidal schreibt Key und BPM an die Tracks, zuerst über die ISRC.",
   "library.sources.csvNote":
     "Tabelle einfügen, zum Beispiel aus Mixed In Key oder Serato. Camelot, Open Key oder Am/C.",
@@ -24,10 +24,11 @@ const de = {
   "library.collection.title": "rekordbox Collection",
   "library.collection.indexed": "Index {count}",
   "library.collection.body":
-    "Ohne Stick: Collection als XML exportieren. Keys und BPM werden per Artist und Titel aufs bestehende Set gematcht. Unverschlüsselte master.db und CSV gehen auch.",
+    "Ohne Stick: Collection als XML exportieren. Playlists und die Bibliothek erscheinen wie vom Stick. Danach das Set lokal bauen und auf den Stick syncen. Unverschlüsselte master.db und CSV matchen nur Key und BPM.",
   "library.collection.path": "rekordbox → File → {item}",
   "library.collection.index": "· Index {count}",
   "library.collection.load": "Collection laden",
+  "library.collection.loaded": "Collection: {tracks} Titel · {playlists} Playlists",
 
   // Library panel: Tidal
   "library.tidal.title": "Tidal Catalog",
@@ -338,6 +339,16 @@ const de = {
   "library.menu.copyTextHint": "Set mit Brief und Kommentaren in die Zwischenablage.",
   "library.menu.stick": "Auf Stick schreiben",
   "library.menu.stickHint": "Playlist direkt auf den Stick — danach in den Player. Mit Sicherung.",
+  "library.menu.sync": "Auf Stick syncen",
+  "library.menu.syncHint": "Fehlende Titel und Analyse von der lokalen Collection-XML auf den Stick kopieren, dann die Playlist schreiben.",
+  "library.stickSync.intro": "Fehlende Dateien werden auf den Stick kopiert, dann die Playlist geschrieben. Die rekordbox-Bibliothek auf dem Rechner bleibt unangetastet.",
+  "library.stickSync.write": "Auf Stick syncen",
+  "library.stickSync.title": "Set auf den Stick syncen",
+  "library.stickSync.copying": "Kopiere {copied} von {total}…",
+  "library.stickSync.willCopy": "{count} Titel werden auf den Stick kopiert.",
+  "library.stickSync.alreadyOnStick": "{count} Titel liegen schon auf dem Stick.",
+  "library.stickSync.missingTitle": "Diese Titel fehlen lokal und werden ausgelassen:",
+  "library.stickSync.nonePlayable": "Kein Titel ist lokal oder auf dem Stick spielbar. Es wird nichts geschrieben.",
   "library.stickWrite.title": "Set auf den Stick",
   "library.stickWrite.titleAlready": "Set ist schon auf dem Stick",
   "library.stickWrite.titleUpdate": "Playlist auf dem Stick aktualisieren",
@@ -354,6 +365,7 @@ const de = {
   "library.stickWrite.unsupported": "Dieser Browser darf nicht auf Laufwerke schreiben. Chrome, Edge oder die Desktop-App nutzen — oder XML für rekordbox exportieren.",
   "library.stickWrite.busy.reading": "Lese den Stick…",
   "library.stickWrite.busy.writing": "Schreibe und prüfe…",
+  "library.stickWrite.busy.copying": "Kopiere Dateien auf den Stick…",
   "library.stickWrite.busy.restoring": "Spiele die Sicherung zurück…",
   "library.stickWrite.found": "{found} von {total} Titeln sind eindeutig und kommen in die Playlist.",
   "library.stickWrite.allFound": "Alle {total} Titel des Sets liegen auf dem Stick.",
@@ -566,7 +578,7 @@ const en: Record<keyof typeof de, string> = {
   // Library panel: key sources
   "library.sources.aria": "Key source",
   "library.sources.rekordboxNote":
-    "The stick loads a finished set. The collection only puts key and BPM onto the tracks that are already there.",
+    "The stick loads a finished set. Collection XML loads playlists and the library locally; key and BPM are also matched onto the existing set.",
   "library.sources.tidalNote": "Tidal writes key and BPM onto the tracks, matching by ISRC first.",
   "library.sources.csvNote":
     "Paste a table, for example from Mixed In Key or Serato. Camelot, Open Key or Am/C.",
@@ -575,10 +587,11 @@ const en: Record<keyof typeof de, string> = {
   "library.collection.title": "rekordbox Collection",
   "library.collection.indexed": "Index {count}",
   "library.collection.body":
-    "Without a stick: export the collection as XML. Key and BPM are matched onto the existing set by artist and title. An unencrypted master.db and CSV work too.",
+    "Without a stick: export the collection as XML. Playlists and the library show up like a stick. Build the set locally, then sync it to the stick. An unencrypted master.db and CSV only match key and BPM.",
   "library.collection.path": "rekordbox → File → {item}",
   "library.collection.index": "· Index {count}",
   "library.collection.load": "Load collection",
+  "library.collection.loaded": "Collection: {tracks} tracks · {playlists} playlists",
 
   // Library panel: Tidal
   "library.tidal.title": "Tidal Catalog",
@@ -889,6 +902,16 @@ const en: Record<keyof typeof de, string> = {
   "library.menu.copyTextHint": "Set with brief and comments to the clipboard.",
   "library.menu.stick": "Write to stick",
   "library.menu.stickHint": "Playlist straight onto the stick — then into the player. With backup.",
+  "library.menu.sync": "Sync to stick",
+  "library.menu.syncHint": "Copy missing tracks and analysis from the local collection XML onto the stick, then write the playlist.",
+  "library.stickSync.intro": "Missing files are copied onto the stick, then the playlist is written. The rekordbox library on this computer is left untouched.",
+  "library.stickSync.write": "Sync to stick",
+  "library.stickSync.title": "Sync the set to the stick",
+  "library.stickSync.copying": "Copying {copied} of {total}…",
+  "library.stickSync.willCopy": "{count} tracks will be copied onto the stick.",
+  "library.stickSync.alreadyOnStick": "{count} tracks are already on the stick.",
+  "library.stickSync.missingTitle": "These tracks are missing locally and are left out:",
+  "library.stickSync.nonePlayable": "No track is playable locally or on the stick. Nothing will be written.",
   "library.stickWrite.title": "Set onto the stick",
   "library.stickWrite.titleAlready": "Set is already on the stick",
   "library.stickWrite.titleUpdate": "Update the playlist on the stick",
@@ -905,6 +928,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.unsupported": "This browser can't write to drives. Use Chrome, Edge or the desktop app — or export XML for rekordbox.",
   "library.stickWrite.busy.reading": "Reading the stick…",
   "library.stickWrite.busy.writing": "Writing and checking…",
+  "library.stickWrite.busy.copying": "Copying files onto the stick…",
   "library.stickWrite.busy.restoring": "Restoring the backup…",
   "library.stickWrite.found": "{found} of {total} tracks match one file and go into the playlist.",
   "library.stickWrite.allFound": "All {total} tracks in the set are on the stick.",

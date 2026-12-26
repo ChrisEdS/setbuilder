@@ -35,6 +35,8 @@ Die Desktop-App (Port **4317**) ist der normale Weg. Wer aus dem Repo mit `npm r
 
 Unter **Set bauen** listet **Mit einer Playlist starten** die Playlists auf dem Stick. Titel vom Stick lassen sich im Player abspielen, sobald der Stick geladen ist.
 
+Ohne Stick: in rekordbox **File → Export Collection in XML…**, dann in SETBUILDER **Collection laden**. Playlists und die Bibliothek erscheinen wie vom Stick. Vorhören und Dateikopie brauchen die Desktop-App. Nach Änderungen in rekordbox die Collection erneut exportieren.
+
 ---
 
 ## 2. Mit einer Playlist starten
@@ -107,11 +109,12 @@ Die Statuszeile unter dem Set zeigt **Spielzeit** und Slot. **Spielzeit** ist di
 
 1. Öffne **Exportieren**.
 2. **Für den Player** — **Auf Stick schreiben**. SETBUILDER legt das Set als neue Playlist auf dem Stick ab (Performance-Titel plus Alternativen). Nur Titel, die schon auf dem Stick liegen. Vor dem Schreiben hält SETBUILDER einen Stand aus `export.pdb` und der Player-Bibliothek fest. Scheitert diese Kopie, bleibt der Stick unverändert. Nach einem erfolgreichen Schreiben liegt der geschriebene Stand fest, und die rekordbox-7.3-Bibliothek bleibt im Gleichschritt, damit rekordbox beim nächsten Anschließen nicht mit einer älteren Kopie abgleicht. Scheitert die Prüfung, rollt das Schreiben zurück. **Sicherung zurück** legt weiterhin nur die letzte Playlist-Datenbank zurück. Liest der Player den Stick nicht, nutze **Auf letzten spielbaren Stand** an der Stick-Karte.
-3. **Im Setbuilder** — **Set speichern** behält deine Arbeit in der App, ohne den Stick anzufassen.
-4. **Für die Kabine** — **PDF** oder **Text kopieren** als Zettel (Brief, Reihenfolge, Keys, BPM, Energie wenn bekannt).
-5. **Für den Rechner** — **XML für rekordbox** oder **M3U** zum Import woanders (nicht dasselbe wie Auf den Stick schreiben).
+3. **Auf Stick syncen** — für Sets aus der Collection-XML. Fehlende Audiodateien, Analyse (USBANLZ) und Cover werden auf den Stick kopiert, neue Titel in `export.pdb` und in die Player-Bibliothek eingetragen, danach die Playlist wie bei **Auf Stick schreiben**. Der Stick braucht schon einen rekordbox-Export. Die rekordbox-Bibliothek auf dem Rechner (`master.db`) bleibt unangetastet. Titel ohne lokale Datei werden aufgelistet und ausgelassen.
+4. **Im Setbuilder** — **Set speichern** behält deine Arbeit in der App, ohne den Stick anzufassen.
+5. **Für die Kabine** — **PDF** oder **Text kopieren** als Zettel (Brief, Reihenfolge, Keys, BPM, Energie wenn bekannt).
+6. **Für den Rechner** — **XML für rekordbox** oder **M3U** zum Import woanders (nicht dasselbe wie Auf den Stick schreiben).
 
-6. Wenn das Schreiben fertig ist, wirf den Stick in SETBUILDER aus, bevor du ihn abziehst.
+7. Wenn das Schreiben fertig ist, wirf den Stick in SETBUILDER aus, bevor du ihn abziehst.
 
 ---
 

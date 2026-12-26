@@ -3,11 +3,13 @@ import test from "node:test";
 import { parseRekordboxPdb } from "./rekordbox-pdb.ts";
 import {
   addPlaylistToPdb,
+  addTracksToPdb,
   auditPdbPlaylistPages,
   deletePlaylistFromPdb,
   replacePlaylistInPdb,
   verifyPdbDeletion,
   verifyPdbReplacement,
+  verifyPdbTrackUpdate,
   verifyPdbUpdate,
   PdbWriteError,
 } from "./rekordbox-pdb-write.ts";
@@ -52,6 +54,40 @@ test("round trip: the new playlist reads back and every other byte stays", () =>
       written.slice(page * PAGE, (page + 1) * PAGE),
     );
   }
+});
+
+test("adds a track and reuses an existing artist", () => {
+  const source = fixture();
+  const before = parseRekordboxPdb(source.slice(0));
+  const result = addTracksToPdb(source, [
+    {
+      title: "Late Ride",
+      artist: "Ada",
+      album: "Floor",
+      key: "8A",
+      bpm: "126",
+      durationMs: 190_000,
+      comment: "",
+      filePath: "/Contents/Ada/Floor/Late Ride.mp3",
+      filename: "Late Ride.mp3",
+    },
+  ]);
+  verifyPdbTrackUpdate(source, result.buffer, {
+    tracks: result.tracks,
+    changedPages: result.changedPages,
+    allocated: result.allocated,
+  });
+  const after = parseRekordboxPdb(result.buffer.slice(0));
+  assert.equal(after.tracks.length, before.tracks.length + 1);
+  const added = after.tracks.find((track) => track.id === result.tracks[0]?.id);
+  assert.ok(added);
+  assert.equal(added.title, "Late Ride");
+  assert.equal(added.artist, "Ada");
+  assert.equal(added.album, "Floor");
+  assert.equal(added.key, "8A");
+  assert.equal(added.bpm, "126");
+  assert.equal(added.filePath, "/Contents/Ada/Floor/Late Ride.mp3");
+  assert.equal(after.playlists.length, before.playlists.length);
 });
 
 test("pages that were not touched are identical", () => {

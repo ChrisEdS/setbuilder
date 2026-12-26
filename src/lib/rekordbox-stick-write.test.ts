@@ -520,20 +520,14 @@ test("a player library that can take every title is written with the same count"
   assert.deepEqual(after.playlists.find((item) => item.name === "SETBUILDER - Friday")?.trackIds, [7, 8]);
 });
 
-test("a player library missing a path leaves export.pdb unchanged", async () => {
-  const { root, db, rekordbox } = stick();
-  const before = db.data.slice();
+test("a player library missing a path gets a content row then the playlist", async () => {
+  const { root, rekordbox } = stick();
   const lib = new MemFile("exportLibrary.db", {});
   lib.data = await sealedPlayerLibrary(["/Contents/Night Drive.mp3"]);
   rekordbox.files.set("exportLibrary.db", lib);
-  const libraryBefore = lib.data.slice();
-  await assert.rejects(
-    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 0)),
-    (error: unknown) =>
-      error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryUnwritable",
-  );
-  assert.deepEqual(db.data, before);
-  assert.deepEqual(lib.data, libraryBefore);
+  const done = await writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 0));
+  assert.equal(done.library, "written");
+  assert.equal(done.libraryTrackCount, 2);
 });
 
 test("a player-library write that fails restores export.pdb", async () => {
@@ -1163,4 +1157,43 @@ test("a stick write stores the database as a before-write and an after-write sna
   assert.equal(afterManifest.kind, "after-write");
   assert.equal(afterManifest.playerReady, false);
   assert.deepEqual(after?.files.get("export.pdb")?.data, db.data);
+});
+
+test("writeSetToStick appends extra tracks then writes the playlist", async () => {
+  const { root, db } = stick();
+  const before = parseRekordboxPdb(db.data.buffer.slice(0));
+  const done = await writeSetToStick(
+    root,
+    [
+      {
+        name: "Late Ride",
+        artists: ["Ada"],
+        filePath: "/Contents/Ada/Floor/Late Ride.mp3",
+      },
+    ],
+    "New",
+    new Date(2026, 9, 14, 4, 0, 0),
+    "Alternativen",
+    [
+      {
+        title: "Late Ride",
+        artist: "Ada",
+        album: "Floor",
+        key: "8A",
+        bpm: "126",
+        durationMs: 190_000,
+        comment: "",
+        filePath: "/Contents/Ada/Floor/Late Ride.mp3",
+        filename: "Late Ride.mp3",
+      },
+    ],
+  );
+  assert.equal(done.trackCount, 1);
+  const after = parseRekordboxPdb(db.data.buffer.slice(0));
+  assert.equal(after.tracks.length, before.tracks.length + 1);
+  const added = after.tracks.find((track) => track.filePath === "/Contents/Ada/Floor/Late Ride.mp3");
+  assert.ok(added);
+  assert.equal(added.title, "Late Ride");
+  const playlist = after.playlists.find((item) => item.name === done.playlistName);
+  assert.deepEqual(playlist?.trackIds, [added.id]);
 });

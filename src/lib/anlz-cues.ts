@@ -133,6 +133,25 @@ export function readAnlzContentPath(data: Uint8Array): string | null {
   return path || null;
 }
 
+/** Point the PPTH tag at the stick Contents path and fix the file length. */
+export function rewriteAnlzContentPath(data: Uint8Array, path: string): Uint8Array {
+  const tag = listTags(data).find((item) => item.kind === "PPTH");
+  if (!tag || !path.trim()) return data;
+  const encoded = new Uint8Array(path.length * 2);
+  const encodedView = new DataView(encoded.buffer);
+  for (let i = 0; i < path.length; i++) encodedView.setUint16(i * 2, path.charCodeAt(i), false);
+  const next = new Uint8Array(16 + encoded.length);
+  const view = new DataView(next.buffer);
+  next.set(ascii("PPTH"), 0);
+  view.setUint32(4, 0x10, false);
+  view.setUint32(8, next.length, false);
+  view.setUint32(12, encoded.length, false);
+  next.set(encoded, 16);
+  const bytes = splice(data, tag.offset, tag.length, next);
+  viewOf(bytes).setUint32(8, bytes.length, false);
+  return bytes;
+}
+
 function foldAnlzPath(value: string): string {
   return value.replaceAll("\\", "/").replace(/^\/+/, "").trim().normalize("NFC").toLowerCase();
 }

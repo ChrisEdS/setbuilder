@@ -8,12 +8,8 @@ import { tDe, type Translate } from "@/lib/i18n/core";
 import { LocalizedError } from "@/lib/i18n/error";
 import { parseKeyValue } from "@/lib/key-import";
 import { parseRekordboxPdbAsync } from "@/lib/rekordbox-pdb-parse";
-import {
-  rekordboxColorFromAttribute,
-  rekordboxStarsFromAttribute,
-  type PdbLibrary,
-  type PdbTrack,
-} from "@/lib/rekordbox-pdb";
+import { type PdbLibrary, type PdbTrack } from "@/lib/rekordbox-pdb";
+import { parseRekordboxCollectionXml } from "@/lib/rekordbox-xml";
 import {
   PHASES,
   type EnergySource,
@@ -118,16 +114,19 @@ export async function readRekordboxStick(files: File[]): Promise<RekordboxStickR
   ) ?? findFile(files, (path) => path.endsWith(".xml"));
   if (xml) {
     const text = await xml.text();
-    const sets = setsFromXml(text);
-    if (!sets.length) {
+    const parsed = parseRekordboxCollectionXml(text);
+    if (!parsed.sets.length) {
       throw new LocalizedError(
         "exports.stick.noPlaylists",
         undefined,
         "Die XML enthält keine Playlists. Für Keys ohne Set-Reihenfolge die Collection laden.",
       );
     }
-    const library = sets.flatMap((set) => set.tracks);
-    return { label: displayPath(xml), sets, library };
+    return {
+      label: displayPath(xml),
+      sets: parsed.sets,
+      library: parsed.library.length ? parsed.library : parsed.sets.flatMap((set) => set.tracks),
+    };
   }
 
   throw new LocalizedError(
@@ -761,106 +760,6 @@ function phaseForTrack(index: number, tracks: StickTrack[], totalMs: number): Se
     acc += span;
   }
   return "open";
-}
-
-function setsFromXml(xml: string): RekordboxStickSet[] {
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.querySelector("parsererror")) {
-    throw new LocalizedError("exports.stick.invalidXml", undefined, "Ungültiges XML.");
-  }
-  const collection = new Map<string, StickTrack>();
-  for (const node of doc.querySelectorAll("COLLECTION TRACK, COLLECTION Track")) {
-    const id = node.getAttribute("TrackID") || node.getAttribute("TrackId") || "";
-    const title = node.getAttribute("Name") || "";
-    if (!id || !title) continue;
-    const keyRaw = node.getAttribute("Tonality") || "";
-    const bpmRaw = node.getAttribute("AverageBpm") || node.getAttribute("Bpm") || "";
-    const bpmNum = Number(bpmRaw);
-    const seconds = Number(node.getAttribute("TotalTime") || 0);
-    const energyLevel = energyFromRekordboxTags({
-      comment: node.getAttribute("Comments"),
-      grouping: node.getAttribute("Grouping"),
-      label: node.getAttribute("Label"),
-      remixer: node.getAttribute("Remixer"),
-    });
-    collection.set(id, {
-      id,
-      title,
-      artist: node.getAttribute("Artist") || "",
-      album: node.getAttribute("Album") || "",
-      bpm: bpmRaw && Number.isFinite(bpmNum) ? String(Math.round(bpmNum)) : "",
-      keyRaw,
-      keyCamelot: parseKeyValue(keyRaw) || "",
-      durationMs: Number.isFinite(seconds) ? seconds * 1000 : 0,
-      comment: node.getAttribute("Comments") || "",
-      energyLevel,
-      energySource: energyLevel != null ? "tag" : undefined,
-      filePath: decodeXmlLocation(node.getAttribute("Location") || ""),
-      rating: rekordboxStarsFromAttribute(node.getAttribute("Rating")),
-      color: rekordboxColorFromAttribute(
-        node.getAttribute("Colour") ?? node.getAttribute("Color"),
-      ),
-      genre: node.getAttribute("Genre") || "",
-    });
-  }
-
-  const sets: RekordboxStickSet[] = [];
-  const root = doc.querySelector("PLAYLISTS > NODE, PLAYLISTS > Node");
-  if (root) walkPlaylist(root, "", collection, sets);
-  return sets;
-}
-
-function walkPlaylist(
-  node: Element,
-  folder: string,
-  collection: Map<string, StickTrack>,
-  sets: RekordboxStickSet[],
-) {
-  const type = node.getAttribute("Type");
-  const name = node.getAttribute("Name") || "Playlist";
-  if (type === "0") {
-    const next =
-      name && name.toUpperCase() !== "ROOT"
-        ? folder
-          ? `${folder} / ${name}`
-          : name
-        : folder;
-    for (const child of node.children) {
-      if (child.tagName.toUpperCase() === "NODE") walkPlaylist(child, next, collection, sets);
-    }
-    return;
-  }
-  if (type !== "1") return;
-  let missing = 0;
-  const tracks: StickTrack[] = [];
-  for (const child of node.children) {
-    if (child.tagName.toUpperCase() !== "TRACK") continue;
-    const key = child.getAttribute("Key") || "";
-    const track = collection.get(key);
-    if (!track) {
-      missing += 1;
-      continue;
-    }
-    tracks.push(track);
-  }
-  sets.push({
-    id: `xml:${sets.length}:${name}`,
-    name,
-    path: folder ? `${folder} / ${name}` : name,
-    kind: "playlist",
-    missing,
-    tracks,
-  });
-}
-
-function decodeXmlLocation(location: string): string {
-  if (!location) return "";
-  try {
-    const url = new URL(location);
-    return decodeURIComponent(url.pathname);
-  } catch {
-    return location;
-  }
 }
 
 function findFile(files: File[], match: (path: string) => boolean): File | null {
