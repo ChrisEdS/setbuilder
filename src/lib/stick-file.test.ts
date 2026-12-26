@@ -6,6 +6,7 @@ import {
   applyMeasuredEnergy,
   applyMeasuredEnergyToStickSets,
   applyRereadEnergyLevels,
+  energyTagFromFile,
   isWritableMp3,
   preserveKnownEnergy,
   writeVerifiedStickFileBytes,
@@ -458,4 +459,72 @@ test("preserveKnownEnergy keeps a measured level when export.pdb is read again",
   const kept = preserveKnownEnergy(previous, pdbKnown);
   assert.equal(kept[0].tracks[0].energyLevel, 4);
   assert.equal(kept[0].tracks[0].energySource, "tag");
+});
+
+function syncsafe(size: number): number[] {
+  return [(size >> 21) & 0x7f, (size >> 14) & 0x7f, (size >> 7) & 0x7f, size & 0x7f];
+}
+
+function u32(size: number): number[] {
+  return [(size >>> 24) & 0xff, (size >>> 16) & 0xff, (size >>> 8) & 0xff, size & 0xff];
+}
+
+function chars(text: string): number[] {
+  return [...text].map((char) => char.charCodeAt(0));
+}
+
+function id3Frame(id: string, body: number[]): number[] {
+  return [...chars(id), ...u32(body.length), 0, 0, ...body];
+}
+
+function id3Tag(frames: number[][]): Uint8Array {
+  const body = frames.flat();
+  return Uint8Array.from([0x49, 0x44, 0x33, 3, 0, 0, ...syncsafe(body.length), ...body]);
+}
+
+function energyBody(value: string): number[] {
+  return [0, ...chars("EnergyLevel"), 0, ...chars(value), 0];
+}
+
+function watchBlob(bytes: Uint8Array): {
+  file: Blob;
+  ranges: Array<[number, number]>;
+} {
+  const inner = new Blob([bytes]);
+  const ranges: Array<[number, number]> = [];
+  const file = {
+    size: inner.size,
+    slice(start?: number, end?: number) {
+      const from = start ?? 0;
+      const to = end ?? inner.size;
+      ranges.push([from, to]);
+      return inner.slice(from, to);
+    },
+  } as Blob;
+  return { file, ranges };
+}
+
+test("energyTagFromFile reads Energy without pulling a trailing APIC body", async () => {
+  const tag = id3Tag([
+    id3Frame("TXXX", energyBody("6")),
+    id3Frame("APIC", new Array(200_000).fill(2)),
+  ]);
+  const { file, ranges } = watchBlob(tag);
+  assert.equal(await energyTagFromFile(file), 6);
+  assert.ok(ranges.every(([, to]) => to <= 64 * 1024));
+});
+
+test("energyTagFromFile jumps past a leading APIC instead of reading it", async () => {
+  const apic = id3Frame("APIC", new Array(100_000).fill(3));
+  const energy = id3Frame("TXXX", energyBody("5"));
+  const tag = id3Tag([apic, energy]);
+  const { file, ranges } = watchBlob(tag);
+  assert.equal(await energyTagFromFile(file), 5);
+  const apicBodyStart = 10 + 10;
+  const apicEnd = 10 + apic.length;
+  assert.ok(
+    ranges.every(([from]) => from === 0 || from >= apicEnd),
+    `slices entered APIC body: ${JSON.stringify(ranges)}`,
+  );
+  assert.ok(apicBodyStart < apicEnd);
 });

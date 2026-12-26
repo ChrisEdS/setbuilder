@@ -139,6 +139,16 @@ test("energyLevelFromId3 reads TXXX and comment tokens", () => {
   assert.equal(energyLevelFromId3(Uint8Array.from(audio)), undefined);
 });
 
+test("energyLevelFromId3 reads Energy from a truncated prefix that omits APIC", () => {
+  const tag = buildTag({
+    padding: 0,
+    frames: [energyFrame(3, "7"), frame(3, "APIC", new Array(80_000).fill(1))],
+  });
+  const prefix = tag.slice(0, 120);
+  assert.ok(prefix.length < tag.length);
+  assert.equal(energyLevelFromId3(prefix), 7);
+});
+
 test("energyLevelFromId3 also checks Grouping, Remixer, Label and Energy TXXX", () => {
   assert.equal(
     energyLevelFromId3(

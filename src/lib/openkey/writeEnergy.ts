@@ -180,7 +180,7 @@ export function artworkFromId3(
 export function energyLevelFromId3(data: Uint8Array): number | undefined {
   let parsed: ParsedTag;
   try {
-    parsed = readTag(data);
+    parsed = readTag(data, { allowTruncated: true });
   } catch {
     return undefined;
   }
@@ -685,7 +685,10 @@ function assemble(parsed: ParsedTag, frames: StoredFrame[]): Uint8Array {
   return concat(parts);
 }
 
-function readTag(data: Uint8Array): ParsedTag {
+function readTag(
+  data: Uint8Array,
+  options?: { allowTruncated?: boolean },
+): ParsedTag {
   if (
     data.length < 10 ||
     data[0] !== 0x49 ||
@@ -703,7 +706,7 @@ function readTag(data: Uint8Array): ParsedTag {
   }
 
   const versionByte = data[3];
-  if (versionByte === 2) return readId3v22(data);
+  if (versionByte === 2) return readId3v22(data, options?.allowTruncated);
   if (versionByte !== 3 && versionByte !== 4)
     throw new Error(`ID3v2.${versionByte} is not supported`);
   const version = versionByte as 3 | 4;
@@ -711,10 +714,10 @@ function readTag(data: Uint8Array): ParsedTag {
   const tagBodySize = decodeSyncsafe(data, 6);
   const hadFooter = version === 4 && (flags & 0x10) !== 0;
   const audioStart = 10 + tagBodySize + (hadFooter ? 10 : 0);
-  if (audioStart > data.length)
+  if (audioStart > data.length && !options?.allowTruncated)
     throw new Error("ID3 tag is larger than the file");
 
-  let body = data.slice(10, 10 + tagBodySize);
+  let body = data.slice(10, 10 + Math.min(tagBodySize, Math.max(0, data.length - 10)));
   if (version === 3 && (flags & 0x80) !== 0) body = deunsync(body);
 
   let offset = 0;
@@ -791,11 +794,13 @@ const ID3V22_IDS: Record<string, string> = {
   PIC: "APIC",
 };
 
-function readId3v22(data: Uint8Array): ParsedTag {
+function readId3v22(data: Uint8Array, allowTruncated = false): ParsedTag {
   const tagBodySize = decodeSyncsafe(data, 6);
   const audioStart = 10 + tagBodySize;
-  if (audioStart > data.length) throw new Error("ID3 tag is larger than the file");
-  const body = data.slice(10, audioStart);
+  if (audioStart > data.length && !allowTruncated) {
+    throw new Error("ID3 tag is larger than the file");
+  }
+  const body = data.slice(10, Math.min(audioStart, data.length));
   const frames: StoredFrame[] = [];
   let offset = 0;
   while (offset + 6 <= body.length) {

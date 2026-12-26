@@ -206,6 +206,9 @@ const de = {
     "Cues vom Stick lesen. Mix fürs Reinmischen, Out fürs Rausmischen.",
   "library.stick.magicLoading":
     "Cues werden noch vom Stick gelesen. Mix und Out gehen danach.",
+  "library.stick.magicLoadingProgress":
+    "Cues {done}/{total}. Mix und Out gehen danach.",
+  "library.stick.magicProgressAria": "Cues {done} von {total}",
   "library.stick.magicRead": "Vom Stick lesen",
   "library.stick.magicReadHint":
     "{count} Titel. Liest die Hot Cues vom Stick. Danach siehst du, was schon da ist.",
@@ -754,6 +757,9 @@ const en: Record<keyof typeof de, string> = {
     "Read cues from the stick. Mix for mixing in, Out for mixing out.",
   "library.stick.magicLoading":
     "Cues are still being read from the stick. Mix and Out come after that.",
+  "library.stick.magicLoadingProgress":
+    "Cues {done}/{total}. Mix and Out come after that.",
+  "library.stick.magicProgressAria": "Cues {done} of {total}",
   "library.stick.magicRead": "Read from stick",
   "library.stick.magicReadHint":
     "{count} tracks. Reads hot cues from the stick. After that you see what is already there.",

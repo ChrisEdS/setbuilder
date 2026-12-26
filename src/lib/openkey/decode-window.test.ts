@@ -3,6 +3,9 @@ import test from "node:test";
 import { ENERGY_WINDOW_SECONDS } from "./energy.ts";
 import {
   buildPcmWav,
+  ID3_ENERGY_PREFIX,
+  id3EnergyPrefixLength,
+  id3PrefixLength,
   id3v2Size,
   mp3WindowRange,
   parseWavLayout,
@@ -159,3 +162,19 @@ test("Xing metadata drives representative VBR duration and byte range", () => {
 function frameBytes(probe: { frameBytes: number }): number {
   return probe.frameBytes;
 }
+
+test("energy prefix stays small when the ID3 size claims megabytes of artwork", () => {
+  const header = new Uint8Array(10);
+  header[0] = 0x49;
+  header[1] = 0x44;
+  header[2] = 0x33;
+  header[3] = 3;
+  const body = 2 * 1024 * 1024;
+  header[6] = (body >> 21) & 0x7f;
+  header[7] = (body >> 14) & 0x7f;
+  header[8] = (body >> 7) & 0x7f;
+  header[9] = body & 0x7f;
+  const fileSize = 10 * 1024 * 1024;
+  assert.equal(id3EnergyPrefixLength(header, fileSize), ID3_ENERGY_PREFIX);
+  assert.ok(id3PrefixLength(header, fileSize) > ID3_ENERGY_PREFIX);
+});

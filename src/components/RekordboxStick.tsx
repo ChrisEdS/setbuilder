@@ -137,7 +137,9 @@ export function StickSetList({
   energyJobs = [],
   magicJobs = [],
   energyTagsReady = true,
+  tagsProgress = null,
   cueScan = null,
+  cuesProgress = null,
   cuesReady = true,
   stickReady = false,
   onTake,
@@ -161,7 +163,11 @@ export function StickSetList({
   magicJobs?: readonly WorkJobSnapshot[];
   /** False while ID3 energy is still being read after a stick load. */
   energyTagsReady?: boolean;
+  /** Unique files already opened while energy tags are still loading. */
+  tagsProgress?: { done: number; total: number } | null;
   cueScan?: CueScan | null;
+  /** Unique files already opened while hot cues are still loading. */
+  cuesProgress?: { done: number; total: number } | null;
   /** False while hot cues are still being read after a stick load. */
   cuesReady?: boolean;
   stickReady?: boolean;
@@ -266,7 +272,7 @@ export function StickSetList({
               const tagsPending = showEnergy && !energyTagsReady;
               const incomplete =
                 showEnergy && energyTagsReady && coverage.known < coverage.total;
-              const showFraction = Boolean(scan) || incomplete;
+              const showFraction = Boolean(scan) || incomplete || tagsPending;
               const fractionKnown = scan ? scan.done : coverage.known;
               const fractionTotal = scan ? scan.total : coverage.total;
               const cueCoverage = stickCueCoverage(withPath);
@@ -274,7 +280,7 @@ export function StickSetList({
               const cuesPending = showEnergy && !cuesReady;
               const cuesIncomplete =
                 showEnergy && cuesReady && cueCoverage.known < cueCoverage.total;
-              const showCueFraction = Boolean(cueScanForSet) || cuesIncomplete;
+              const showCueFraction = Boolean(cueScanForSet) || cuesIncomplete || cuesPending;
               const cueFractionKnown = cueScanForSet ? cueScanForSet.done : cueCoverage.known;
               const cueFractionTotal = cueScanForSet ? cueScanForSet.total : cueCoverage.total;
               const cueMissingCount = withPath.filter((track) => !hasKnownCues(track)).length;
@@ -320,6 +326,7 @@ export function StickSetList({
                         }
                         stickReady={stickReady}
                         tagsReady={energyTagsReady}
+                        tagsProgress={tagsProgress}
                         onChooseStick={onChooseStick}
                         fileCount={fileCount}
                         missingCount={withPath.filter((track) => !hasKnownEnergy(track)).length}
@@ -367,6 +374,7 @@ export function StickSetList({
                         }
                         stickReady={stickReady}
                         cuesReady={cuesReady}
+                        cuesProgress={cuesProgress}
                         onChooseStick={onChooseStick}
                         fileCount={fileCount}
                         missingCount={cueMissingCount}
