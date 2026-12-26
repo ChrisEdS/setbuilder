@@ -61,15 +61,25 @@ function uint32be(data: Uint8Array, offset: number): number {
   return new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(offset, false);
 }
 
-/** PMAI wrapper around one tag, so the existing grid parser can read a slice. */
-function wrapTag(tag: Uint8Array): Uint8Array {
-  const out = new Uint8Array(28 + tag.length);
+/** PMAI wrapper around tags, so the existing parsers can read a slice. */
+function wrapTags(tags: readonly Uint8Array[]): Uint8Array {
+  let body = 0;
+  for (const tag of tags) body += tag.length;
+  const out = new Uint8Array(28 + body);
   out.set([0x50, 0x4d, 0x41, 0x49], 0);
   const view = new DataView(out.buffer);
   view.setUint32(4, 28, false);
   view.setUint32(8, out.length, false);
-  out.set(tag, 28);
+  let offset = 28;
+  for (const tag of tags) {
+    out.set(tag, offset);
+    offset += tag.length;
+  }
   return out;
+}
+
+function wrapTag(tag: Uint8Array): Uint8Array {
+  return wrapTags([tag]);
 }
 
 /**
@@ -94,6 +104,35 @@ async function readGridBuffer(blob: ByteBlob): Promise<Uint8Array | null> {
     offset += length;
   }
   return null;
+}
+
+/**
+ * Hot-cue tags are small. The same file also holds the waveform.
+ * Read tag headers and then only PCOB/PCO2.
+ */
+async function readCueBuffer(blob: ByteBlob): Promise<Uint8Array | null> {
+  if (blob.size < 28 || !blob.slice) return new Uint8Array(await blob.arrayBuffer());
+  const head = await sliceBytes(blob, 0, Math.min(32, blob.size));
+  const magic = String.fromCharCode(head[0] ?? 0, head[1] ?? 0, head[2] ?? 0, head[3] ?? 0);
+  if (magic !== "PMAI") return new Uint8Array(await blob.arrayBuffer());
+  let offset = uint32be(head, 4);
+  const tags: Uint8Array[] = [];
+  for (let step = 0; step < 48 && offset + 12 <= blob.size; step += 1) {
+    const tagHead = await sliceBytes(blob, offset, offset + 12);
+    const length = uint32be(tagHead, 8);
+    if (length < 12) break;
+    const kind = String.fromCharCode(
+      tagHead[0] ?? 0,
+      tagHead[1] ?? 0,
+      tagHead[2] ?? 0,
+      tagHead[3] ?? 0,
+    );
+    if (kind === "PCOB" || kind === "PCO2") {
+      tags.push(await sliceBytes(blob, offset, Math.min(blob.size, offset + length)));
+    }
+    offset += length;
+  }
+  return tags.length ? wrapTags(tags) : wrapTags([]);
 }
 
 async function writeBytes(file: FileLike, data: Uint8Array): Promise<void> {
@@ -701,15 +740,21 @@ export async function readRememberedHotCues(trackId: number, filePath = ""): Pro
   }
 }
 
+async function cuesFromFile(file: FileLike): Promise<AnlzCue[]> {
+  const blob = await file.getFile();
+  const bytes = await readCueBuffer(blob);
+  return bytes ? readAnlzHotCues(bytes) : [];
+}
+
 async function cuesIn(dir: DirLike, datName = DAT): Promise<AnlzCue[] | null> {
   const ext = await maybeFile(dir, pairedExt(datName));
   const dat = await maybeFile(dir, datName);
   if (ext) {
-    const named = readAnlzHotCues(await readBytes(ext));
+    const named = await cuesFromFile(ext);
     if (named.length) return named;
   }
   if (!dat) return null;
-  return readAnlzHotCues(await readBytes(dat));
+  return cuesFromFile(dat);
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {

@@ -98,6 +98,7 @@ const de = {
   "builder.stickLost.restored": "Stick wieder verbunden.",
   "builder.stick.reading": "Lese den Stick…",
   "builder.stick.tags": "Energie aus Tags {done}/{total}",
+  "builder.stick.cues": "Cues {done}/{total}",
   "builder.stick.ready": "Stick gelesen.",
   "builder.build.title": "Set bauen",
   "builder.build.summary": "{performance} Performance · {safety} Alternativen",
@@ -372,6 +373,8 @@ const de = {
   "builder.tags.stickWrite":
     "Tags für „{name}“ nicht geschrieben — der Stick hat den Schreibvorgang abgelehnt. Datei in rekordbox schließen, Schreibzugriff erlauben und nochmal schreiben.",
   "builder.energy.menu.loading": "Energie wird noch aus den Dateien gelesen. Messen geht danach.",
+  "builder.energy.menu.loadingProgress":
+    "Energie aus Tags {done}/{total}. Messen geht danach.",
   "builder.energy.menu.read": "Aus Tags lesen",
   "builder.energy.menu.readHint":
     "{count} Dateien, ohne Audio zu dekodieren. Der Tag ersetzt den Level in Playlist oder Set.",
@@ -1027,6 +1030,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.stickLost.restored": "Stick connected again.",
   "builder.stick.reading": "Reading the stick…",
   "builder.stick.tags": "Energy from tags {done}/{total}",
+  "builder.stick.cues": "Cues {done}/{total}",
   "builder.stick.ready": "Stick read.",
   "builder.build.title": "Build set",
   "builder.build.summary": "{performance} performance · {safety} alternatives",
@@ -1296,6 +1300,8 @@ const en: Record<keyof typeof de, string> = {
   "builder.tags.stickWrite":
     "Could not write tags for “{name}” — the stick refused the write. Close the file in rekordbox, grant write access, and try again.",
   "builder.energy.menu.loading": "Energy is still being read from the files. Measure is available after that.",
+  "builder.energy.menu.loadingProgress":
+    "Energy from tags {done}/{total}. Measure is available after that.",
   "builder.energy.menu.read": "Read from tags",
   "builder.energy.menu.readHint":
     "{count} files, without decoding audio. The tag replaces the level in the playlist or set.",

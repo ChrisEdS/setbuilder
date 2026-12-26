@@ -236,9 +236,30 @@ test("read playlist cue coverage is path-first and treats empty ANLZ as missing"
     ],
     io,
   );
-  assert.deepEqual(reads, ["/Contents/cued.mp3", "/Contents/empty.mp3"]);
+  assert.equal(reads.sort().join("\n"), ["/Contents/cued.mp3", "/Contents/empty.mp3"].join("\n"));
   assert.equal(presence.get("/Contents/cued.mp3"), true);
   assert.equal(presence.get("/Contents/empty.mp3"), false);
+});
+
+test("read playlist cue coverage reports done/total while files open", async () => {
+  const ticks: Array<[number, number]> = [];
+  const io: Pick<PlaylistMagicIo, "readCues"> = {
+    readCues: async () => [{ slot: 0, timeMs: 0, name: "A" }],
+  };
+  await readPlaylistCueCoverage(
+    [
+      { pdbId: 1, filePath: "/a.mp3" },
+      { pdbId: 2, filePath: "/b.mp3" },
+      { pdbId: 3, filePath: "/c.mp3" },
+    ],
+    io,
+    (done, total) => {
+      ticks.push([done, total]);
+    },
+  );
+  assert.deepEqual(ticks[0], [0, 3]);
+  assert.deepEqual(ticks.at(-1), [3, 3]);
+  assert.equal(ticks.length, 4);
 });
 
 test("apply cue presence stamps matching paths and preserve keeps them across a pdb reread", () => {

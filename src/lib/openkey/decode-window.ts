@@ -127,6 +127,15 @@ export function id3PrefixLength(header: Uint8Array, fileSize: number): number {
   return Math.min(fileSize, 10);
 }
 
+/** Energy lives in small text frames. Artwork must not be pulled in. */
+export const ID3_ENERGY_PREFIX = 64 * 1024;
+
+export function id3EnergyPrefixLength(header: Uint8Array, fileSize: number): number {
+  const tag = id3v2Size(header);
+  if (tag > 0) return Math.min(fileSize, tag, ID3_ENERGY_PREFIX);
+  return Math.min(fileSize, 10);
+}
+
 export function sniffAudio(prefix: Uint8Array, name = ""): AudioKind {
   if (prefix.length >= 12 && ascii(prefix, 0, 4) === "RIFF" && ascii(prefix, 8, 4) === "WAVE") {
     return "wav";

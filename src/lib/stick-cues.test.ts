@@ -61,6 +61,10 @@ class MemoryFile implements FileLike {
     return {
       size: copy.length,
       arrayBuffer: async () => copy.buffer as ArrayBuffer,
+      slice(start: number, end?: number) {
+        const part = copy.slice(start, end ?? copy.length);
+        return { arrayBuffer: async () => part.buffer as ArrayBuffer };
+      },
     };
   }
 

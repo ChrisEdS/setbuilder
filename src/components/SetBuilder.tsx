@@ -117,6 +117,7 @@ import {
   missingEnergyFromFiles,
   missingStickEnergyFromFiles,
   preserveKnownEnergy,
+  taggedEnergyFromLevels,
   isWritableMp3,
   resolveTrackAudio,
   writeVerifiedStickFileBytes,
@@ -3205,31 +3206,70 @@ export function SetBuilder() {
       const withEnergy = preserveKnownEnergy(current, next);
       const merged = preserveKnownCues(current, withEnergy);
       queueMicrotask(() => {
-        void hydrateStickSetEnergy(merged);
-        void hydrateStickSetCues(merged);
+        void (async () => {
+          const currentEnergy = await hydrateStickSetEnergy(merged);
+          if (currentEnergy) await hydrateStickSetCues(merged);
+        })();
       });
       return merged;
     });
   }
 
-  async function hydrateStickSetEnergy(sets: RekordboxStickSet[]) {
+  async function hydrateStickSetEnergy(sets: RekordboxStickSet[]): Promise<boolean> {
     const gen = ++stickEnergyHydrate.current;
+    const paint = { at: 0 };
+    let held = false;
+    const tracks = sets.flatMap((set) => set.tracks);
     try {
       const stick =
         (stickRootRef.current as PersistableDir | null) ??
         savedVolumeHandle() ??
         (await loadPersistedStickHandle().catch(() => null));
-      if (!stick || gen !== stickEnergyHydrate.current) return;
-      const measured = await missingStickEnergyFromFiles(sets, stick);
-      if (gen !== stickEnergyHydrate.current || measured.size === 0) return;
-      setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
+      if (!stick || gen !== stickEnergyHydrate.current) return gen === stickEnergyHydrate.current;
+      const measured = await missingStickEnergyFromFiles(
+        sets,
+        stick,
+        (done, total, levels) => {
+          if (gen !== stickEnergyHydrate.current || total <= 0) return;
+          if (!held) {
+            held = true;
+            beginWork(t("builder.stick.tags", { done, total }));
+            setEnergyScan({ done, total, phase: "tags", setId: null });
+          }
+          if (!shouldPaint(paint, done === total)) return;
+          setEnergyScan({ done, total, phase: "tags", setId: null });
+          setStatus(t("builder.stick.tags", { done, total }));
+          if (!levels?.size) return;
+          const partial = taggedEnergyFromLevels(tracks, levels);
+          if (partial.size) {
+            setStickSets((current) =>
+              applyMeasuredEnergyToStickSets(current, partial, "fill"),
+            );
+          }
+        },
+      );
+      if (gen !== stickEnergyHydrate.current) return false;
+      if (measured.size) {
+        setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
+      }
+      return true;
     } finally {
-      if (gen === stickEnergyHydrate.current) setStickEnergyTagsReady(true);
+      if (gen === stickEnergyHydrate.current) {
+        setStickEnergyTagsReady(true);
+        setEnergyScan((current) =>
+          current?.phase === "tags" && current.setId == null ? null : current,
+        );
+        if (held) endWork(t("builder.stick.ready"));
+      } else if (held) {
+        cancelWork();
+      }
     }
   }
 
   async function hydrateStickSetCues(sets: RekordboxStickSet[]) {
     const gen = ++stickCueHydrate.current;
+    const paint = { at: 0 };
+    let held = false;
     try {
       const stick =
         (stickRootRef.current as PersistableDir | null) ??
@@ -3239,14 +3279,34 @@ export function SetBuilder() {
       const unread = unreadStickTracksForCues(sets);
       if (!unread.length) return;
       const io = stickPlaylistMagicIo(stick, {
-        yieldEach: yieldToUi,
         isCancelled: () => gen !== stickCueHydrate.current,
       });
-      const presence = await readPlaylistCueCoverage(unread, io);
-      if (gen !== stickCueHydrate.current || presence.size === 0) return;
-      setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+      const presence = await readPlaylistCueCoverage(unread, io, (done, total, map) => {
+        if (gen !== stickCueHydrate.current || total <= 0) return;
+        if (!held) {
+          held = true;
+          beginWork(t("builder.stick.cues", { done, total }));
+          setCueScan({ done, total, setId: null });
+        }
+        if (!shouldPaint(paint, done === total)) return;
+        setCueScan({ done, total, setId: null });
+        setStatus(t("builder.stick.cues", { done, total }));
+        if (map?.size) {
+          setStickSets((current) => applyCuePresenceToStickSets(current, new Map(map)));
+        }
+      });
+      if (gen !== stickCueHydrate.current) return;
+      if (presence.size) {
+        setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+      }
     } finally {
-      if (gen === stickCueHydrate.current) setStickCuesReady(true);
+      if (gen === stickCueHydrate.current) {
+        setStickCuesReady(true);
+        setCueScan((current) => (current?.setId == null ? null : current));
+        if (held) endWork(t("builder.stick.ready"));
+      } else if (held) {
+        cancelWork();
+      }
     }
   }
 
@@ -4389,7 +4449,7 @@ export function SetBuilder() {
         </p>
       ) : null}
 
-      {displayedStatus || workQueue.energyPlaylistJobs.length ? (
+      {displayedStatus || workQueue.energyPlaylistJobs.length || energyScan || cueScan ? (
         <div className="banner status" role="status" aria-live="polite" aria-busy={statusHeld || energyBusy}>
           {displayedStatus ? <p>{displayedStatus}</p> : null}
           <EnergyScanQueue jobs={workQueue.energyPlaylistJobs} scan={energyScan} />
@@ -4400,6 +4460,16 @@ export function SetBuilder() {
               label={t("builder.energy.progressAria", {
                 done: energyScan.done,
                 total: energyScan.total,
+              })}
+            />
+          ) : null}
+          {cueScan && !workQueue.magicPlaylistJobs.length ? (
+            <EnergyProgressBar
+              done={cueScan.done}
+              total={cueScan.total}
+              label={t("library.stick.magicProgressAria", {
+                done: cueScan.done,
+                total: cueScan.total,
               })}
             />
           ) : null}
@@ -4559,6 +4629,11 @@ export function SetBuilder() {
                 energyBusy={energyBusy}
                 energyJobs={workQueue.energyPlaylistJobs}
                 energyTagsReady={stickEnergyTagsReady}
+                tagsProgress={
+                  energyScan?.phase === "tags" && energyScan.setId == null
+                    ? energyScan
+                    : null
+                }
                 stickReady={stickReady}
                 onTake={requestStickSet}
                 onDelete={requestDeleteStickPlaylist}
@@ -4569,6 +4644,7 @@ export function SetBuilder() {
                 onWriteEnergy={(set) => void writePlaylistEnergy(set)}
                 magicJobs={workQueue.magicPlaylistJobs}
                 cueScan={cueScan}
+                cuesProgress={cueScan?.setId == null ? cueScan : null}
                 cuesReady={stickCuesReady}
                 onReadCues={(set) => void readPlaylistCues(set)}
                 onMissingMix={(set) => void writePlaylistMagicMode(set, "mix", "missing")}
@@ -5108,6 +5184,11 @@ export function SetBuilder() {
                     busy={energyBusy}
                     stickReady={stickReady}
                     tagsReady={draftEnergyTagsReady}
+                    tagsProgress={
+                      energyScan?.phase === "tags" && energyScan.setId == null
+                        ? energyScan
+                        : null
+                    }
                     onChooseStick={openStickPicker}
                     fileCount={
                       draft.tracks.filter((track) => track.filePath?.trim())

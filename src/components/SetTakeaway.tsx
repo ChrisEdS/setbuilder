@@ -301,6 +301,7 @@ export function SetEnergyMenu({
   busyHint,
   stickReady,
   tagsReady = true,
+  tagsProgress,
   fileCount,
   missingCount,
   knownCount,
@@ -318,6 +319,8 @@ export function SetEnergyMenu({
   stickReady: boolean;
   /** False while ID3 energy is still being read from the files. */
   tagsReady?: boolean;
+  /** Unique files already opened while tagsReady is false. */
+  tagsProgress?: { done: number; total: number } | null;
   fileCount: number;
   missingCount: number;
   knownCount: number;
@@ -333,13 +336,17 @@ export function SetEnergyMenu({
   const { t } = useI18n();
   const gate = energyMenuGate({ stickReady, fileCount, tagsReady });
   const locked = Boolean(busy);
+  const loadingText =
+    tagsProgress && tagsProgress.total > 0
+      ? t("builder.energy.menu.loadingProgress", tagsProgress)
+      : t("builder.energy.menu.loading");
   return (
     <Tip
       text={
         locked
           ? (busyHint ?? t("builder.tool.energyBusy"))
           : tagsReady === false
-            ? t("builder.energy.menu.loading")
+            ? loadingText
             : t("builder.tool.energyTip")
       }
       disabled={locked}
@@ -372,7 +379,7 @@ export function SetEnergyMenu({
         </p>
       ) : gate === "loading" ? (
         <p className="menu-prereq" role="presentation">
-          {t("builder.energy.menu.loading")}
+          {loadingText}
         </p>
       ) : (
         <>
@@ -412,6 +419,7 @@ export function SetMagicCueMenu({
   busyHint,
   stickReady,
   cuesReady = true,
+  cuesProgress,
   fileCount,
   missingCount,
   className,
@@ -428,6 +436,8 @@ export function SetMagicCueMenu({
   stickReady: boolean;
   /** False while hot cues are still being read from the stick. */
   cuesReady?: boolean;
+  /** Unique files already opened while cuesReady is false. */
+  cuesProgress?: { done: number; total: number } | null;
   fileCount: number;
   missingCount: number;
   className?: string;
@@ -442,13 +452,17 @@ export function SetMagicCueMenu({
   const { t } = useI18n();
   const gate = energyMenuGate({ stickReady, fileCount, tagsReady: cuesReady });
   const locked = Boolean(busy);
+  const loadingText =
+    cuesProgress && cuesProgress.total > 0
+      ? t("library.stick.magicLoadingProgress", cuesProgress)
+      : t("library.stick.magicLoading");
   return (
     <Tip
       text={
         locked
           ? (busyHint ?? t("library.stick.magicBusy"))
           : cuesReady === false
-            ? t("library.stick.magicLoading")
+            ? loadingText
             : t("library.stick.magicTip")
       }
       disabled={locked}
@@ -481,7 +495,7 @@ export function SetMagicCueMenu({
           </p>
         ) : gate === "loading" ? (
           <p className="menu-prereq" role="presentation">
-            {t("library.stick.magicLoading")}
+            {loadingText}
           </p>
         ) : (
           <>

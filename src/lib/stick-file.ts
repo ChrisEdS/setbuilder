@@ -3,7 +3,7 @@
  * on the remembered stick directory.
  */
 
-import { id3PrefixLength } from "@/lib/openkey/decode-window";
+import { ID3_ENERGY_PREFIX, id3PrefixLength, id3v2Size } from "@/lib/openkey/decode-window";
 import { artworkFromId3, energyLevelFromId3 } from "@/lib/openkey/writeEnergy";
 import { hasKnownEnergy } from "@/lib/energy";
 import type { EnergySource, SetDraft } from "@/lib/set";
@@ -389,16 +389,120 @@ export async function writeVerifiedStickFileBytes(
   }
 }
 
-export type EnergyReadProgress = (done: number, total: number) => void;
+export type EnergyReadProgress = (
+  done: number,
+  total: number,
+  levels?: ReadonlyMap<string, number>,
+) => void;
 
-/** ID3 Energy Level from the front of an MP3. Does not decode audio. */
+const ENERGY_READ_CONCURRENCY = 6;
+const ENERGY_YIELD_EVERY = 8;
+const SKIP_ID3_FRAMES = new Set(["APIC", "GEOB", "PRIV", "MCDI"]);
+const ENERGY_ID3_FRAMES = new Set(["TXXX", "COMM", "TIT1", "TPE4", "TPUB"]);
+
+/** ID3 Energy Level from the front of an MP3. Does not decode audio or artwork. */
 export async function energyTagFromFile(file: Blob): Promise<number | undefined> {
-  const header = new Uint8Array(
-    await readBlobBuffer(file.slice(0, Math.min(file.size, 10))),
+  if (file.size < 10) return undefined;
+  const prefix = new Uint8Array(
+    await readBlobBuffer(file.slice(0, Math.min(file.size, ID3_ENERGY_PREFIX))),
   );
-  const length = id3PrefixLength(header, file.size);
-  const bytes = new Uint8Array(await readBlobBuffer(file.slice(0, length)));
-  return energyLevelFromId3(bytes);
+  const tagLen = id3v2Size(prefix);
+  if (tagLen <= 0) return undefined;
+  const fromPrefix = energyLevelFromId3(prefix.subarray(0, Math.min(prefix.length, tagLen)));
+  if (fromPrefix != null || prefix.length >= tagLen) return fromPrefix;
+  return energySkippingArtwork(file, prefix, tagLen);
+}
+
+function packId3(version: 3 | 4, frames: readonly Uint8Array[]): Uint8Array {
+  let bodyLen = 0;
+  for (const frame of frames) bodyLen += frame.length;
+  const out = new Uint8Array(10 + bodyLen);
+  out[0] = 0x49;
+  out[1] = 0x44;
+  out[2] = 0x33;
+  out[3] = version;
+  out[6] = (bodyLen >> 21) & 0x7f;
+  out[7] = (bodyLen >> 14) & 0x7f;
+  out[8] = (bodyLen >> 7) & 0x7f;
+  out[9] = bodyLen & 0x7f;
+  let offset = 10;
+  for (const frame of frames) {
+    out.set(frame, offset);
+    offset += frame.length;
+  }
+  return out;
+}
+
+function id3FrameSize(header: Uint8Array, version: 3 | 4): number {
+  return version === 4
+    ? ((header[4] & 0x7f) << 21) |
+        ((header[5] & 0x7f) << 14) |
+        ((header[6] & 0x7f) << 7) |
+        (header[7] & 0x7f)
+    : ((header[4] << 24) | (header[5] << 16) | (header[6] << 8) | header[7]) >>> 0;
+}
+
+/** After a short prefix missed Energy, jump past APIC/GEOB instead of reading them. */
+async function energySkippingArtwork(
+  file: Blob,
+  prefix: Uint8Array,
+  tagLen: number,
+): Promise<number | undefined> {
+  const versionByte = prefix[3];
+  if (versionByte !== 3 && versionByte !== 4) return undefined;
+  const version = versionByte as 3 | 4;
+  let offset = 10;
+  if ((prefix[5] & 0x40) !== 0 && prefix.length >= 14) {
+    const extended =
+      version === 3
+        ? ((prefix[10] << 24) | (prefix[11] << 16) | (prefix[12] << 8) | prefix[13]) + 4
+        : ((prefix[10] & 0x7f) << 21) |
+          ((prefix[11] & 0x7f) << 14) |
+          ((prefix[12] & 0x7f) << 7) |
+          (prefix[13] & 0x7f);
+    offset = 10 + extended;
+  }
+
+  const tagEnd = Math.min(file.size, tagLen);
+  let bufStart = 0;
+  let buf = prefix;
+  const collected: Uint8Array[] = [];
+
+  async function bytesAt(abs: number, n: number): Promise<Uint8Array | null> {
+    if (n <= 0 || abs + n > tagEnd) return null;
+    if (abs >= bufStart && abs + n <= bufStart + buf.length) {
+      return buf.subarray(abs - bufStart, abs - bufStart + n);
+    }
+    const end = Math.min(tagEnd, abs + Math.max(n, 32 * 1024));
+    buf = new Uint8Array(await readBlobBuffer(file.slice(abs, end)));
+    bufStart = abs;
+    if (buf.length < n) return null;
+    return buf.subarray(0, n);
+  }
+
+  while (offset + 10 <= tagEnd) {
+    const head = await bytesAt(offset, 10);
+    if (!head || head[0] === 0) break;
+    const id = String.fromCharCode(head[0], head[1], head[2], head[3]);
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const size = id3FrameSize(head, version);
+    if (size < 0 || offset + 10 + size > tagEnd) break;
+    if (SKIP_ID3_FRAMES.has(id) || size > 16 * 1024) {
+      offset += 10 + size;
+      continue;
+    }
+    if (ENERGY_ID3_FRAMES.has(id)) {
+      const raw = await bytesAt(offset, 10 + size);
+      if (!raw) break;
+      collected.push(raw.slice());
+      const hit = energyLevelFromId3(packId3(version, collected));
+      if (hit != null) return hit;
+    }
+    offset += 10 + size;
+  }
+  return collected.length
+    ? energyLevelFromId3(packId3(version, collected))
+    : undefined;
 }
 
 /**
@@ -422,34 +526,55 @@ export async function missingEnergyFromFiles(
   );
   const levels = new Map<string, number>();
   const byPath = new Map<string, number | undefined>();
-  onProgress?.(0, pending.length);
-  if (pending.length) {
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  }
-  let done = 0;
-  for (const track of pending) {
-    try {
-      const path = track.filePath!.trim();
-      if (byPath.has(path)) {
-        const cached = byPath.get(path);
-        if (cached != null) levels.set(track.id, cached);
-      } else {
+  const inflight = new Map<string, Promise<number | undefined>>();
+  onProgress?.(0, pending.length, levels);
+  if (!pending.length) return levels;
+
+  async function energyForPath(path: string): Promise<number | undefined> {
+    if (byPath.has(path)) return byPath.get(path);
+    const running = inflight.get(path);
+    if (running) return running;
+    const task = (async () => {
+      try {
         const resolved = await resolveTrackAudio(path, root);
         const energy = resolved ? await energyTagFromFile(resolved.file) : undefined;
         byPath.set(path, energy);
-        if (energy != null) levels.set(track.id, energy);
+        return energy;
+      } catch {
+        byPath.set(path, undefined);
+        return undefined;
+      } finally {
+        inflight.delete(path);
       }
-    } catch {
-      // A missing or unreadable file stays without energy.
-    }
-    done += 1;
-    onProgress?.(done, pending.length);
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    })();
+    inflight.set(path, task);
+    return task;
   }
+
+  let cursor = 0;
+  let done = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= pending.length) return;
+      const track = pending[index];
+      if (!track) return;
+      const path = track.filePath!.trim();
+      const energy = await energyForPath(path);
+      if (energy != null) levels.set(track.id, energy);
+      const n = (done += 1);
+      onProgress?.(n, pending.length, levels);
+      if (n % ENERGY_YIELD_EVERY === 0 || n === pending.length) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    }
+  }
+
+  const pool = Math.min(ENERGY_READ_CONCURRENCY, pending.length);
+  await Promise.all(Array.from({ length: pool }, () => worker()));
   return levels;
 }
 
@@ -563,6 +688,24 @@ export function preserveKnownEnergy(
   return changed ? merged : (next as RekordboxStickSet[]);
 }
 
+export function taggedEnergyFromLevels(
+  tracks: Array<{ id: string; filePath?: string }>,
+  levels: ReadonlyMap<string, number>,
+): Map<string, MeasuredEnergy> {
+  const measured = new Map<string, MeasuredEnergy>();
+  if (levels.size === 0) return measured;
+  for (const track of tracks) {
+    const energy = levels.get(track.id);
+    if (energy == null) continue;
+    measured.set(track.id, {
+      energy,
+      source: "tag",
+      filePath: track.filePath?.trim() ?? "",
+    });
+  }
+  return measured;
+}
+
 /** ID3 Energy for stick playlist rows that export.pdb still has as missing. */
 export async function missingStickEnergyFromFiles(
   sets: readonly RekordboxStickSet[],
@@ -571,14 +714,7 @@ export async function missingStickEnergyFromFiles(
 ): Promise<Map<string, MeasuredEnergy>> {
   const tracks = sets.flatMap((set) => set.tracks);
   const levels = await missingEnergyFromFiles(tracks, root, onProgress);
-  const measured = new Map<string, MeasuredEnergy>();
-  if (levels.size === 0) return measured;
-  for (const track of tracks) {
-    const energy = levels.get(track.id);
-    if (energy == null) continue;
-    measured.set(track.id, { energy, source: "tag", filePath: track.filePath });
-  }
-  return measured;
+  return taggedEnergyFromLevels(tracks, levels);
 }
 
 export function applyMeasuredEnergy(

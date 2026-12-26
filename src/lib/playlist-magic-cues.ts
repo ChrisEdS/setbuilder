@@ -141,10 +141,19 @@ export function unreadStickTracksForCues(
   return [...unread.values()];
 }
 
+export type CueReadProgress = (
+  done: number,
+  total: number,
+  presence?: ReadonlyMap<string, boolean>,
+) => void;
+
+const CUE_READ_CONCURRENCY = 6;
+const CUE_YIELD_EVERY = 8;
+
 export async function readPlaylistCueCoverage(
   tracks: readonly PlaylistMagicTrackInput[],
   io: Pick<PlaylistMagicIo, "readCues" | "yieldEach" | "isCancelled">,
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: CueReadProgress,
 ): Promise<Map<string, boolean>> {
   const presence = new Map<string, boolean>();
   const pending: PlaylistMagicTrackInput[] = [];
@@ -155,14 +164,36 @@ export async function readPlaylistCueCoverage(
     seen.add(filePath);
     pending.push({ ...track, filePath });
   }
-  onProgress?.(0, pending.length);
-  for (const track of pending) {
-    if (io.isCancelled?.()) break;
-    const cues = await io.readCues(track.pdbId, track.filePath).catch(() => null);
-    presence.set(track.filePath, Boolean(cues?.length));
-    onProgress?.(presence.size, pending.length);
-    await io.yieldEach?.();
+  onProgress?.(0, pending.length, presence);
+  if (!pending.length) return presence;
+
+  let cursor = 0;
+  let done = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      if (io.isCancelled?.()) return;
+      const index = cursor;
+      cursor += 1;
+      if (index >= pending.length) return;
+      const track = pending[index];
+      if (!track) return;
+      const cues = await io.readCues(track.pdbId, track.filePath).catch(() => null);
+      presence.set(track.filePath, Boolean(cues?.length));
+      const n = (done += 1);
+      onProgress?.(n, pending.length, presence);
+      if (n % CUE_YIELD_EVERY === 0 || n === pending.length) {
+        if (io.yieldEach) await io.yieldEach();
+        else {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        }
+      }
+    }
   }
+
+  const pool = Math.min(CUE_READ_CONCURRENCY, pending.length);
+  await Promise.all(Array.from({ length: pool }, () => worker()));
   return presence;
 }
 
