@@ -23,7 +23,7 @@
  */
 
 import type { MessageKey } from "@/lib/i18n/core";
-import { parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
+import { inspectPlaylistTree, parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
 import {
   addPlaylistToPdb,
   addTracksToPdb,
@@ -822,6 +822,17 @@ function libraryBusy(): PdbWriteError {
   );
 }
 
+function treeDamaged(): PdbWriteError {
+  return stickError(
+    "exports.stickWrite.treeDamaged",
+    "Die Playlist-Struktur auf diesem Stick ist beschädigt. Es wurde nichts verändert. Tippe „Auf letzten spielbaren Stand“.",
+  );
+}
+
+function assertPlayableTree(buffer: ArrayBuffer): void {
+  if (!inspectPlaylistTree(buffer).ok) throw treeDamaged();
+}
+
 /** A non-empty WAL means rekordbox still has the library or its 7.3 baseline open. */
 async function assertLibrariesQuiet(dir: DirLike): Promise<void> {
   for (const name of [LIBRARY_SIDECARS[0], SYNC_SIDECARS[0]]) {
@@ -969,6 +980,7 @@ export async function writeSetToStick(
 ): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
+  assertPlayableTree(original);
   const added = extraTracks.length ? addTracksToPdb(original.slice(0), extraTracks) : null;
   const source = added ? added.buffer : original;
   const library = parseRekordboxPdb(source.slice(0));
@@ -993,6 +1005,7 @@ export async function writeSetToStick(
   const writePlaylist = Boolean(staged.writePerf || staged.writeAlt);
   const { result, altResult, final, perfMatch, altMatch } = staged;
   const plannedPdb = writePlaylist ? final : added?.buffer ?? final;
+  assertPlayableTree(asBuffer(plannedPdb));
   const lists = [
     ...(result ? [{ name: result.name, ids: perfMatch.trackIds }] : []),
     ...(altResult ? [{ name: altResult.name, ids: altMatch.trackIds }] : []),
@@ -1092,6 +1105,7 @@ export async function rewriteSetToStick(
 ): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
+  assertPlayableTree(original);
   const library = parseRekordboxPdb(original.slice(0));
   const existingName = existingStickPlaylistName(library.playlists, title);
   const candidates = library.playlists.filter(
@@ -1169,6 +1183,7 @@ export async function rewriteSetToStick(
   ];
   const stagedLibrary = await stagePlayerLibrary(location.dir, library, lists, now);
   const libraryCount = lists.reduce((sum, list) => sum + list.ids.length, 0);
+  assertPlayableTree(planned);
 
   const { backupName } = await commitStickPdb({
     root,
@@ -1293,6 +1308,7 @@ export async function deletePlaylistFromStick(
 ): Promise<StickPlaylistDeleteDone> {
   const location = await findStickDatabase(root);
   const original = await readBytes(location.file);
+  assertPlayableTree(original);
   const result = deletePlaylistFromPdb(original, { playlistId, kind });
   const stagedLibrary =
     kind === "playlist"

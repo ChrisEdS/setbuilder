@@ -5,7 +5,11 @@
  */
 
 import { isBrandPlaylistName, SIDECAR_DIR, SIDECAR_DIR_LEGACY } from "@/lib/brand";
-import { parseRekordboxPdb } from "@/lib/rekordbox-pdb";
+import {
+  inspectPlaylistTree,
+  parseRekordboxPdb,
+  type PlaylistTreeReport,
+} from "@/lib/rekordbox-pdb";
 import { getStickFile, isStickReadBusy, readBlobBuffer } from "@/lib/stick-busy";
 import {
   listLibraryAsides,
@@ -16,6 +20,7 @@ import {
 export type StickHealthVerdict =
   | "ready"
   | "needsRekordbox"
+  | "needsRestore"
   | "hiddenFolder"
   | "empty"
   | "broken"
@@ -46,6 +51,8 @@ export type StickHealth = {
   sidecar: boolean;
   /** OneLibrary was moved to SETBUILDER-Backup so Device Library players read export.pdb. */
   libraryAside: boolean;
+  /** Playlist tree is parseable and rekordbox-safe. */
+  tree: PlaylistTreeReport;
 };
 
 export type PdbSummary = {
@@ -83,6 +90,8 @@ export type StickHealthInput = {
   sidecar: boolean;
   libraryAside?: boolean;
 };
+
+const TREE_OK: PlaylistTreeReport = { ok: true, issues: [] };
 
 function brandPlaylistNames(names: string[]): string[] {
   return names.filter((name) => isBrandPlaylistName(name));
@@ -136,8 +145,12 @@ export function assessStick(input: StickHealthInput): StickHealth {
     synced,
   };
 
+  const tree =
+    input.pdb?.buffer && input.pdb.size > 0 ? inspectPlaylistTree(input.pdb.buffer) : TREE_OK;
+
   let verdict: StickHealthVerdict = "ready";
   if (!pdb.present || pdb.error) verdict = "broken";
+  else if (!tree.ok) verdict = "needsRestore";
   else if (pdb.playlists === 0) verdict = "empty";
   // A missing live library is not ready, even when a backup remains.
   // A library that is older than export.pdb still needs a write into that file.
@@ -157,11 +170,12 @@ export function assessStick(input: StickHealthInput): StickHealth {
     analysis: input.analysis,
     sidecar: input.sidecar,
     libraryAside: Boolean(input.libraryAside),
+    tree,
   };
 }
 
 /** The one button the strip shows. Everything else goes into the details fold. */
-export type StickAction = "prepare" | "eject" | "openRekordbox";
+export type StickAction = "prepare" | "eject" | "openRekordbox" | "restoreSnapshot";
 
 export type StickActionCaps = {
   /** We hold a writable directory handle, so a missing library can be restored. */
@@ -170,13 +184,15 @@ export type StickActionCaps = {
   canEject: boolean;
   /** rekordbox is installed on this machine. */
   canOpenRekordbox: boolean;
+  /** A complete, clean snapshot can be put back. */
+  canRestoreSnapshot?: boolean;
 };
 
 /**
  * One next step per verdict, pure and testable.
- * broken → rekordbox; needsRekordbox → prepare (or rekordbox when we only saw files);
- * hidden folder → rekordbox recreates PIONEER; ready → no primary (eject is secondary /
- * post-write footer only — never auto-lead with eject during normal use).
+ * broken → rekordbox; needsRestore → last clean snapshot; needsRekordbox → prepare
+ * (or rekordbox when we only saw files); hidden folder → rekordbox recreates PIONEER;
+ * ready → no primary (eject is secondary / post-write footer only).
  */
 export type StickActionOpts = {
   /** Import / read context: fix problems first; eject belongs after writing the set. */
@@ -195,6 +211,8 @@ export function primaryStickAction(
   switch (health.verdict) {
     case "broken":
       return rekordbox;
+    case "needsRestore":
+      return caps.canRestoreSnapshot ? "restoreSnapshot" : rekordbox;
     case "empty":
       return null;
     case "needsRekordbox":
@@ -261,12 +279,17 @@ export async function inspectStickFiles(
   const paths = files.map((file) => file.webkitRelativePath || file.name);
   const pdbFile = named(files, "export.pdb");
   const libraryFile = named(files, "exportLibrary.db");
-  const buffer = pdbFile && !known ? await readBlobBuffer(pdbFile) : null;
+  const buffer = pdbFile ? await readBlobBuffer(pdbFile) : null;
   return assessStick({
     pioneer: pioneerFromPaths(paths),
     pdb: pdbFile
       ? known
-        ? { size: pdbFile.size, lastModified: pdbFile.lastModified, summary: known }
+        ? {
+            buffer: buffer ?? undefined,
+            size: pdbFile.size,
+            lastModified: pdbFile.lastModified,
+            summary: known,
+          }
         : buffer
           ? { buffer, size: pdbFile.size, lastModified: pdbFile.lastModified }
           : null
@@ -334,13 +357,10 @@ export async function inspectStick(root: DirLike, known?: PdbSummary): Promise<S
     const pdbHandle = await file(rekordbox, "export.pdb");
     if (pdbHandle && !pdb) {
       const meta = await stat(pdbHandle);
+      const buffer = await readBlobBuffer(meta);
       pdb = known
-        ? { size: meta.size, lastModified: meta.lastModified, summary: known }
-        : {
-            buffer: await readBlobBuffer(meta),
-            size: meta.size,
-            lastModified: meta.lastModified,
-          };
+        ? { buffer, size: meta.size, lastModified: meta.lastModified, summary: known }
+        : { buffer, size: meta.size, lastModified: meta.lastModified };
     }
     const libHandle = await file(rekordbox, "exportLibrary.db");
     if (libHandle && !libraryDb) {

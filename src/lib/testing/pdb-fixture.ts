@@ -10,6 +10,8 @@ export type Options = {
   fillTree?: boolean;
   /** Same playlist id stored twice, plus one playlist with no entries. */
   duplicateTree?: boolean;
+  /** Numbered, empty, NUL, leftover and wild ids — the LE_BACKUP wreck pattern. */
+  wreckedTree?: boolean;
 };
 
 export const ARTIST_PAGE = 1;
@@ -54,7 +56,17 @@ export function fixture(options: Options = {}): ArrayBuffer {
   page(file, ALBUM_PAGE, 3, 0, [albumRow()]);
   page(file, KEY_PAGE, 5, 0, [keyRow()]);
   page(file, TRACK_PAGE, 0, 0, [trackRow(7, "Night Drive"), trackRow(8, "Morning Light")]);
-  const treeRows = options.duplicateTree
+  const treeRows = options.wreckedTree
+    ? [
+        treeRow(0, 0, 2, true, shortAscii("Sets")),
+        treeRow(2, 1, 3, false, utf16("Freitag")),
+        treeRow(0, 2, 71, false, shortAscii(" (1)")),
+        treeRow(0, 3, 103, false, shortAscii("Playlist")),
+        treeRow(0, 4, 51, false, utf16("SETBUILDER - Chri\0 le Beat")),
+        treeRow(0, 0, 3, false, shortAscii("Freitag")),
+        treeRow(0, 5, 1_752_459_119, false, shortAscii("USG")),
+      ]
+    : options.duplicateTree
     ? [
         treeRow(0, 0, 16, true, shortAscii("Sets")),
         treeRow(0, 0, 5, false, shortAscii("Leftover")),

@@ -441,6 +441,7 @@ const de = {
   "library.stickHealth.verdict.needsRekordboxFiles": "Noch nicht bereit: Stick braucht rekordbox, bevor der Player ihn liest.",
   "library.stickHealth.verdict.hiddenFolder": "Ordner heißt .PIONEER (versteckt) — viele Player finden ihn trotzdem.",
   "library.stickHealth.verdict.empty": "Noch nicht bereit: Auf dem Stick liegen noch keine Playlists.",
+  "library.stickHealth.verdict.needsRestore": "Nicht spielbar: Playlists auf dem Stick sind beschädigt. Letzten sauberen Stand zurücklegen.",
   "library.stickHealth.verdict.broken": "Keine lesbare rekordbox-Datenbank auf diesem Stick.",
   "library.stickHealth.verdict.incomplete": "Nur eine Datei gewählt — für den Player-Check den ganzen Stick wählen.",
   "library.stickHealth.verdict.ejected": "Ausgeworfen — Stick abziehen und in den Player stecken.",
@@ -458,6 +459,8 @@ const de = {
   "library.stickHealth.next.prepare": "„Für Player vorbereiten“ lässt die Player-Bibliothek auf dem Stick. Fehlt sie und liegt eine Sicherung in SETBUILDER-Backup, kommt sie zurück. Nichts wird gelöscht.",
   "library.stickHealth.next.openRekordbox":
     "Optional für 3000X, AZ und OPUS-QUAD: in rekordbox auswerfen, dann Erneut prüfen.",
+  "library.stickHealth.next.restoreSnapshot":
+    "Nächster Schritt: den letzten sauberen Stand zurücklegen. Danach nicht in rekordbox synchronisieren.",
   "library.stickHealth.meaning.ready":
     "Die Stick-Datenbank ist lesbar. CDJ-3000, XDJ-XZ und ältere Player zeigen deine Playlists. Vor dem Abziehen immer auswerfen.",
   "library.stickHealth.meaning.readySynced":
@@ -481,6 +484,8 @@ const de = {
     "Pioneer speichert die Bibliothek oft als versteckten Ordner .PIONEER. Viele CDJs finden ihn. Wenn der Player leer bleibt: Stick in rekordbox öffnen — rekordbox legt oft PIONEER ohne Punkt an.",
   "library.stickHealth.meaning.empty":
     "export.pdb ist da, enthält aber noch keine Playlists. So wird’s grün: zuerst ein Set mit „Auf Stick schreiben“ legen, dann erneut prüfen.",
+  "library.stickHealth.meaning.needsRestore":
+    "Die Playlists auf dem Stick sind beschädigt (leere Namen, nummerierte Listen, kaputte Zeichen). Nicht in rekordbox synchronisieren — das macht es schlimmer. „Auf letzten spielbaren Stand“ legt den letzten sauberen Stand zurück. Audiodateien bleiben.",
   "library.stickHealth.meaning.broken":
     "Keine lesbare export.pdb gefunden. Den ganzen Stick wählen (nicht nur einen Unterordner) oder in rekordbox neu exportieren.",
   "library.stickHealth.meaning.incomplete":
@@ -1004,6 +1009,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.verdict.needsRekordboxFiles": "Not ready yet: this stick needs rekordbox before a player can read it.",
   "library.stickHealth.verdict.hiddenFolder": "Folder is named .PIONEER (hidden) — many players still find it.",
   "library.stickHealth.verdict.empty": "Not ready yet: there are no playlists on the stick.",
+  "library.stickHealth.verdict.needsRestore": "Not safe for a player: playlists on this stick are damaged. Put back the last clean snapshot.",
   "library.stickHealth.verdict.broken": "No readable rekordbox database on this stick.",
   "library.stickHealth.verdict.incomplete": "Only one file picked — choose the whole stick for the player check.",
   "library.stickHealth.verdict.ejected": "Ejected — unplug the stick and put it in the player.",
@@ -1021,6 +1027,8 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.next.prepare": "“Prepare for player” leaves the player library on the stick. If it is missing and a backup is in SETBUILDER-Backup, it is put back. Nothing is deleted.",
   "library.stickHealth.next.openRekordbox":
     "Optional for 3000X, AZ and OPUS-QUAD: eject in rekordbox, then Check again.",
+  "library.stickHealth.next.restoreSnapshot":
+    "Next: put back the last clean snapshot. Do not sync in rekordbox after that.",
   "library.stickHealth.meaning.ready":
     "The stick database is readable. CDJ-3000, XDJ-XZ and older players will show your playlists. Always eject before you unplug.",
   "library.stickHealth.meaning.readySynced":
@@ -1044,6 +1052,8 @@ const en: Record<keyof typeof de, string> = {
     "Pioneer often stores the library as a hidden .PIONEER folder. Many CDJs find it. If the player stays empty: open the stick in rekordbox — it often creates PIONEER without the dot.",
   "library.stickHealth.meaning.empty":
     "export.pdb is there but has no playlists yet. To go green: write a set with “Write to stick” first, then check again.",
+  "library.stickHealth.meaning.needsRestore":
+    "Playlists on this stick are damaged (empty names, numbered lists, broken characters). Do not sync in rekordbox — that makes it worse. “Back to the last playable snapshot” puts the last clean pair back. Audio files stay.",
   "library.stickHealth.meaning.broken":
     "No readable export.pdb found. Choose the whole stick (not a subfolder) or re-export from rekordbox.",
   "library.stickHealth.meaning.incomplete":
