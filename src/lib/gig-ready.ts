@@ -29,7 +29,12 @@ export type GigReadyInput = {
   health?: { verdict: StickHealthVerdict } | null;
 };
 
-const PLAYER_BLOCK = new Set<StickHealthVerdict>(["broken", "empty", "needsRekordbox"]);
+const PLAYER_BLOCK = new Set<StickHealthVerdict>([
+  "broken",
+  "empty",
+  "needsRekordbox",
+  "needsRestore",
+]);
 const PLAYER_ACK = new Set<StickHealthVerdict>(["hiddenFolder", "incomplete"]);
 
 /** What still stands between this set and the gig, for one take-with-you action. */

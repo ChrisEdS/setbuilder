@@ -76,6 +76,7 @@ export function GigReadyDialog({
         broken: "builder.ready.player.broken",
         empty: "builder.ready.player.empty",
         needsRekordbox: "builder.ready.player.needsRekordbox",
+        needsRestore: "builder.ready.player.needsRestore",
         hiddenFolder: "builder.ready.player.hiddenFolder",
         incomplete: "builder.ready.player.incomplete",
       } as const;

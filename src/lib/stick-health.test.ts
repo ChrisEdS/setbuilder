@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assessStick,
+  gigStickStatus,
   inspectStick,
   primaryStickAction,
   secondaryStickActions,
+  stickWriteBlocked,
   type StickActionCaps,
 } from "./stick-health.ts";
 import type { DirLike, FileLike } from "./rekordbox-stick-write.ts";
 import { fixture } from "./testing/pdb-fixture.ts";
+import { inspectPlaylistTree, playlistNameIssues } from "./rekordbox-pdb.ts";
+import { readFileSync } from "node:fs";
 
 class MemoryFile implements FileLike {
   name: string;
@@ -203,6 +207,24 @@ test("a missing or empty database is broken", () => {
   );
 });
 
+test("the stick strip uses four gig verdicts", () => {
+  assert.equal(gigStickStatus({ verdict: "ready" }), "ready");
+  assert.equal(gigStickStatus({ verdict: "needsRekordbox" }), "rekordboxHasStick");
+  assert.equal(gigStickStatus({ verdict: "needsRestore" }), "notSafe");
+  assert.equal(gigStickStatus({ verdict: "broken" }), "notSafe");
+  assert.equal(gigStickStatus({ verdict: "ready" }, { rekordboxRunning: true }), "rekordboxHasStick");
+  assert.equal(gigStickStatus({ verdict: "ready" }, { ejected: true }), "ejected");
+});
+
+test("playlist writes wait for a playable tree and a closed rekordbox", () => {
+  assert.equal(stickWriteBlocked({ verdict: "ready" }), false);
+  assert.equal(stickWriteBlocked({ verdict: "needsRekordbox" }), true);
+  assert.equal(stickWriteBlocked({ verdict: "needsRestore" }), true);
+  assert.equal(stickWriteBlocked({ verdict: "ready" }, true), true);
+  assert.equal(stickWriteBlocked(null, true), true);
+  assert.equal(stickWriteBlocked(null), false);
+});
+
 const ALL: StickActionCaps = { canPrepare: true, canEject: true, canOpenRekordbox: true };
 const NONE: StickActionCaps = { canPrepare: false, canEject: false, canOpenRekordbox: false };
 
@@ -232,6 +254,11 @@ test("one primary action per verdict", () => {
   assert.equal(primaryStickAction(at("ready", true), ALL), null);
   assert.equal(primaryStickAction(at("needsRekordbox"), ALL), "prepare");
   assert.equal(primaryStickAction(at("broken"), ALL), "openRekordbox");
+  assert.equal(primaryStickAction(at("needsRestore"), ALL), "openRekordbox");
+  assert.equal(
+    primaryStickAction(at("needsRestore"), { ...ALL, canRestoreSnapshot: true }),
+    "restoreSnapshot",
+  );
   assert.equal(primaryStickAction(at("hiddenFolder"), ALL), "openRekordbox");
   assert.equal(primaryStickAction(at("hiddenFolder", true), ALL), "openRekordbox");
   assert.equal(primaryStickAction(at("empty"), ALL), null);
@@ -354,4 +381,59 @@ test("inspectStick reads PIONEER/rekordbox and flags a player library", async ()
   assert.equal(health.analysis, true);
   assert.equal(health.sidecar, true);
   assert.ok(health.pdb.playlists >= 1);
+});
+
+test("a wrecked playlist tree is never ready, even with a current player library", () => {
+  const buffer = fixture({ wreckedTree: true });
+  const health = assessStick({
+    pioneer: "PIONEER",
+    pdb: {
+      buffer,
+      size: buffer.byteLength,
+      lastModified: 1,
+    },
+    libraryDb: { size: 2_000_000, lastModified: 9 },
+    exportExt: true,
+    analysis: true,
+    sidecar: true,
+  });
+  assert.equal(health.verdict, "needsRestore");
+  assert.equal(health.tree.ok, false);
+  assert.ok(health.tree.issues.includes("placeholderName"));
+  assert.ok(health.tree.issues.includes("nulName"));
+  assert.ok(health.tree.issues.includes("wildId"));
+  assert.ok(health.tree.issues.includes("leftoverRow"));
+  assert.ok(health.tree.issues.includes("duplicateId"));
+});
+
+test("LE_BACKUP wreck samples fail the playlist-name checks", () => {
+  const wreck = JSON.parse(
+    readFileSync(new URL("./testing/le-backup-wreck-playlists.json", import.meta.url), "utf8"),
+  ) as { samples: Array<{ id: number; name: string }> };
+  assert.ok(wreck.samples.length > 0);
+  assert.ok(wreck.samples.every((sample) => playlistNameIssues(sample.name, sample.id).length > 0));
+});
+
+test("inspectPlaylistTree accepts a clean Pioneer-style fixture", () => {
+  assert.deepEqual(inspectPlaylistTree(fixture()), { ok: true, issues: [] });
+});
+
+test("inspectStick still flags a wrecked tree when a summary is already known", async () => {
+  const rekordbox = new MemoryDir("rekordbox");
+  rekordbox.putFile(
+    "export.pdb",
+    new MemoryFile("export.pdb", new Uint8Array(fixture({ wreckedTree: true })), 200),
+  );
+  rekordbox.putFile(
+    "exportLibrary.db",
+    new MemoryFile("exportLibrary.db", new Uint8Array(2_000_000), 400),
+  );
+  const pioneer = new MemoryDir("PIONEER");
+  pioneer.putDir("rekordbox", rekordbox);
+  const root = new MemoryDir("STICK");
+  root.putDir("PIONEER", pioneer);
+
+  const health = await inspectStick(root, { tracks: 2, playlists: 7, names: ["USG"] });
+  assert.equal(health.verdict, "needsRestore");
+  assert.equal(health.tree.ok, false);
 });

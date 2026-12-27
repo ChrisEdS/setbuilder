@@ -1197,3 +1197,24 @@ test("writeSetToStick appends extra tracks then writes the playlist", async () =
   const playlist = after.playlists.find((item) => item.name === done.playlistName);
   assert.deepEqual(playlist?.trackIds, [added.id]);
 });
+
+test("a wrecked playlist tree is left unchanged", async () => {
+  const wrecked = fixture({ wreckedTree: true });
+  const { root, db } = stick({}, wrecked);
+  const before = db.data.slice();
+  await assert.rejects(
+    writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 5, 9)),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.stickWrite.treeDamaged",
+  );
+  assert.deepEqual(db.data, before);
+  await assert.rejects(
+    rewriteSetToStick(root, tracks, "Freitag", new Date(2026, 9, 13, 18, 5, 10)),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.stickWrite.treeDamaged",
+  );
+  assert.deepEqual(db.data, before);
+  await assert.rejects(
+    deletePlaylistFromStick(root, 3, "playlist", new Date(2026, 9, 13, 18, 5, 11)),
+    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.stickWrite.treeDamaged",
+  );
+  assert.deepEqual(db.data, before);
+});

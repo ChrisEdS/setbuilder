@@ -96,6 +96,12 @@ test("a broken stick blocks writing and only warns on a booth sheet", () => {
   assert.equal(gigReadyBlocks(booth), false);
 });
 
+test("a damaged playlist tree blocks writing", () => {
+  const stick = ready({ action: "stick", health: { verdict: "needsRestore" } });
+  assert.equal(stick.find((item) => item.id === "player")?.severity, "block");
+  assert.equal(gigReadyBlocks(stick), true);
+});
+
 test("a hidden folder and a ready stick never block", () => {
   const hidden = ready({ action: "stick", health: { verdict: "hiddenFolder" } });
   const ok = ready({

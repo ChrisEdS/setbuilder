@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requestT } from "@/lib/i18n/server";
-import { findRekordboxApp, launchRekordbox } from "@/lib/open-rekordbox";
+import { findRekordboxApp, isRekordboxRunning, launchRekordbox } from "@/lib/open-rekordbox";
 
 function localRequest(request: Request): boolean {
   const host = request.headers.get("host") ?? "";
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: requestT(request)("api.setup.localOnly") }, { status: 403 });
   }
   const path = findRekordboxApp();
-  return NextResponse.json({ available: Boolean(path) });
+  return NextResponse.json({ available: Boolean(path), running: isRekordboxRunning() });
 }
 
 export async function POST(request: Request) {

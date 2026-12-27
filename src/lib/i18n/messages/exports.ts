@@ -95,6 +95,8 @@ const de = {
     "Dieser Eintrag ist in der Stick-Datenbank nicht eindeutig. Es wurde nichts verändert.",
   "exports.stickWrite.libraryUnwritable":
     "Die Player-Bibliothek auf dem Stick lässt sich nicht mit derselben Playlist schreiben. Es wurde nichts verändert.",
+  "exports.stickWrite.treeDamaged":
+    "Die Playlist-Struktur auf diesem Stick ist beschädigt. Es wurde nichts verändert. Tippe „Auf letzten spielbaren Stand“.",
   "exports.stickSync.fileMissing":
     "Die Datei {path} wurde lokal nicht gefunden. Es wurde nichts in die Stick-Datenbank geschrieben.",
   "exports.stickSync.noSpace":
@@ -189,6 +191,8 @@ const en: Record<keyof typeof de, string> = {
     "This entry is not unique in the stick database. Nothing was changed.",
   "exports.stickWrite.libraryUnwritable":
     "The player library on this stick cannot take the same playlist. Nothing was changed.",
+  "exports.stickWrite.treeDamaged":
+    "The playlist structure on this stick is damaged. Nothing was changed. Tap “Back to the last playable snapshot”.",
   "exports.stickSync.fileMissing":
     "The file {path} was not found locally. Nothing was written to the stick database.",
   "exports.stickSync.noSpace":
