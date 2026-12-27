@@ -563,7 +563,19 @@ export function StickHealthCard({
     ) : afterWrite && health.verdict === "ready" && !deferPrimaryAction ? (
       <p className="stick-strip-note is-write-done">{t("library.stickHealth.meaning.writeDone")}</p>
     ) : note ? (
-      <p className={"stick-strip-note" + (noteOk ? " is-ok" : " is-bad")}>{t(note)}</p>
+      <p
+        className={
+          "stick-strip-note is-callout" +
+          (repairedOk && health.verdict !== "ready" ? " is-bad" : noteOk ? " is-ok" : " is-bad")
+        }
+        role="status"
+      >
+        {t(
+          repairedOk && health.verdict !== "ready"
+            ? "library.stickHealth.fix.repairedUnsafe"
+            : note,
+        )}
+      </p>
     ) : rekordboxRunning && !open ? (
       <p className="stick-strip-next">{t("library.stickHealth.meaning.gig.rekordboxHasStick")}</p>
     ) : primary && !deferPrimaryAction && !open ? (

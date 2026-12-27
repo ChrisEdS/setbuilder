@@ -568,7 +568,9 @@ const de = {
   "library.stickHealth.fix.repair": "Stick reparieren",
   "library.stickHealth.fix.repairing": "Repariere Stick…",
   "library.stickHealth.fix.repaired":
-    "Reparatur fertig. Jetzt auswerfen — erst dann abziehen und in den Player.",
+    "Reparatur fertig. Nächster Schritt: Auswerfen — erst dann abziehen und in den Player.",
+  "library.stickHealth.fix.repairedUnsafe":
+    "Reparatur fertig. Der Stick ist noch nicht spielbar. Nicht in den Player — zuerst den Schritt unten.",
   "library.stickHealth.fix.repairFailed":
     "Reparatur fehlgeschlagen. In der Festplattendienstprogramm Erste Hilfe versuchen, dann hier erneut auswerfen.",
   "library.stickHealth.fix.restore": "OneLibrary zurücklegen",
@@ -1156,7 +1158,9 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.fix.repair": "Repair stick",
   "library.stickHealth.fix.repairing": "Repairing stick…",
   "library.stickHealth.fix.repaired":
-    "Repair done. Eject now — only then unplug and put it in the player.",
+    "Repair done. Next: Eject — only then unplug and put it in the player.",
+  "library.stickHealth.fix.repairedUnsafe":
+    "Repair done. The stick is still not safe. Do not put it in the player — do the step below.",
   "library.stickHealth.fix.repairFailed":
     "Repair failed. Try Disk Utility First Aid, then eject here again.",
   "library.stickHealth.fix.restore": "Put OneLibrary back",

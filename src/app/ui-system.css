@@ -7985,13 +7985,49 @@ dialog.stick-dialog .stick-if-wrong .btn.ghost {
   align-self: stretch;
 }
 
+.set-shell .stick-import-head.has-status > .stick-head-cluster {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  flex: 1 1 100% !important;
+  order: 2;
+  width: 100% !important;
+  min-width: 0 !important;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+
 .set-shell .stick-import-head .stick-head-cluster > .stick-strip-note {
+  order: 3;
   flex: 1 1 100%;
   width: 100%;
   margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-sm);
   line-height: 1.4;
+}
+
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout,
+dialog.stick-dialog .stick-strip-note.is-callout {
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--ui-warning);
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+  color: #fff !important;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-ok,
+dialog.stick-dialog .stick-strip-note.is-callout.is-ok {
+  border-left-color: #22c55e;
+  background: color-mix(in srgb, #22c55e 18%, transparent);
+}
+
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-bad,
+dialog.stick-dialog .stick-strip-note.is-callout.is-bad {
+  border-left-color: #f87171;
+  background: color-mix(in srgb, #f87171 18%, transparent);
 }
 
 .set-shell .stick-strip-explain {
