@@ -30,6 +30,7 @@ import {
   TREE_RESERVED,
   fixture,
 } from "./testing/pdb-fixture.ts";
+import { emptyPioneerPdb } from "./testing/empty-pioneer.ts";
 
 
 test("round trip: the new playlist reads back and every other byte stays", () => {
@@ -622,5 +623,32 @@ test("a playlist write does not leave garbled SETBUILDER names on an indexed Pio
   assert.ok(!names.some((name) => /SETyhris|1is le Beat|^BUI$|^Playlist$/.test(name)));
   rekordboxCanMoveLists(deleted.buffer);
   assert.ok(indexListed(deleted.buffer, TREE_INDEX).every((page) => page > 0));
+});
+
+test("a Pioneer skeleton can take a first track and playlist", () => {
+  const source = emptyPioneerPdb();
+  const added = addTracksToPdb(source, [
+    {
+      title: "Late Ride",
+      artist: "Ada",
+      album: "Floor",
+      key: "8A",
+      bpm: "126",
+      durationMs: 190_000,
+      comment: "",
+      filePath: "/Contents/Ada/Floor/Late Ride.mp3",
+      filename: "Late Ride.mp3",
+    },
+  ]);
+  const afterTracks = parseRekordboxPdb(added.buffer.slice(0));
+  assert.equal(afterTracks.tracks.length, 1);
+  assert.equal(afterTracks.tracks[0]?.title, "Late Ride");
+  const trackId = added.tracks[0]?.id;
+  assert.ok(trackId);
+  const playlist = addPlaylistToPdb(added.buffer, { name: "SETBUILDER - Empty stick", trackIds: [trackId] });
+  const after = parseRekordboxPdb(playlist.buffer.slice(0));
+  assert.equal(after.playlists.length, 1);
+  assert.equal(after.playlists[0]?.name, "SETBUILDER - Empty stick");
+  assert.deepEqual(after.playlists[0]?.trackIds, [trackId]);
 });
 

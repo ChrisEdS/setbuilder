@@ -611,7 +611,7 @@ export function RekordboxStick({
     setLabel(read.label);
     publishSets(read.sets);
     onIndexedRef.current?.(stickLibraryRows(read.library, read.sets));
-    if (!read.sets.length) setError({ kind: "noSets" });
+    if (!read.sets.length && read.library.length) setError({ kind: "noSets" });
     else setError(null);
     // Health is extra USB stats (backup folder, player library). The catalog
     // is already usable — do not keep Reading on this pass.
@@ -823,7 +823,7 @@ export function RekordboxStick({
         setHadStickThisSession(true);
         publishSets(read.sets);
         onIndexed(stickLibraryRows(read.library, read.sets));
-        if (!read.sets.length) setError({ kind: "noSets" });
+        if (!read.sets.length && read.library.length) setError({ kind: "noSets" });
         else setError(null);
         try {
           const next = await inspectStickFiles(

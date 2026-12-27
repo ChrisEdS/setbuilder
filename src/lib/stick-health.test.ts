@@ -10,6 +10,7 @@ import {
   type StickActionCaps,
 } from "./stick-health.ts";
 import type { DirLike, FileLike } from "./rekordbox-stick-write.ts";
+import { emptyPioneerPdb } from "./testing/empty-pioneer.ts";
 import { fixture } from "./testing/pdb-fixture.ts";
 import { inspectPlaylistTree, playlistNameIssues } from "./rekordbox-pdb.ts";
 import { readFileSync } from "node:fs";
@@ -86,6 +87,23 @@ test("a stick with only export.pdb is ready for players that read that file", ()
   assert.ok(health.pdb.tracks >= 2);
   assert.ok(health.pdb.playlists >= 1);
   assert.equal(health.libraryDb.present, false);
+});
+
+test("a Pioneer skeleton with no tracks is empty, not broken", () => {
+  const pdb = emptyPioneerPdb();
+  const health = assessStick({
+    pioneer: "PIONEER",
+    pdb: { buffer: pdb, size: pdb.byteLength },
+    libraryDb: null,
+    exportExt: true,
+    analysis: true,
+    sidecar: false,
+  });
+  assert.equal(health.verdict, "empty");
+  assert.equal(health.pdb.error, null);
+  assert.equal(health.pdb.tracks, 0);
+  assert.equal(health.pdb.playlists, 0);
+  assert.equal(stickWriteBlocked(health), false);
 });
 
 test("exportLibrary.db without a known age still needs rekordbox", () => {

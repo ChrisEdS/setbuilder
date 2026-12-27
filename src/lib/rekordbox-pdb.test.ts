@@ -7,6 +7,7 @@ import {
   rekordboxStars,
   rekordboxStarsFromAttribute,
 } from "./rekordbox-pdb.ts";
+import { emptyPioneerPdb } from "./testing/empty-pioneer.ts";
 
 const PAGE = 4096;
 
@@ -64,6 +65,12 @@ test("star ratings accept the 0–5 byte and the 51-step XML scale", () => {
 
 test("rejects a file that is not a rekordbox database", () => {
   assert.throws(() => parseRekordboxPdb(new ArrayBuffer(32)), /export\.pdb/);
+});
+
+test("a Pioneer skeleton with no rows is an empty library", () => {
+  const library = parseRekordboxPdb(emptyPioneerPdb());
+  assert.equal(library.tracks.length, 0);
+  assert.equal(library.playlists.length, 0);
 });
 
 test("keeps the folder-linked playlist when the same id is repeated", () => {
