@@ -207,11 +207,16 @@ test("a missing or empty database is broken", () => {
   );
 });
 
-test("the stick strip uses four gig verdicts", () => {
+test("the stick strip uses gig verdicts a DJ can act on", () => {
   assert.equal(gigStickStatus({ verdict: "ready" }), "ready");
-  assert.equal(gigStickStatus({ verdict: "needsRekordbox" }), "rekordboxHasStick");
+  assert.equal(gigStickStatus({ verdict: "needsRekordbox" }), "needsRekordbox");
+  assert.equal(
+    gigStickStatus({ verdict: "needsRekordbox" }, { rekordboxRunning: true }),
+    "rekordboxHasStick",
+  );
   assert.equal(gigStickStatus({ verdict: "needsRestore" }), "notSafe");
   assert.equal(gigStickStatus({ verdict: "broken" }), "notSafe");
+  assert.equal(gigStickStatus({ verdict: "empty" }), "empty");
   assert.equal(gigStickStatus({ verdict: "ready" }, { rekordboxRunning: true }), "rekordboxHasStick");
   assert.equal(gigStickStatus({ verdict: "ready" }, { ejected: true }), "ejected");
 });
@@ -254,7 +259,7 @@ test("one primary action per verdict", () => {
   assert.equal(primaryStickAction(at("ready", true), ALL), null);
   assert.equal(primaryStickAction(at("needsRekordbox"), ALL), "prepare");
   assert.equal(primaryStickAction(at("broken"), ALL), "openRekordbox");
-  assert.equal(primaryStickAction(at("needsRestore"), ALL), "openRekordbox");
+  assert.equal(primaryStickAction(at("needsRestore"), ALL), null);
   assert.equal(
     primaryStickAction(at("needsRestore"), { ...ALL, canRestoreSnapshot: true }),
     "restoreSnapshot",
@@ -314,6 +319,13 @@ test("secondary actions never repeat the primary and only restore when a backup 
     ["eject", "openRekordbox"],
   );
   assert.deepEqual(secondaryStickActions({ verdict: "empty", libraryAside: false }, { ...NONE, canRestore: false }), []);
+  assert.deepEqual(
+    secondaryStickActions(
+      { verdict: "needsRestore", libraryAside: true },
+      { ...ALL, canRestore: true, canRestoreSnapshot: true },
+    ),
+    ["eject"],
+  );
 });
 
 test("inspectStick still reports a locked player library instead of treating it as missing", async () => {

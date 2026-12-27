@@ -287,15 +287,25 @@ async function describe(id: string, dir: DirLike): Promise<StickSnapshotInfo | n
 
 export async function listStickSnapshots(root: DirLike): Promise<StickSnapshotInfo[]> {
   const byId = new Map<string, StickSnapshotInfo>();
+  const jobs: Array<Promise<void>> = [];
   for (const parent of await snapshotParents(root)) {
     for (const name of await entryNames(parent)) {
       if (!SNAPSHOT_ID_RE.test(name) || byId.has(name)) continue;
-      const dir = await child(parent, name);
-      if (!dir) continue;
-      const info = await describe(name, dir);
-      if (info) byId.set(name, info);
+      jobs.push(
+        (async () => {
+          const dir = await child(parent, name);
+          if (!dir) return;
+          try {
+            const info = await describe(name, dir);
+            if (info) byId.set(name, info);
+          } catch {
+            /* one bad folder must not hide the rest */
+          }
+        })(),
+      );
     }
   }
+  await Promise.all(jobs);
   return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 

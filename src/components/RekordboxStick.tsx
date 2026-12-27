@@ -48,7 +48,12 @@ import {
   type DirLike,
   type StickPrepareReporter,
 } from "@/lib/rekordbox-stick-write";
-import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
+import {
+  listStickSnapshots,
+  restoreStickSnapshot,
+  syncStickSnapshots,
+  type StickSnapshotInfo,
+} from "@/lib/stick-snapshot";
 import {
   clearSavedVolumeName,
   desktopVolumeName,
@@ -450,6 +455,7 @@ export function RekordboxStick({
   const [error, setError] = useState<StickError | null>(null);
   const [health, setHealth] = useState<StickHealth | null>(null);
   const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const snapGen = useRef(0);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthRoot, setHealthRoot] = useState<DirLike | null>(null);
@@ -509,6 +515,27 @@ export function RekordboxStick({
     setCheckingHealth(false);
     setPhase("idle");
     setLoadingName(null);
+    setSnapshotsLoading(false);
+  }
+
+  function pullSnapshots(handle: DirLike, gen: number, playerReady: boolean) {
+    setSnapshotsLoading(true);
+    void listStickSnapshots(handle)
+      .then((list) => {
+        if (gen !== snapGen.current) return;
+        setSnapshots(list);
+        setSnapshotsLoading(false);
+      })
+      .catch(() => {
+        if (gen !== snapGen.current) return;
+        setSnapshots([]);
+        setSnapshotsLoading(false);
+      });
+    void syncStickSnapshots(handle, playerReady)
+      .then((list) => {
+        if (gen === snapGen.current) setSnapshots(list);
+      })
+      .catch(() => undefined);
   }
 
   async function refreshHealth(source: { handle?: DirLike | null; files?: File[] | null } = {}) {
@@ -549,13 +576,7 @@ export function RekordboxStick({
           }
         }
         setHealth(next);
-        void syncStickSnapshots(handle, next.verdict === "ready")
-          .then((list) => {
-            if (gen === snapGen.current) setSnapshots(list);
-          })
-          .catch(() => {
-            if (gen === snapGen.current) setSnapshots([]);
-          });
+        pullSnapshots(handle, gen, next.verdict === "ready");
         return;
       }
       setSnapshots([]);
@@ -594,9 +615,19 @@ export function RekordboxStick({
     else setError(null);
     // Health is extra USB stats (backup folder, player library). The catalog
     // is already usable — do not keep Reading on this pass.
+    const snap = ++snapGen.current;
+    pullSnapshots(handle, snap, false);
     void inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)).then(
       (next) => {
-        if (token === loadGen.current) setHealth(next);
+        if (token !== loadGen.current) return;
+        setHealth(next);
+        if (next.verdict === "ready") {
+          void syncStickSnapshots(handle, true)
+            .then((list) => {
+              if (snap === snapGen.current) setSnapshots(list);
+            })
+            .catch(() => undefined);
+        }
       },
       (error: unknown) => {
         if (token === loadGen.current && !isStickReadBusy(error)) setHealth(null);
@@ -1096,14 +1127,15 @@ export function RekordboxStick({
   // disconnected (only Choose stick / export.pdb), so beatgrids never loaded.
   const volumeChooser =
     volumes && volumes.length >= 1 ? (
-      <>
-      {volumes.length > 1 && !(label && health) ? (
+      <section className="stick-volume-block" aria-label={t("library.stick.volumesAria")}>
+      {volumes.length > 1 && !health && !label ? (
         <p className="stick-volume-hint">{t("library.stick.volumeConnectHint")}</p>
+      ) : volumes.length > 1 ? (
+        <p className="stick-volume-block-label">{t("library.stick.volumesAria")}</p>
       ) : null}
       <ul
         className="stick-volume-list"
         ref={volumeListRef}
-        aria-label={t("library.stick.volumesAria")}
       >
         {volumes.map((volume) => {
           const current = stickName === volume.name && Boolean(label);
@@ -1153,7 +1185,7 @@ export function RekordboxStick({
           );
         })}
       </ul>
-      </>
+      </section>
     ) : null;
 
   return (
@@ -1162,30 +1194,26 @@ export function RekordboxStick({
         className="library-source-pane stick-import-pane builder-card"
         role="tabpanel"
       >
-        <div
-          className={
-            "library-browser-head stick-import-head" +
-            (health ? " has-status" : "") +
-            (live ? " has-live" : "")
-          }
-        >
+        <div className="library-browser-head stick-import-head">
           <h3 className="library-browser-title">
             <span className="library-browser-heading">
               {t("library.stick.title")}
               {stickName ? <span className="stick-volume-name">{stickName}</span> : null}
             </span>
           </h3>
-          {live ? (
-            <p className="stick-head-live" role="status">
-              <span className="stick-strip-dot" aria-hidden="true" />
-              <span className="stick-head-live-text">
-                {live.text}
-                <span className="stick-head-live-hint">{live.hint}</span>
-              </span>
-            </p>
-          ) : null}
-          {health ? (
-            <StickHealthCard
+          <div className="stick-actions">{chooseActions}</div>
+        </div>
+        {live ? (
+          <p className="stick-head-live" role="status">
+            <span className="stick-strip-dot" aria-hidden="true" />
+            <span className="stick-head-live-text">
+              {live.text}
+              <span className="stick-head-live-hint">{live.hint}</span>
+            </span>
+          </p>
+        ) : null}
+        {health ? (
+          <StickHealthCard
               placement="header"
               health={health}
               checking={checkingHealth}
@@ -1225,6 +1253,7 @@ export function RekordboxStick({
                   : undefined
               }
               snapshots={snapshots}
+              snapshotsLoading={snapshotsLoading}
               onRestoreSnapshot={
                 healthRoot
                   ? async (id: string) => {
@@ -1253,13 +1282,9 @@ export function RekordboxStick({
                     }
                   : undefined
               }
-              trailing={chooseActions}
             />
-          ) : (
-            <div className="stick-actions">{chooseActions}</div>
-          )}
-          {volumeChooser}
-        </div>
+        ) : null}
+        {volumeChooser}
         {stickShowErrorNotice({
           live: Boolean(live),
           hasHealth: Boolean(health),
