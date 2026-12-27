@@ -183,8 +183,8 @@ export function stickWriteBlocked(
   return health?.verdict === "needsRekordbox" || health?.verdict === "needsRestore";
 }
 
-/** The four words a DJ needs on the stick strip. Internals stay behind Details. */
-export type GigStickStatus = "ready" | "notSafe" | "rekordboxHasStick" | "ejected";
+/** The words a DJ needs on the stick strip. Internals stay behind Details. */
+export type GigStickStatus = "ready" | "notSafe" | "rekordboxHasStick" | "ejected" | "empty";
 
 export function gigStickStatus(
   health: Pick<StickHealth, "verdict">,
@@ -197,6 +197,8 @@ export function gigStickStatus(
       return "ready";
     case "needsRekordbox":
       return "rekordboxHasStick";
+    case "empty":
+      return "empty";
     default:
       return "notSafe";
   }
@@ -240,7 +242,8 @@ export function primaryStickAction(
     case "broken":
       return rekordbox;
     case "needsRestore":
-      return caps.canRestoreSnapshot ? "restoreSnapshot" : rekordbox;
+      // rekordbox sync makes a wrecked tree worse. Restore or wait — never "open rekordbox".
+      return caps.canRestoreSnapshot ? "restoreSnapshot" : null;
     case "empty":
       return null;
     case "needsRekordbox":
@@ -268,8 +271,11 @@ export function secondaryStickActions(
   const primary = primaryStickAction(health, caps, opts);
   const list: Array<StickAction | "restore"> = [];
   if (caps.canEject && primary !== "eject") list.push("eject");
-  if (caps.canOpenRekordbox && primary !== "openRekordbox") list.push("openRekordbox");
-  if (caps.canRestore && health.libraryAside) list.push("restore");
+  // A wrecked tree must not offer rekordbox or OneLibrary-aside as the way out.
+  if (health.verdict !== "needsRestore") {
+    if (caps.canOpenRekordbox && primary !== "openRekordbox") list.push("openRekordbox");
+    if (caps.canRestore && health.libraryAside) list.push("restore");
+  }
   return list;
 }
 

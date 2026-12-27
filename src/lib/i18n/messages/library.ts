@@ -436,6 +436,7 @@ const de = {
   "library.stickSnapshot.kind.damaged": "Beschädigt — nicht spielbar",
   "library.stickHealth.verdict.gig.ready": "Bereit.",
   "library.stickHealth.verdict.gig.notSafe": "Nicht spielbar.",
+  "library.stickHealth.verdict.gig.empty": "Leer.",
   "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox hat den Stick.",
   "library.stickHealth.verdict.gig.ejected": "Ausgeworfen.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
@@ -472,6 +473,8 @@ const de = {
     "Optional für 3000X, AZ und OPUS-QUAD: in rekordbox auswerfen, dann Erneut prüfen.",
   "library.stickHealth.next.restoreSnapshot":
     "Nächster Schritt: den letzten sauberen Stand zurücklegen. Danach nicht in rekordbox synchronisieren.",
+  "library.stickHealth.next.empty":
+    "Nächster Schritt: ein Set mit „Auf Stick schreiben“ legen, dann erneut prüfen.",
   "library.stickHealth.meaning.ready":
     "Die Stick-Datenbank ist lesbar. CDJ-3000, XDJ-XZ und ältere Player zeigen deine Playlists. Vor dem Abziehen immer auswerfen.",
   "library.stickHealth.meaning.readySynced":
@@ -497,6 +500,10 @@ const de = {
     "export.pdb ist da, enthält aber noch keine Playlists. So wird’s grün: zuerst ein Set mit „Auf Stick schreiben“ legen, dann erneut prüfen.",
   "library.stickHealth.meaning.needsRestore":
     "Die Playlists auf dem Stick sind beschädigt (leere Namen, nummerierte Listen, kaputte Zeichen). Nicht in rekordbox synchronisieren — das macht es schlimmer. „Auf letzten spielbaren Stand“ legt den letzten sauberen Stand zurück. Audiodateien bleiben.",
+  "library.stickHealth.meaning.needsRestoreLooking":
+    "Die Playlists auf dem Stick sind beschädigt. Suche den letzten sauberen Stand zum Zurücklegen… Nicht in rekordbox synchronisieren.",
+  "library.stickHealth.meaning.needsRestoreNoSnapshot":
+    "Die Playlists auf dem Stick sind beschädigt. Es liegt kein sauberer Stand zum Zurücklegen. „Erneut prüfen“ — nicht in rekordbox synchronisieren.",
   "library.stickHealth.meaning.broken":
     "Keine lesbare export.pdb gefunden. Den ganzen Stick wählen (nicht nur einen Unterordner) oder in rekordbox neu exportieren.",
   "library.stickHealth.meaning.incomplete":
@@ -526,6 +533,8 @@ const de = {
   "library.stickHealth.fact.dbOk": "export.pdb · {tracks} Tracks · {playlists} Playlists",
   "library.stickHealth.fact.dbEmpty": "export.pdb · {tracks} Tracks · keine Playlists",
   "library.stickHealth.fact.dbFail": "export.pdb fehlt oder ist unlesbar",
+  "library.stickHealth.fact.tree": "Playlists",
+  "library.stickHealth.fact.treeFail": "beschädigt — letzten sauberen Stand zurücklegen",
   "library.stickHealth.fact.library": "Player-Bibliothek",
   "library.stickHealth.fact.libraryNone": "keine Player-Bibliothek auf dem Stick",
   "library.stickHealth.fact.librarySynced": "Player-Bibliothek aktuell",
@@ -1015,6 +1024,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickSnapshot.kind.damaged": "Damaged — not playable",
   "library.stickHealth.verdict.gig.ready": "Ready.",
   "library.stickHealth.verdict.gig.notSafe": "Not safe.",
+  "library.stickHealth.verdict.gig.empty": "Empty.",
   "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox has the stick.",
   "library.stickHealth.verdict.gig.ejected": "Ejected.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
@@ -1051,6 +1061,8 @@ const en: Record<keyof typeof de, string> = {
     "Optional for 3000X, AZ and OPUS-QUAD: eject in rekordbox, then Check again.",
   "library.stickHealth.next.restoreSnapshot":
     "Next: put back the last clean snapshot. Do not sync in rekordbox after that.",
+  "library.stickHealth.next.empty":
+    "Next: write a set with “Write to stick”, then check again.",
   "library.stickHealth.meaning.ready":
     "The stick database is readable. CDJ-3000, XDJ-XZ and older players will show your playlists. Always eject before you unplug.",
   "library.stickHealth.meaning.readySynced":
@@ -1076,6 +1088,10 @@ const en: Record<keyof typeof de, string> = {
     "export.pdb is there but has no playlists yet. To go green: write a set with “Write to stick” first, then check again.",
   "library.stickHealth.meaning.needsRestore":
     "Playlists on this stick are damaged (empty names, numbered lists, broken characters). Do not sync in rekordbox — that makes it worse. “Back to the last playable snapshot” puts the last clean pair back. Audio files stay.",
+  "library.stickHealth.meaning.needsRestoreLooking":
+    "Playlists on this stick are damaged. Looking for the last clean snapshot to put back… Do not sync in rekordbox.",
+  "library.stickHealth.meaning.needsRestoreNoSnapshot":
+    "Playlists on this stick are damaged. No clean snapshot is listed. Tap “Check again” — do not sync in rekordbox.",
   "library.stickHealth.meaning.broken":
     "No readable export.pdb found. Choose the whole stick (not a subfolder) or re-export from rekordbox.",
   "library.stickHealth.meaning.incomplete":
@@ -1105,6 +1121,8 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.fact.dbOk": "export.pdb · {tracks} tracks · {playlists} playlists",
   "library.stickHealth.fact.dbEmpty": "export.pdb · {tracks} tracks · no playlists",
   "library.stickHealth.fact.dbFail": "export.pdb missing or unreadable",
+  "library.stickHealth.fact.tree": "Playlists",
+  "library.stickHealth.fact.treeFail": "damaged — put back the last clean snapshot",
   "library.stickHealth.fact.library": "Player library",
   "library.stickHealth.fact.libraryNone": "no player library on the stick",
   "library.stickHealth.fact.librarySynced": "player library is current",

@@ -28,6 +28,8 @@ function gigVerdictKey(status: GigStickStatus): MessageKey {
       return "library.stickHealth.verdict.gig.ready";
     case "notSafe":
       return "library.stickHealth.verdict.gig.notSafe";
+    case "empty":
+      return "library.stickHealth.verdict.gig.empty";
     case "rekordboxHasStick":
       return "library.stickHealth.verdict.gig.rekordboxHasStick";
     case "ejected":
@@ -59,7 +61,11 @@ function detailVerdictKey(health: StickHealth, canPrepare: boolean): MessageKey 
   }
 }
 
-function meaningKey(health: StickHealth, canPrepare: boolean): MessageKey {
+function meaningKey(
+  health: StickHealth,
+  canPrepare: boolean,
+  restore: "ready" | "looking" | "none",
+): MessageKey {
   switch (health.verdict) {
     case "ready":
       if (health.libraryAside) {
@@ -74,7 +80,11 @@ function meaningKey(health: StickHealth, canPrepare: boolean): MessageKey {
         ? "library.stickHealth.meaning.needsRekordbox"
         : "library.stickHealth.meaning.needsRekordboxFiles";
     case "needsRestore":
-      return "library.stickHealth.meaning.needsRestore";
+      return restore === "ready"
+        ? "library.stickHealth.meaning.needsRestore"
+        : restore === "looking"
+          ? "library.stickHealth.meaning.needsRestoreLooking"
+          : "library.stickHealth.meaning.needsRestoreNoSnapshot";
     case "hiddenFolder":
       return "library.stickHealth.meaning.hiddenFolder";
     case "empty":
@@ -146,9 +156,17 @@ function facts(health: StickHealth, t: Translate): Fact[] {
   const list: Fact[] = [folderFact(health, t)];
 
   const dbOk = health.pdb.present && !health.pdb.error;
+  if (!health.tree.ok) {
+    list.push({
+      id: "tree",
+      tone: "bad",
+      label: t("library.stickHealth.fact.tree"),
+      value: t("library.stickHealth.fact.treeFail"),
+    });
+  }
   list.push({
     id: "db",
-    tone: !dbOk ? "bad" : health.pdb.playlists === 0 ? "warn" : "ok",
+    tone: !dbOk ? "bad" : !health.tree.ok ? "warn" : health.pdb.playlists === 0 ? "warn" : "ok",
     label: t("library.stickHealth.fact.db"),
     value: !dbOk
       ? t("library.stickHealth.fact.dbFail")
@@ -220,6 +238,7 @@ export function StickHealthCard({
   onRepair,
   snapshots,
   onRestoreSnapshot,
+  snapshotsLoading,
   canFix,
   deprioritizeEject,
   /** After a successful stick write: lead with eject, not the generic ready line. */
@@ -246,6 +265,8 @@ export function StickHealthCard({
   snapshots?: StickSnapshotInfo[];
   /** Puts one snapshot back. The id comes from the list or the latest playable stand. */
   onRestoreSnapshot?: (id: string) => void | Promise<void>;
+  /** Snapshot folders are still being read — do not claim there is no restore yet. */
+  snapshotsLoading?: boolean;
   /** We hold the whole stick, not just a file list — prepare and restore can write. */
   canFix?: boolean;
   /** Stick-Status after import: eject stays available but not as the main action. */
@@ -316,12 +337,15 @@ export function StickHealthCard({
       ejectFailed ||
       health.verdict === "broken" ||
       health.verdict === "needsRestore" ||
+      health.verdict === "empty" ||
       health.verdict === "incomplete");
   // After write or repair the copy says “eject now” — that CTA must be visible.
   const repairedOk = noteOk && note === "library.stickHealth.fix.repaired";
   const leadWithEject =
     caps.canEject && health.verdict === "ready" && (afterWrite || repairedOk);
   const waitingRecheck = note === "library.stickHealth.prepare.opened";
+  const restore =
+    playableId ? ("ready" as const) : snapshotsLoading ? ("looking" as const) : ("none" as const);
   const gig = gigStickStatus(health, { ejected, rekordboxRunning });
   const primary = ejected || waitingRecheck || rekordboxRunning
     ? null
@@ -381,7 +405,7 @@ export function StickHealthCard({
       ? "ok"
       : gig === "ejected"
         ? "mute"
-        : gig === "rekordboxHasStick"
+        : gig === "rekordboxHasStick" || gig === "empty"
           ? "warn"
           : "bad";
 
@@ -544,6 +568,8 @@ export function StickHealthCard({
       <p className="stick-strip-next">{t("library.stickHealth.meaning.gig.rekordboxHasStick")}</p>
     ) : primary && !deferPrimaryAction && !open ? (
       <p className="stick-strip-next">{t(nextKey(primary))}</p>
+    ) : gig === "empty" && !deferPrimaryAction && !open ? (
+      <p className="stick-strip-next">{t("library.stickHealth.next.empty")}</p>
     ) : null;
   const headerSheet = placement === "header";
   const details = open && !busy ? (
@@ -564,7 +590,7 @@ export function StickHealthCard({
               </li>
             </ul>
           ) : (
-            <p className="stick-strip-meaning">{t(meaningKey(health, caps.canPrepare))}</p>
+            <p className="stick-strip-meaning">{t(meaningKey(health, caps.canPrepare, restore))}</p>
           )}
           <dl className="stick-strip-facts">
             {facts(health, t).map((fact) => (
