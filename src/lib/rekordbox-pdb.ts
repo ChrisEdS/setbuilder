@@ -121,14 +121,6 @@ export function parseRekordboxPdb(buffer: ArrayBuffer): PdbLibrary {
     ...assembleHistory(history, historyEntries),
   ];
 
-  if (!tracks.length && !playlists.length) {
-    throw new LocalizedError(
-      "exports.pdb.empty",
-      undefined,
-      "export.pdb gelesen, aber ohne Tracks oder Playlists.",
-    );
-  }
-
   return { tracks, playlists };
 }
 
