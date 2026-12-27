@@ -5,7 +5,12 @@ import { StickHealthCard } from "@/components/StickHealthCard";
 import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
 import { inspectStick, stickWriteBlocked, type StickHealth } from "@/lib/stick-health";
-import { restoreStickSnapshot, syncStickSnapshots, type StickSnapshotInfo } from "@/lib/stick-snapshot";
+import {
+  listStickSnapshots,
+  restoreStickSnapshot,
+  syncStickSnapshots,
+  type StickSnapshotInfo,
+} from "@/lib/stick-snapshot";
 import {
   latestBackupName,
   planStickWrite,
@@ -109,6 +114,7 @@ export function StickWriteDialog({
   const [ejectFailed, setEjectFailed] = useState(false);
   const [backupName, setBackupName] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const [syncPlan, setSyncPlan] = useState<StickSyncPlan | null>(null);
   const [rekordboxRunning, setRekordboxRunning] = useState(false);
   const snapGen = useRef(0);
@@ -138,13 +144,23 @@ export function StickWriteDialog({
       const next = await inspectStick(handle);
       if (gen !== snapGen.current) return;
       setHealth(next);
+      setSnapshotsLoading(true);
+      void listStickSnapshots(handle)
+        .then((list) => {
+          if (gen !== snapGen.current) return;
+          setSnapshots(list);
+          setSnapshotsLoading(false);
+        })
+        .catch(() => {
+          if (gen !== snapGen.current) return;
+          setSnapshots([]);
+          setSnapshotsLoading(false);
+        });
       void syncStickSnapshots(handle, next.verdict === "ready")
         .then((list) => {
           if (gen === snapGen.current) setSnapshots(list);
         })
-        .catch(() => {
-          if (gen === snapGen.current) setSnapshots([]);
-        });
+        .catch(() => undefined);
     } catch {
       if (gen === snapGen.current) setHealth(null);
     } finally {
@@ -396,6 +412,7 @@ export function StickWriteDialog({
     },
     onEject: ejectStick,
     snapshots,
+    snapshotsLoading,
     onRestoreSnapshot: async (id: string) => {
       if (!root.current) throw new Error("folder");
       if (!(await stickPermission(root.current, "readwrite", true))) throw new Error("perm");
