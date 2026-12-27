@@ -184,7 +184,13 @@ export function stickWriteBlocked(
 }
 
 /** The words a DJ needs on the stick strip. Internals stay behind Details. */
-export type GigStickStatus = "ready" | "notSafe" | "rekordboxHasStick" | "ejected" | "empty";
+export type GigStickStatus =
+  | "ready"
+  | "notSafe"
+  | "rekordboxHasStick"
+  | "ejected"
+  | "empty"
+  | "needsRekordbox";
 
 export function gigStickStatus(
   health: Pick<StickHealth, "verdict">,
@@ -196,7 +202,7 @@ export function gigStickStatus(
     case "ready":
       return "ready";
     case "needsRekordbox":
-      return "rekordboxHasStick";
+      return "needsRekordbox";
     case "empty":
       return "empty";
     default:

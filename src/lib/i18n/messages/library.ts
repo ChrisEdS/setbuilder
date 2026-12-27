@@ -438,6 +438,7 @@ const de = {
   "library.stickHealth.verdict.gig.notSafe": "Nicht spielbar.",
   "library.stickHealth.verdict.gig.empty": "Leer.",
   "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox hat den Stick.",
+  "library.stickHealth.verdict.gig.needsRekordbox": "Player-Bibliothek älter.",
   "library.stickHealth.verdict.gig.ejected": "Ausgeworfen.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
     "In rekordbox auswerfen oder rekordbox schließen, dann hier erneut prüfen.",
@@ -1028,6 +1029,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.verdict.gig.notSafe": "Not safe.",
   "library.stickHealth.verdict.gig.empty": "Empty.",
   "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox has the stick.",
+  "library.stickHealth.verdict.gig.needsRekordbox": "Player library older.",
   "library.stickHealth.verdict.gig.ejected": "Ejected.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
     "Eject the stick in rekordbox or quit rekordbox, then check again here.",

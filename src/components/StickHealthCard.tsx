@@ -32,6 +32,8 @@ function gigVerdictKey(status: GigStickStatus): MessageKey {
       return "library.stickHealth.verdict.gig.empty";
     case "rekordboxHasStick":
       return "library.stickHealth.verdict.gig.rekordboxHasStick";
+    case "needsRekordbox":
+      return "library.stickHealth.verdict.gig.needsRekordbox";
     case "ejected":
       return "library.stickHealth.verdict.gig.ejected";
   }
@@ -405,7 +407,7 @@ export function StickHealthCard({
       ? "ok"
       : gig === "ejected"
         ? "mute"
-        : gig === "rekordboxHasStick" || gig === "empty"
+        : gig === "rekordboxHasStick" || gig === "empty" || gig === "needsRekordbox"
           ? "warn"
           : "bad";
 
