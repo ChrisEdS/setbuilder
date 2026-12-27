@@ -15,13 +15,16 @@ import { artworkFromId3 } from "@/lib/openkey/writeEnergy";
 import { parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
 import type { PdbTrackInput } from "@/lib/rekordbox-pdb-write";
 import {
+  assertLibrariesQuiet,
   findStickDatabase,
   matchSetToStick,
+  restoreBackup,
   writeSetToStick,
   type DirLike,
   type FileLike,
   type StickWriteDone,
 } from "@/lib/rekordbox-stick-write";
+import { withStickWriteLock } from "@/lib/stick-write-lock";
 import type { SetTrack, TrackRole } from "@/lib/set";
 
 export type SyncWanted = Pick<SetTrack, "name" | "artists" | "filePath" | "album" | "durationMs" | "bpm" | "keyCamelot" | "note"> & {
@@ -199,6 +202,8 @@ export async function syncSetToStick(
     );
   }
 
+  await assertLibrariesQuiet(location.dir);
+
   if (plan.toCopy.length && freeBytes != null) {
     let needed = 0;
     for (const item of plan.toCopy) {
@@ -213,71 +218,80 @@ export async function syncSetToStick(
     }
   }
 
-  report?.({ stage: "copy", copied: 0, total: plan.toCopy.length });
-  const addedInputs: PdbTrackInput[] = [];
-  let copied = 0;
-  for (const item of plan.toCopy) {
-    const bytes = await source.read(item.localPath);
-    if (!bytes || !bytes.byteLength) {
-      throw new LocalizedError(
-        "exports.stickSync.fileMissing",
-        { path: item.fileName },
-        `Die Datei ${item.fileName} wurde lokal nicht gefunden. Es wurde nichts in die Stick-Datenbank geschrieben.`,
-      );
+  return withStickWriteLock(async () => {
+    await assertLibrariesQuiet(location.dir);
+    report?.({ stage: "copy", copied: 0, total: plan.toCopy.length });
+    const addedInputs: PdbTrackInput[] = [];
+    let copied = 0;
+    for (const item of plan.toCopy) {
+      const bytes = await source.read(item.localPath);
+      if (!bytes || !bytes.byteLength) {
+        throw new LocalizedError(
+          "exports.stickSync.fileMissing",
+          { path: item.fileName },
+          `Die Datei ${item.fileName} wurde lokal nicht gefunden. Es wurde nichts in die Stick-Datenbank geschrieben.`,
+        );
+      }
+      await writeStickFile(root, item.stickPath, bytes);
+      const cover = await coverForCopy(source, item, bytes);
+      if (cover) {
+        await writeStickFile(root, cover.path, cover.bytes);
+        item.artworkPath = cover.path;
+      }
+      addedInputs.push(pdbInputFromCopy(item));
+      copied += 1;
+      report?.({ stage: "copy", copied, total: plan.toCopy.length });
     }
-    await writeStickFile(root, item.stickPath, bytes);
-    const cover = await coverForCopy(source, item, bytes);
-    if (cover) {
-      await writeStickFile(root, cover.path, cover.bytes);
-      item.artworkPath = cover.path;
-    }
-    addedInputs.push(pdbInputFromCopy(item));
-    copied += 1;
-    report?.({ stage: "copy", copied, total: plan.toCopy.length });
-  }
 
-  report?.({ stage: "database" });
-  const patched = tracks.map((track) => {
-    const copy = plan.toCopy.find((item) => item.track === track);
-    return copy ? { ...track, filePath: copy.stickPath } : track;
-  });
-  report?.({ stage: "playlist" });
-  const written = await writeSetToStick(
-    root,
-    patched,
-    title,
-    now,
-    alternativesLabel,
-    addedInputs,
-  );
-
-  const after = parseRekordboxPdb(
-    (await (await location.file.getFile()).arrayBuffer()).slice(0),
-  );
-  for (const item of plan.toCopy) {
-    const row = after.tracks.find((track) => track.filePath === item.stickPath);
-    if (!row) continue;
-    const anlz = await source.anlz(item.localPath);
-    if (!anlz) continue;
-    const folder = await ensureDir(root, anlzFolder(row.id));
-    await writeBytes(
-      await folder.getFileHandle("ANLZ0000.DAT", { create: true }),
-      rewriteAnlzContentPath(anlz.dat, item.stickPath),
+    report?.({ stage: "database" });
+    const patched = tracks.map((track) => {
+      const copy = plan.toCopy.find((item) => item.track === track);
+      return copy ? { ...track, filePath: copy.stickPath } : track;
+    });
+    report?.({ stage: "playlist" });
+    const written = await writeSetToStick(
+      root,
+      patched,
+      title,
+      now,
+      alternativesLabel,
+      addedInputs,
+      true,
     );
-    if (anlz.ext) {
-      await writeBytes(
-        await folder.getFileHandle("ANLZ0000.EXT", { create: true }),
-        rewriteAnlzContentPath(anlz.ext, item.stickPath),
-      );
-    }
-    if (anlz.twoEx) {
-      await writeBytes(
-        await folder.getFileHandle("ANLZ0000.2EX", { create: true }),
-        rewriteAnlzContentPath(anlz.twoEx, item.stickPath),
-      );
-    }
-  }
 
-  report?.({ stage: "done" });
-  return { ...written, copied, added: addedInputs.length };
+    try {
+      const after = parseRekordboxPdb(
+        (await (await location.file.getFile()).arrayBuffer()).slice(0),
+      );
+      for (const item of plan.toCopy) {
+        const row = after.tracks.find((track) => track.filePath === item.stickPath);
+        if (!row) continue;
+        const anlz = await source.anlz(item.localPath);
+        if (!anlz) continue;
+        const folder = await ensureDir(root, anlzFolder(row.id));
+        await writeBytes(
+          await folder.getFileHandle("ANLZ0000.DAT", { create: true }),
+          rewriteAnlzContentPath(anlz.dat, item.stickPath),
+        );
+        if (anlz.ext) {
+          await writeBytes(
+            await folder.getFileHandle("ANLZ0000.EXT", { create: true }),
+            rewriteAnlzContentPath(anlz.ext, item.stickPath),
+          );
+        }
+        if (anlz.twoEx) {
+          await writeBytes(
+            await folder.getFileHandle("ANLZ0000.2EX", { create: true }),
+            rewriteAnlzContentPath(anlz.twoEx, item.stickPath),
+          );
+        }
+      }
+    } catch (error) {
+      await restoreBackup(root, written.backupName).catch(() => undefined);
+      throw error;
+    }
+
+    report?.({ stage: "done" });
+    return { ...written, copied, added: addedInputs.length };
+  });
 }

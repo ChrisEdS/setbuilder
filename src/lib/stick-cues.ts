@@ -20,6 +20,7 @@ import { BACKUP_DIR } from "@/lib/brand";
 import { getStickFilesEpoch, listRememberedAnalysisFiles, lookupStickAnalysisFile } from "@/lib/stick-audio";
 import { desktopVolumeName, readDesktopAnlzIndex } from "@/lib/stick-volume-client";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
+import { withStickWriteLock } from "@/lib/stick-write-lock";
 import type { MemoryCue } from "@/lib/set";
 
 export type CueStickStatus = "written" | "missing" | "rejected" | "no-stick" | "no-id";
@@ -867,6 +868,15 @@ export async function saveStickBeatGrid(
   deltaMs: number,
   filePath = "",
 ): Promise<CueStickStatus> {
+  return withStickWriteLock(() => saveStickBeatGridUnlocked(root, trackId, deltaMs, filePath));
+}
+
+async function saveStickBeatGridUnlocked(
+  root: DirLike,
+  trackId: number,
+  deltaMs: number,
+  filePath: string,
+): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";
   const dat = await maybeFile(located.dir, located.datName);
@@ -909,6 +919,15 @@ export async function saveStickAnalyzedGrid(
   trackId: number,
   beats: readonly AnlzBeat[],
   filePath = "",
+): Promise<CueStickStatus> {
+  return withStickWriteLock(() => saveStickAnalyzedGridUnlocked(root, trackId, beats, filePath));
+}
+
+async function saveStickAnalyzedGridUnlocked(
+  root: DirLike,
+  trackId: number,
+  beats: readonly AnlzBeat[],
+  filePath: string,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located || !beats.length) return "missing";
@@ -964,6 +983,15 @@ export async function saveStickHotCues(
   trackId: number,
   cues: AnlzCue[],
   filePath = "",
+): Promise<CueStickStatus> {
+  return withStickWriteLock(() => saveStickHotCuesUnlocked(root, trackId, cues, filePath));
+}
+
+async function saveStickHotCuesUnlocked(
+  root: DirLike,
+  trackId: number,
+  cues: AnlzCue[],
+  filePath: string,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";
@@ -1053,6 +1081,15 @@ export async function saveStickMemoryCues(
   trackId: number,
   cues: readonly MemoryCue[],
   filePath = "",
+): Promise<CueStickStatus> {
+  return withStickWriteLock(() => saveStickMemoryCuesUnlocked(root, trackId, cues, filePath));
+}
+
+async function saveStickMemoryCuesUnlocked(
+  root: DirLike,
+  trackId: number,
+  cues: readonly MemoryCue[],
+  filePath: string,
 ): Promise<CueStickStatus> {
   const located = await locateAnalysis(root, trackId, filePath);
   if (!located) return "missing";

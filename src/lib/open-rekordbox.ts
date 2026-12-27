@@ -3,7 +3,7 @@
  * opened as a device and ejected from rekordbox after SETBUILDER writes.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 
 export function applicationNames(dir: string, read = readdirSync): string[] {
@@ -74,4 +74,26 @@ export function launchRekordbox(appPath: string, platform = process.platform): v
   const { command, args } = openCommand(platform, appPath);
   const child = spawn(command, args, { detached: true, stdio: "ignore" });
   child.unref();
+}
+
+export type ProcessProbe = (command: string, args: string[]) => { status: number | null; stdout: string };
+
+function defaultProbe(command: string, args: string[]): { status: number | null; stdout: string } {
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  return { status: result.status, stdout: result.stdout ?? "" };
+}
+
+/** True when the rekordbox process is alive — WAL may not exist yet, but the stick is still busy. */
+export function isRekordboxRunning(
+  platform = process.platform,
+  probe: ProcessProbe = defaultProbe,
+): boolean {
+  if (platform === "darwin") {
+    return probe("pgrep", ["-x", "rekordbox"]).status === 0;
+  }
+  if (platform === "win32") {
+    const result = probe("tasklist", ["/FI", "IMAGENAME eq rekordbox.exe", "/NH"]);
+    return /rekordbox\.exe/i.test(result.stdout);
+  }
+  return false;
 }

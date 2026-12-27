@@ -24,6 +24,7 @@
 
 import type { MessageKey } from "@/lib/i18n/core";
 import { inspectPlaylistTree, parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
+import { withStickWriteLock } from "@/lib/stick-write-lock";
 import {
   addPlaylistToPdb,
   addTracksToPdb,
@@ -834,7 +835,7 @@ function assertPlayableTree(buffer: ArrayBuffer): void {
 }
 
 /** A non-empty WAL means rekordbox still has the library or its 7.3 baseline open. */
-async function assertLibrariesQuiet(dir: DirLike): Promise<void> {
+export async function assertLibrariesQuiet(dir: DirLike): Promise<void> {
   for (const name of [LIBRARY_SIDECARS[0], SYNC_SIDECARS[0]]) {
     const wal = await file(dir, name);
     if (wal && (await wal.getFile()).size > 0) throw libraryBusy();
@@ -937,6 +938,7 @@ async function commitPlayerLibrary(
     return { library: "untouched", libraryTrackCount: 0, libraryBackupName: null };
   }
   const { dir, handle, original, bytes, trackCount } = staged;
+  await assertLibrariesQuiet(dir);
 
   const backupDir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
   const backupName = `exportLibrary-${stamp(now)}.db`;
@@ -977,8 +979,23 @@ export async function writeSetToStick(
   now: Date = new Date(),
   alternativesLabel = "Alternativen",
   extraTracks: PdbTrackInput[] = [],
+  alreadyLocked = false,
+): Promise<StickWriteDone> {
+  const run = () =>
+    writeSetToStickUnlocked(root, tracks, title, now, alternativesLabel, extraTracks);
+  return alreadyLocked ? run() : withStickWriteLock(run);
+}
+
+async function writeSetToStickUnlocked(
+  root: DirLike,
+  tracks: Wanted[],
+  title: string,
+  now: Date,
+  alternativesLabel: string,
+  extraTracks: PdbTrackInput[],
 ): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
+  await assertLibrariesQuiet(location.dir);
   const original = await readBytes(location.file);
   assertPlayableTree(original);
   const added = extraTracks.length ? addTracksToPdb(original.slice(0), extraTracks) : null;
@@ -1046,6 +1063,7 @@ export async function writeSetToStick(
           allocated: result.allocated,
         });
       }
+      assertPlayableTree(written);
     },
   });
 
@@ -1103,7 +1121,18 @@ export async function rewriteSetToStick(
   now: Date = new Date(),
   alternativesLabel = "Alternativen",
 ): Promise<StickWriteDone> {
+  return withStickWriteLock(() => rewriteSetToStickUnlocked(root, tracks, title, now, alternativesLabel));
+}
+
+async function rewriteSetToStickUnlocked(
+  root: DirLike,
+  tracks: Wanted[],
+  title: string,
+  now: Date,
+  alternativesLabel: string,
+): Promise<StickWriteDone> {
   const location = await findStickDatabase(root);
+  await assertLibrariesQuiet(location.dir);
   const original = await readBytes(location.file);
   assertPlayableTree(original);
   const library = parseRekordboxPdb(original.slice(0));
@@ -1214,6 +1243,7 @@ export async function rewriteSetToStick(
           trackIds: match.trackIds,
         });
       }
+      assertPlayableTree(written);
     },
   });
   let libraryState: Pick<StickWriteDone, "library" | "libraryTrackCount" | "libraryBackupName">;
@@ -1306,7 +1336,17 @@ export async function deletePlaylistFromStick(
   kind: "playlist" | "history",
   now: Date = new Date(),
 ): Promise<StickPlaylistDeleteDone> {
+  return withStickWriteLock(() => deletePlaylistFromStickUnlocked(root, playlistId, kind, now));
+}
+
+async function deletePlaylistFromStickUnlocked(
+  root: DirLike,
+  playlistId: number,
+  kind: "playlist" | "history",
+  now: Date,
+): Promise<StickPlaylistDeleteDone> {
   const location = await findStickDatabase(root);
+  await assertLibrariesQuiet(location.dir);
   const original = await readBytes(location.file);
   assertPlayableTree(original);
   const result = deletePlaylistFromPdb(original, { playlistId, kind });
@@ -1328,6 +1368,7 @@ export async function deletePlaylistFromStick(
         name: result.name,
         changedPages: result.changedPages,
       });
+      if (kind === "playlist") assertPlayableTree(written);
     },
   });
   try {
@@ -1515,6 +1556,18 @@ export async function prepareStickForPlayers(
   backupName: string | null;
   restored: boolean;
 }> {
+  return withStickWriteLock(() => prepareStickForPlayersUnlocked(root, now, report));
+}
+
+async function prepareStickForPlayersUnlocked(
+  root: DirLike,
+  now: Date,
+  report?: StickPrepareReporter,
+): Promise<{
+  aside: boolean;
+  backupName: string | null;
+  restored: boolean;
+}> {
   void now;
   report?.({ stage: "locate" });
   const location = await withTimeout(
@@ -1533,7 +1586,7 @@ export async function prepareStickForPlayers(
     report?.({ stage: "done" });
     return { aside: false, backupName: null, restored: false };
   }
-  const backupName = await restorePlayerLibrary(root, report);
+  const backupName = await restorePlayerLibraryUnlocked(root, report);
   if (!(await file(location.dir, "exportLibrary.db"))) {
     throw stickError(
       "exports.stickWrite.restoreFailed",
@@ -1547,6 +1600,13 @@ export async function prepareStickForPlayers(
 
 /** Puts the newest set-aside OneLibrary back as exportLibrary.db. */
 export async function restorePlayerLibrary(
+  root: DirLike,
+  report?: StickPrepareReporter,
+): Promise<string> {
+  return withStickWriteLock(() => restorePlayerLibraryUnlocked(root, report));
+}
+
+async function restorePlayerLibraryUnlocked(
   root: DirLike,
   report?: StickPrepareReporter,
 ): Promise<string> {

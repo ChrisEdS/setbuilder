@@ -400,6 +400,10 @@ const de = {
   "library.stickWrite.sidecar": "Zusätzlich im Ordner SETBUILDER: {files} — nützlich, falls neuere Player die Stick-Playlist nicht zeigen.",
   "library.stickWrite.oneLibrary": "Neuere Player lesen manchmal eine andere Bibliothek und zeigen die Playlist dann nicht. SETBUILDER legt deshalb auch XML und M3U in den Ordner SETBUILDER.",
   "library.stickWrite.refused": "Dieser Stick kann nicht sicher beschrieben werden. {reason}",
+  "library.stickWrite.blockedRunning":
+    "rekordbox ist offen. Dort auswerfen oder rekordbox schließen, dann hier schreiben.",
+  "library.stickWrite.blockedHealth":
+    "Dieser Stick ist noch nicht schreibbereit. Zuerst den nächsten Schritt oben, dann schreiben.",
   "library.stickWrite.write": "Auf Stick schreiben",
   "library.stickWrite.done": "Fertig: „{name}“ mit {count} Titeln. Auswerfen, abziehen, in den Player.",
   "library.stickWrite.where.written": "Steht in export.pdb und in der Player-Bibliothek ({library} Titel).",
@@ -426,9 +430,16 @@ const de = {
   "library.stickSnapshot.title": "Stände auf dem Stick",
   "library.stickSnapshot.confirm":
     "Stand vom {when} zurücklegen ({playlists} Playlists, {tracks} Titel). SETBUILDER-Playlists, die danach geschrieben wurden, verschwinden. Audiodateien bleiben.",
-  "library.stickSnapshot.kind.playerReady": "Am Player bereit",
-  "library.stickSnapshot.kind.beforeWrite": "Vor dem Schreiben",
-  "library.stickSnapshot.kind.untested": "Noch nicht am Player geprüft",
+  "library.stickSnapshot.kind.playerReady": "Sauber",
+  "library.stickSnapshot.kind.beforeWrite": "Älter",
+  "library.stickSnapshot.kind.untested": "Älter",
+  "library.stickSnapshot.kind.damaged": "Beschädigt — nicht spielbar",
+  "library.stickHealth.verdict.gig.ready": "Bereit.",
+  "library.stickHealth.verdict.gig.notSafe": "Nicht spielbar.",
+  "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox hat den Stick.",
+  "library.stickHealth.verdict.gig.ejected": "Ausgeworfen.",
+  "library.stickHealth.meaning.gig.rekordboxHasStick":
+    "In rekordbox auswerfen oder rekordbox schließen, dann hier erneut prüfen.",
   "library.stickSnapshot.counts": "{playlists} Playlists · {tracks} Titel",
   "library.stickWrite.close": "Schließen",
   "library.stickWrite.cancel": "Abbrechen",
@@ -968,6 +979,10 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.sidecar": "Also in the SETBUILDER folder: {files} — useful if newer players don’t show the stick playlist.",
   "library.stickWrite.oneLibrary": "Newer players sometimes read a different library and then won’t show the playlist. SETBUILDER therefore also puts XML and M3U in the SETBUILDER folder.",
   "library.stickWrite.refused": "This stick can't be written to safely. {reason}",
+  "library.stickWrite.blockedRunning":
+    "rekordbox is open. Eject the stick there or quit rekordbox, then write here.",
+  "library.stickWrite.blockedHealth":
+    "This stick is not ready to write. Do the next step above first, then write.",
   "library.stickWrite.write": "Write to stick",
   "library.stickWrite.done": "Done: “{name}” with {count} tracks. Eject, unplug, put it in the player.",
   "library.stickWrite.where.written": "It is in export.pdb and in the player library ({library} tracks).",
@@ -994,9 +1009,16 @@ const en: Record<keyof typeof de, string> = {
   "library.stickSnapshot.title": "Snapshots on the stick",
   "library.stickSnapshot.confirm":
     "Put back the snapshot from {when} ({playlists} playlists, {tracks} tracks). SETBUILDER playlists written after it disappear. Audio files stay.",
-  "library.stickSnapshot.kind.playerReady": "Ready for a player",
-  "library.stickSnapshot.kind.beforeWrite": "Before a write",
-  "library.stickSnapshot.kind.untested": "Not checked on a player yet",
+  "library.stickSnapshot.kind.playerReady": "Clean",
+  "library.stickSnapshot.kind.beforeWrite": "Older",
+  "library.stickSnapshot.kind.untested": "Older",
+  "library.stickSnapshot.kind.damaged": "Damaged — not playable",
+  "library.stickHealth.verdict.gig.ready": "Ready.",
+  "library.stickHealth.verdict.gig.notSafe": "Not safe.",
+  "library.stickHealth.verdict.gig.rekordboxHasStick": "rekordbox has the stick.",
+  "library.stickHealth.verdict.gig.ejected": "Ejected.",
+  "library.stickHealth.meaning.gig.rekordboxHasStick":
+    "Eject the stick in rekordbox or quit rekordbox, then check again here.",
   "library.stickSnapshot.counts": "{playlists} playlists · {tracks} tracks",
   "library.stickWrite.close": "Close",
   "library.stickWrite.cancel": "Cancel",

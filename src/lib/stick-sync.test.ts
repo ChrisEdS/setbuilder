@@ -167,3 +167,45 @@ test("syncSetToStick refuses when the stick has no room", async () => {
     /freier Speicher|free space/,
   );
 });
+
+test("syncSetToStick refuses a copy when the player library WAL is open", async () => {
+  const root = new MemDir("STICK");
+  const pioneer = new MemDir("PIONEER");
+  const rekordbox = new MemDir("rekordbox");
+  root.dirs.set("PIONEER", pioneer);
+  pioneer.dirs.set("rekordbox", rekordbox);
+  const db = new MemFile("export.pdb");
+  db.data = new Uint8Array(fixture());
+  rekordbox.files.set("export.pdb", db);
+  const wal = new MemFile("exportLibrary.db-wal");
+  wal.data = new Uint8Array([1]);
+  rekordbox.files.set("exportLibrary.db-wal", wal);
+  let read = 0;
+  await assert.rejects(
+    syncSetToStick(
+      root,
+      [
+        {
+          name: "Ada — Late Ride",
+          artists: ["Ada"],
+          album: "Floor",
+          filePath: "/Users/dj/Music/Late Ride.mp3",
+          title: "Late Ride",
+        },
+      ],
+      "New",
+      {
+        size: async () => 4,
+        read: async () => {
+          read += 1;
+          return new Uint8Array([1, 2, 3, 4]);
+        },
+        anlz: async () => null,
+      },
+      new Date(2026, 9, 14, 5, 2, 0),
+    ),
+    /offen/,
+  );
+  assert.equal(read, 0);
+  assert.equal(root.dirs.has("Contents"), false);
+});
