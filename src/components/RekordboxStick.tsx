@@ -1127,14 +1127,15 @@ export function RekordboxStick({
   // disconnected (only Choose stick / export.pdb), so beatgrids never loaded.
   const volumeChooser =
     volumes && volumes.length >= 1 ? (
-      <>
-      {volumes.length > 1 && !(label && health) ? (
+      <section className="stick-volume-block" aria-label={t("library.stick.volumesAria")}>
+      {volumes.length > 1 && !health && !label ? (
         <p className="stick-volume-hint">{t("library.stick.volumeConnectHint")}</p>
+      ) : volumes.length > 1 ? (
+        <p className="stick-volume-block-label">{t("library.stick.volumesAria")}</p>
       ) : null}
       <ul
         className="stick-volume-list"
         ref={volumeListRef}
-        aria-label={t("library.stick.volumesAria")}
       >
         {volumes.map((volume) => {
           const current = stickName === volume.name && Boolean(label);
@@ -1184,7 +1185,7 @@ export function RekordboxStick({
           );
         })}
       </ul>
-      </>
+      </section>
     ) : null;
 
   return (
@@ -1193,30 +1194,26 @@ export function RekordboxStick({
         className="library-source-pane stick-import-pane builder-card"
         role="tabpanel"
       >
-        <div
-          className={
-            "library-browser-head stick-import-head" +
-            (health ? " has-status" : "") +
-            (live ? " has-live" : "")
-          }
-        >
+        <div className="library-browser-head stick-import-head">
           <h3 className="library-browser-title">
             <span className="library-browser-heading">
               {t("library.stick.title")}
               {stickName ? <span className="stick-volume-name">{stickName}</span> : null}
             </span>
           </h3>
-          {live ? (
-            <p className="stick-head-live" role="status">
-              <span className="stick-strip-dot" aria-hidden="true" />
-              <span className="stick-head-live-text">
-                {live.text}
-                <span className="stick-head-live-hint">{live.hint}</span>
-              </span>
-            </p>
-          ) : null}
-          {health ? (
-            <StickHealthCard
+          <div className="stick-actions">{chooseActions}</div>
+        </div>
+        {live ? (
+          <p className="stick-head-live" role="status">
+            <span className="stick-strip-dot" aria-hidden="true" />
+            <span className="stick-head-live-text">
+              {live.text}
+              <span className="stick-head-live-hint">{live.hint}</span>
+            </span>
+          </p>
+        ) : null}
+        {health ? (
+          <StickHealthCard
               placement="header"
               health={health}
               checking={checkingHealth}
@@ -1285,13 +1282,9 @@ export function RekordboxStick({
                     }
                   : undefined
               }
-              trailing={chooseActions}
             />
-          ) : (
-            <div className="stick-actions">{chooseActions}</div>
-          )}
-          {volumeChooser}
-        </div>
+        ) : null}
+        {volumeChooser}
         {stickShowErrorNotice({
           live: Boolean(live),
           hasHealth: Boolean(health),

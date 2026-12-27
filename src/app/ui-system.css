@@ -3539,75 +3539,120 @@
   max-width: none !important;
 }
 
-/* Rekordbox stick head: title + actions on row 1; hint then volume/status on following rows. */
+/* Stick pane: title row, then status, then volume list — no flex-order jumble. */
+.set-shell .stick-import-pane {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0.85rem !important;
+}
+
 .set-shell .stick-import-head,
 .set-shell .library-panel .stick-import-head {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
   width: 100% !important;
   max-width: 100% !important;
-  flex-wrap: wrap !important;
-  align-items: flex-start !important;
+  margin: 0 !important;
   gap: var(--ui-space-2) var(--ui-space-3) !important;
 }
 
 .set-shell .stick-import-head > .library-browser-title {
-  flex: 0 0 auto !important;
-  order: 0;
+  flex: 1 1 auto !important;
+  min-width: 0;
   align-self: center !important;
 }
 
-.set-shell .stick-import-head > .stick-head-live,
-.set-shell .stick-import-head.has-status .stick-head-cluster > .stick-head-verdict {
-  flex: 1 1 100% !important;
-  order: 2;
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-}
-
-.set-shell .stick-import-head > .stick-volume-list {
-  flex: 0 0 100% !important;
-  order: 3 !important;
-  width: 100% !important;
-  min-width: 0;
-  margin: 0;
-}
-
-.set-shell .stick-import-head > .stick-actions,
-.set-shell .stick-import-head.has-live .stick-actions,
-.set-shell .stick-import-head.has-status .stick-head-cluster > .stick-actions {
+.set-shell .stick-import-head > .stick-actions {
   flex: 0 0 auto !important;
-  order: 1;
   width: auto !important;
   flex-direction: row !important;
-  flex-wrap: nowrap !important;
+  flex-wrap: wrap !important;
   align-items: center !important;
   justify-content: flex-end !important;
-  align-self: center !important;
   margin-left: auto !important;
 }
 
-.set-shell .stick-import-head .stick-strip-actions {
-  flex: 0 0 auto !important;
+.set-shell .stick-import-pane > .stick-head-live {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+
+.set-shell .stick-import-pane > .stick-head-cluster {
+  display: flex !important;
+  flex-direction: column !important;
   flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  gap: 0.55rem;
+  width: 100% !important;
+  min-width: 0;
+}
+
+.set-shell .stick-import-pane > .stick-head-cluster > .stick-head-verdict {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+
+.set-shell .stick-import-pane > .stick-head-cluster > .stick-head-more {
+  width: 100%;
+  min-width: 0;
+}
+
+.set-shell .stick-import-pane > .stick-head-cluster > .stick-actions {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  margin-left: 0 !important;
+}
+
+.set-shell .stick-import-pane .stick-strip-actions,
+.set-shell .stick-import-pane .stick-strip-actions-main {
+  flex-wrap: wrap !important;
+  justify-content: flex-start !important;
   width: auto !important;
 }
 
-.set-shell .stick-import-head .stick-strip-actions-main,
-.set-shell .stick-import-head .stick-strip-actions-trail {
-  flex-wrap: nowrap !important;
+.set-shell .stick-volume-block {
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ui-border);
 }
 
-.set-shell .stick-import-head > .stick-volume-hint {
-  flex: 0 0 100% !important;
-  order: 2 !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  min-width: 0;
+.set-shell .stick-volume-block-label,
+.set-shell .stick-volume-hint {
   margin: 0;
-  color: #fff !important;
-  font-size: var(--ui-font-body);
   font-weight: 550;
   line-height: 1.4;
+}
+
+.set-shell .stick-volume-block-label {
+  color: #d7d7d7 !important;
+  font-size: var(--ui-font-sm);
+}
+
+.set-shell .stick-volume-hint {
+  color: #fff !important;
+  font-size: var(--ui-font-body);
+}
+
+.set-shell .stick-volume-list {
+  display: grid;
+  gap: 0.4rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .set-shell .stick-volume-choice-flag.is-connect {
@@ -3622,13 +3667,13 @@
   border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
-.set-shell .stick-import-head .stick-volume-choice {
+.set-shell .stick-volume-block .stick-volume-choice {
   flex-wrap: wrap;
   align-items: center;
   row-gap: 0.2rem;
 }
 
-.set-shell .stick-import-head .stick-volume-choice-stats {
+.set-shell .stick-volume-block .stick-volume-choice-stats {
   flex: 1 1 auto !important;
   min-width: 0;
   flex-wrap: wrap !important;
@@ -3636,12 +3681,12 @@
   white-space: normal !important;
 }
 
-.set-shell .stick-import-head .stick-volume-stat {
+.set-shell .stick-volume-block .stick-volume-stat {
   white-space: nowrap;
 }
 
-.set-shell .stick-import-head.has-status .stick-head-cluster > .stick-strip-verdict,
-.set-shell .stick-import-head.has-status .stick-head-live-text {
+.set-shell .stick-import-pane .stick-strip-verdict,
+.set-shell .stick-import-pane .stick-head-live-text {
   overflow: visible !important;
   text-overflow: unset !important;
   white-space: normal !important;
@@ -3650,13 +3695,6 @@
 
 .set-shell .library-source-pane p.stick-head-live {
   max-width: none !important;
-}
-
-@media (max-width: 720px) {
-  .set-shell .stick-import-head > .stick-actions,
-  .set-shell .stick-import-head.has-status .stick-head-cluster > .stick-actions {
-    flex-wrap: wrap !important;
-  }
 }
 
 /* One keyboard treatment; fold headers use an inset ring so it cannot clip. */
@@ -7977,11 +8015,8 @@ dialog.stick-dialog .stick-if-wrong .btn.ghost {
   }
 }
 
-/* Next hint is a full-width wrap under the title/actions — never nowrap
-   beside the buttons (long openRekordbox copy was overlapping Details). */
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next {
-  flex: 1 1 100%;
-  order: 2;
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-next,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-note {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -7992,32 +8027,10 @@ dialog.stick-dialog .stick-if-wrong .btn.ghost {
   text-align: left;
   white-space: normal;
   overflow-wrap: break-word;
-  align-self: stretch;
 }
 
-.set-shell .stick-import-head.has-status > .stick-head-cluster {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  flex: 1 1 100% !important;
-  order: 2;
-  width: 100% !important;
-  min-width: 0 !important;
-  align-items: center;
-  gap: 0.45rem 0.65rem;
-}
-
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note {
-  order: 3;
-  flex: 1 1 100%;
-  width: 100%;
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-sm);
-  line-height: 1.4;
-}
-
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout,
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-note.is-callout,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-next.is-callout,
 dialog.stick-dialog .stick-strip-note.is-callout,
 dialog.stick-dialog .stick-strip-next.is-callout {
   padding: 0.6rem 0.8rem;
@@ -8030,16 +8043,16 @@ dialog.stick-dialog .stick-strip-next.is-callout {
   line-height: 1.4;
 }
 
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-ok,
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout.is-ok,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-note.is-callout.is-ok,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-next.is-callout.is-ok,
 dialog.stick-dialog .stick-strip-note.is-callout.is-ok,
 dialog.stick-dialog .stick-strip-next.is-callout.is-ok {
   border-left-color: #22c55e;
   background: color-mix(in srgb, #22c55e 18%, transparent);
 }
 
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-bad,
-.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout.is-bad,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-note.is-callout.is-bad,
+.set-shell .stick-import-pane .stick-head-cluster > .stick-strip-next.is-callout.is-bad,
 dialog.stick-dialog .stick-strip-note.is-callout.is-bad,
 dialog.stick-dialog .stick-strip-next.is-callout.is-bad {
   border-left-color: #f87171;
