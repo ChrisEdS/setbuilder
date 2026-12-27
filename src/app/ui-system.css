@@ -3539,8 +3539,11 @@
   max-width: none !important;
 }
 
-/* Rekordbox stick head: title + actions on row 1; volume/status chip full width on row 2. */
+/* Rekordbox stick head: title + actions on row 1; hint then volume/status on following rows. */
+.set-shell .stick-import-head,
 .set-shell .library-panel .stick-import-head {
+  width: 100% !important;
+  max-width: 100% !important;
   flex-wrap: wrap !important;
   align-items: flex-start !important;
   gap: var(--ui-space-2) var(--ui-space-3) !important;
@@ -3562,8 +3565,8 @@
 }
 
 .set-shell .stick-import-head > .stick-volume-list {
-  flex: 1 1 100% !important;
-  order: 2;
+  flex: 0 0 100% !important;
+  order: 3 !important;
   width: 100% !important;
   min-width: 0;
   margin: 0;
@@ -3594,10 +3597,17 @@
   flex-wrap: nowrap !important;
 }
 
-.set-shell .stick-volume-hint {
+.set-shell .stick-import-head > .stick-volume-hint {
+  flex: 0 0 100% !important;
+  order: 2 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
   margin: 0;
-  color: #d7d7d7;
-  font-size: var(--ui-font-sm);
+  color: #fff !important;
+  font-size: var(--ui-font-body);
+  font-weight: 550;
+  line-height: 1.4;
 }
 
 .set-shell .stick-volume-choice-flag.is-connect {
@@ -8007,7 +8017,9 @@ dialog.stick-dialog .stick-if-wrong .btn.ghost {
 }
 
 .set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout,
-dialog.stick-dialog .stick-strip-note.is-callout {
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout,
+dialog.stick-dialog .stick-strip-note.is-callout,
+dialog.stick-dialog .stick-strip-next.is-callout {
   padding: 0.6rem 0.8rem;
   border-left: 3px solid var(--ui-warning);
   border-radius: 0 10px 10px 0;
@@ -8019,13 +8031,17 @@ dialog.stick-dialog .stick-strip-note.is-callout {
 }
 
 .set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-ok,
-dialog.stick-dialog .stick-strip-note.is-callout.is-ok {
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout.is-ok,
+dialog.stick-dialog .stick-strip-note.is-callout.is-ok,
+dialog.stick-dialog .stick-strip-next.is-callout.is-ok {
   border-left-color: #22c55e;
   background: color-mix(in srgb, #22c55e 18%, transparent);
 }
 
 .set-shell .stick-import-head .stick-head-cluster > .stick-strip-note.is-callout.is-bad,
-dialog.stick-dialog .stick-strip-note.is-callout.is-bad {
+.set-shell .stick-import-head .stick-head-cluster > .stick-strip-next.is-callout.is-bad,
+dialog.stick-dialog .stick-strip-note.is-callout.is-bad,
+dialog.stick-dialog .stick-strip-next.is-callout.is-bad {
   border-left-color: #f87171;
   background: color-mix(in srgb, #f87171 18%, transparent);
 }

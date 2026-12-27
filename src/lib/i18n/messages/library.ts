@@ -172,7 +172,7 @@ const de = {
   "library.stick.volumeCurrent": "Gerade geladen",
   "library.stick.volumeConnect": "Verbinden",
   "library.stick.volumeReading": "Wird gelesen…",
-  "library.stick.volumeConnectHint": "Einen Stick antippen, dann wird der Status grün.",
+  "library.stick.volumeConnectHint": "„Verbinden“ antippen. Danach siehst du den Stick-Status.",
   "library.stick.volumeLoad": "{name} verwenden",
   "library.stick.chooseFolder": "Ordner wählen",
   "library.stick.choosePdb": "export.pdb",
@@ -471,7 +471,7 @@ const de = {
   "library.stickHealth.next.eject": "Grün geschafft. Nächster Schritt: Auswerfen, dann Stick in den Player.",
   "library.stickHealth.next.prepare": "„Für Player vorbereiten“ lässt die Player-Bibliothek auf dem Stick. Fehlt sie und liegt eine Sicherung in SETBUILDER-Backup, kommt sie zurück. Nichts wird gelöscht.",
   "library.stickHealth.next.openRekordbox":
-    "Optional für 3000X, AZ und OPUS-QUAD: in rekordbox auswerfen, dann Erneut prüfen.",
+    "„rekordbox öffnen“, Stick dort auswerfen, dann hier „Erneut prüfen“.",
   "library.stickHealth.next.restoreSnapshot":
     "Nächster Schritt: den letzten sauberen Stand zurücklegen. Danach nicht in rekordbox synchronisieren.",
   "library.stickHealth.next.empty":
@@ -485,14 +485,14 @@ const de = {
   "library.stickHealth.meaning.readyAsideHidden":
     "Die Player-Bibliothek liegt auf dem Stick. Der Ordner heißt .PIONEER (versteckt) — auf vielen Sticks normal. Auswerfen und in den Player; wenn nichts erscheint, Stick in rekordbox öffnen.",
   "library.stickHealth.meaning.needsRekordbox":
-    "Die Playlists auf dem Stick sind aktuell. CDJ-3000 und XDJ-XZ spielen sie so. CDJ-3000X, XDJ-AZ und OPUS-QUAD lesen eine zweite Fassung, und die ist älter. Stick in rekordbox auswerfen, oder „OneLibrary zurücklegen“, danach „Erneut prüfen“. SETBUILDER darf offen bleiben: Lesen und Messen brauchen kein Schließen.",
+    "Die Playlists auf dem Stick sind aktuell. CDJ-3000 und XDJ-XZ spielen sie so. CDJ-3000X, XDJ-AZ und OPUS-QUAD lesen eine zweite Fassung, und die ist älter. „rekordbox öffnen“, Stick dort auswerfen, danach hier „Erneut prüfen“. SETBUILDER darf offen bleiben: Lesen und Messen brauchen kein Schließen.",
   "library.stickHealth.explain.playlists": "Playlists",
   "library.stickHealth.explain.playlistsBody": "Aktuell auf dem Stick. CDJ-3000 und XDJ-XZ spielen sie so.",
   "library.stickHealth.explain.players": "Neuere Player",
   "library.stickHealth.explain.playersBody": "CDJ-3000X, XDJ-AZ und OPUS-QUAD lesen eine zweite Fassung. Die ist älter, deshalb kann die Bibliothek veraltet wirken.",
   "library.stickHealth.explain.next": "Als Nächstes",
   "library.stickHealth.explain.nextBody":
-    "Stick in rekordbox auswerfen, oder „OneLibrary zurücklegen“. Danach „Erneut prüfen“. Nichts wird gelöscht. SETBUILDER kann derweil lesen und messen — schließen nur zum Vorbereiten, Schreiben oder Auswerfen.",
+    "„rekordbox öffnen“, Stick dort auswerfen. Danach hier „Erneut prüfen“. Nichts wird gelöscht.",
   "library.stickHealth.meaning.needsRekordboxFiles":
     "Dieser Stick braucht rekordbox, bevor ein Player die Bibliothek findet. So wird’s grün: Stick in rekordbox öffnen, dort auswerfen und die Device Library schreiben lassen — danach hier „Erneut prüfen“. SETBUILDER kann derweil Playlists lesen und Energie messen.",
   "library.stickHealth.meaning.hiddenFolder":
@@ -763,7 +763,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.volumeCurrent": "Loaded now",
   "library.stick.volumeConnect": "Connect",
   "library.stick.volumeReading": "Reading…",
-  "library.stick.volumeConnectHint": "Tap a stick, then the status turns green.",
+  "library.stick.volumeConnectHint": "Tap Connect. Then you see the stick status.",
   "library.stick.volumeLoad": "Use {name}",
   "library.stick.chooseFolder": "Choose folder",
   "library.stick.choosePdb": "export.pdb",
@@ -1062,7 +1062,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.next.eject": "You’re green. Next: eject, then put the stick in the player.",
   "library.stickHealth.next.prepare": "“Prepare for player” leaves the player library on the stick. If it is missing and a backup is in SETBUILDER-Backup, it is put back. Nothing is deleted.",
   "library.stickHealth.next.openRekordbox":
-    "Optional for 3000X, AZ and OPUS-QUAD: eject in rekordbox, then Check again.",
+    "Tap Open rekordbox, eject the stick there, then Check again here.",
   "library.stickHealth.next.restoreSnapshot":
     "Next: put back the last clean snapshot. Do not sync in rekordbox after that.",
   "library.stickHealth.next.empty":
@@ -1076,14 +1076,14 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.meaning.readyAsideHidden":
     "The player library is on the stick. The folder is named .PIONEER (hidden) — normal on many sticks. Eject and try the player; if it stays empty, open the stick in rekordbox.",
   "library.stickHealth.meaning.needsRekordbox":
-    "Playlists on the stick are current. CDJ-3000 and XDJ-XZ play them as they are. CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy, and that copy is older. Eject the stick in rekordbox, or tap “Put OneLibrary back”, then “Check again”. SETBUILDER can stay open: reading and measuring do not need you to quit.",
+    "Playlists on the stick are current. CDJ-3000 and XDJ-XZ play them as they are. CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy, and that copy is older. Tap Open rekordbox, eject the stick there, then Check again here. SETBUILDER can stay open: reading and measuring do not need you to quit.",
   "library.stickHealth.explain.playlists": "Playlists",
   "library.stickHealth.explain.playlistsBody": "Current on the stick. CDJ-3000 and XDJ-XZ play them as they are.",
   "library.stickHealth.explain.players": "Newer players",
   "library.stickHealth.explain.playersBody": "CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy. That copy is older, so the library can look out of date.",
   "library.stickHealth.explain.next": "Next",
   "library.stickHealth.explain.nextBody":
-    "Eject the stick in rekordbox, or tap “Put OneLibrary back”. Then “Check again”. Nothing is deleted. SETBUILDER can keep reading and measuring — quit only for prepare, write, or eject.",
+    "Tap Open rekordbox, eject the stick there. Then Check again here. Nothing is deleted.",
   "library.stickHealth.meaning.needsRekordboxFiles":
     "This stick needs rekordbox before a player finds the library. To go green: open the stick in rekordbox, eject there, let it write the device library — then tap “Check again” here. SETBUILDER can keep reading playlists and measuring energy in the meantime.",
   "library.stickHealth.meaning.hiddenFolder":

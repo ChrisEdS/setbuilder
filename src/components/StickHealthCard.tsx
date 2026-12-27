@@ -581,9 +581,16 @@ export function StickHealthCard({
     ) : rekordboxRunning && !open ? (
       <p className="stick-strip-next">{t("library.stickHealth.meaning.gig.rekordboxHasStick")}</p>
     ) : primary && !deferPrimaryAction && !open ? (
-      <p className="stick-strip-next">{t(nextKey(primary))}</p>
+      <p
+        className={
+          "stick-strip-next is-callout" +
+          (primary === "restoreSnapshot" ? " is-bad" : primary === "eject" ? " is-ok" : " is-warn")
+        }
+      >
+        {t(nextKey(primary))}
+      </p>
     ) : gig === "empty" && !deferPrimaryAction && !open ? (
-      <p className="stick-strip-next">{t("library.stickHealth.next.empty")}</p>
+      <p className="stick-strip-next is-callout is-warn">{t("library.stickHealth.next.empty")}</p>
     ) : null;
   const headerSheet = placement === "header";
   const details = open && !busy ? (
