@@ -169,6 +169,19 @@ function newest<T extends { id: string }>(items: readonly T[]): T | null {
   return [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).at(-1) ?? null;
 }
 
+/** A damaged or incomplete snapshot must not be offered as playable. */
+export function snapshotRestorable(
+  item: StickSnapshotInfo,
+  liveHasLibrary = false,
+): boolean {
+  return (
+    item.complete &&
+    item.playlists > 0 &&
+    item.treeOk !== false &&
+    (!liveHasLibrary || item.hasLibrary)
+  );
+}
+
 /**
  * Which snapshot "Auf letzten spielbaren Stand" uses.
  * A stick that already has a player library only accepts a snapshot that brings one back.
@@ -177,11 +190,7 @@ export function chooseSnapshotId(
   list: readonly StickSnapshotInfo[],
   liveHasLibrary: boolean,
 ): string | null {
-  const fits = (item: StickSnapshotInfo) =>
-    item.complete &&
-    item.playlists > 0 &&
-    item.treeOk !== false &&
-    (!liveHasLibrary || item.hasLibrary);
+  const fits = (item: StickSnapshotInfo) => snapshotRestorable(item, liveHasLibrary);
   const ready = newest(list.filter((item) => item.playerReady && fits(item)));
   if (ready) return ready.id;
   const before = newest(list.filter((item) => item.kind === "before-write" && fits(item)));

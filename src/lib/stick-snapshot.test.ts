@@ -8,6 +8,7 @@ import {
   SNAPSHOT_DIR,
   captureStickSnapshot,
   chooseSnapshotId,
+  snapshotRestorable,
   migrateLooseBackups,
   restoreStickSnapshot,
   listStickSnapshots,
@@ -125,6 +126,16 @@ function info(partial: Partial<StickSnapshotInfo> & Pick<StickSnapshotInfo, "id"
     ...partial,
   };
 }
+
+test("a damaged snapshot is not restorable as playable", () => {
+  assert.equal(snapshotRestorable(info({ id: "ok", playerReady: true })), true);
+  assert.equal(
+    snapshotRestorable(info({ id: "bad", playerReady: true, treeOk: false })),
+    false,
+  );
+  assert.equal(snapshotRestorable(info({ id: "empty", playlists: 0 })), false);
+  assert.equal(snapshotRestorable(info({ id: "partial", complete: false })), false);
+});
 
 test("chooseSnapshotId prefers a player-ready pair over a newer before-write", () => {
   const picked = chooseSnapshotId(

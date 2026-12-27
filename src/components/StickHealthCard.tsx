@@ -5,8 +5,10 @@ import { Tip } from "@/components/Hint";
 import { useI18n } from "@/lib/i18n/react";
 import type { MessageKey, Translate } from "@/lib/i18n/core";
 import {
+  gigStickStatus,
   primaryStickAction,
   secondaryStickActions,
+  type GigStickStatus,
   type StickAction,
   type StickHealth,
 } from "@/lib/stick-health";
@@ -20,8 +22,21 @@ const PREPARE_UI_MS = 120_000;
 
 type Tone = "ok" | "warn" | "bad" | "mute";
 
-/** The one sentence a DJ reads: what the stick does in the player right now. */
-function verdictKey(health: StickHealth, canPrepare: boolean): MessageKey {
+function gigVerdictKey(status: GigStickStatus): MessageKey {
+  switch (status) {
+    case "ready":
+      return "library.stickHealth.verdict.gig.ready";
+    case "notSafe":
+      return "library.stickHealth.verdict.gig.notSafe";
+    case "rekordboxHasStick":
+      return "library.stickHealth.verdict.gig.rekordboxHasStick";
+    case "ejected":
+      return "library.stickHealth.verdict.gig.ejected";
+  }
+}
+
+/** Longer copy stays behind Details so the strip can stay four verdicts. */
+function detailVerdictKey(health: StickHealth, canPrepare: boolean): MessageKey {
   switch (health.verdict) {
     case "ready":
       if (health.libraryAside) return "library.stickHealth.verdict.readyAside";
@@ -81,20 +96,6 @@ function nextKey(action: StickAction): MessageKey {
       return "library.stickHealth.next.openRekordbox";
     case "restoreSnapshot":
       return "library.stickHealth.next.restoreSnapshot";
-  }
-}
-
-function verdictTone(health: StickHealth): Tone {
-  switch (health.verdict) {
-    case "ready":
-      return "ok";
-    case "broken":
-    case "needsRestore":
-      return "bad";
-    case "empty":
-      return "mute";
-    default:
-      return "warn";
   }
 }
 
@@ -259,6 +260,7 @@ export function StickHealthCard({
   const { t, locale } = useI18n();
   const detailsId = useId();
   const [rekordbox, setRekordbox] = useState(false);
+  const [rekordboxRunning, setRekordboxRunning] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [busyDetail, setBusyDetail] = useState<string | null>(null);
   const [note, setNote] = useState<MessageKey | null>(null);
@@ -278,8 +280,11 @@ export function StickHealthCard({
     let ignore = false;
     void fetch("/api/desktop/rekordbox")
       .then((response) => (response.ok ? response.json() : { available: false }))
-      .then((body: { available?: boolean }) => {
-        if (!ignore) setRekordbox(Boolean(body.available));
+      .then((body: { available?: boolean; running?: boolean }) => {
+        if (!ignore) {
+          setRekordbox(Boolean(body.available));
+          setRekordboxRunning(Boolean(body.running));
+        }
       })
       .catch(() => {
         if (!ignore) setRekordbox(false);
@@ -317,30 +322,22 @@ export function StickHealthCard({
   const leadWithEject =
     caps.canEject && health.verdict === "ready" && (afterWrite || repairedOk);
   const waitingRecheck = note === "library.stickHealth.prepare.opened";
-  const primary = ejected || waitingRecheck
+  const gig = gigStickStatus(health, { ejected, rekordboxRunning });
+  const primary = ejected || waitingRecheck || rekordboxRunning
     ? null
     : deferPrimaryAction && !ejectFailed
       ? null
       : leadWithEject
         ? ("eject" as const)
         : primaryStickAction(health, caps, actionOpts);
-  // Header: keep Eject on the bar when ready (ghost), not only under Details.
-  const rowEject =
-    placement === "header" &&
-    caps.canEject &&
-    !ejected &&
-    primary !== "eject" &&
-    health.verdict === "ready";
   const secondary = ejected
     ? ([] as ReturnType<typeof secondaryStickActions>)
     : secondaryStickActions(health, caps, actionOpts).filter(
         (kind) =>
           kind !== primary &&
-          !(kind === "eject" && rowEject) &&
           !(waitingRecheck && kind === "openRekordbox"),
       );
-  const showPlayable =
-    Boolean(onRestoreSnapshot && playableId) && health.verdict !== "ready" && !ejected;
+  const showPlayable = primary === "restoreSnapshot";
 
   async function restoreSnapshot(id: string) {
     if (busy || !onRestoreSnapshot) return;
@@ -378,13 +375,15 @@ export function StickHealthCard({
     }
   }
 
-  const tone = ejected
-    ? "mute"
-    : ejectFailed
-      ? "warn"
-      : afterWrite && !ejected
-        ? "ok"
-        : verdictTone(health);
+  const tone = ejectFailed
+    ? "warn"
+    : gig === "ready"
+      ? "ok"
+      : gig === "ejected"
+        ? "mute"
+        : gig === "rekordboxHasStick"
+          ? "warn"
+          : "bad";
 
   async function openRekordbox() {
     const response = await fetch("/api/desktop/rekordbox", { method: "POST" });
@@ -525,13 +524,9 @@ export function StickHealthCard({
     }
   }
 
-  const verdict = ejected
-    ? t("library.stickHealth.verdict.ejected")
-    : ejectFailed
-      ? t("library.stickHealth.verdict.ejectFailed")
-      : afterWrite && health.verdict === "ready"
-        ? t("library.stickHealth.verdict.writeDone")
-        : t(verdictKey(health, caps.canPrepare));
+  const verdict = ejectFailed
+    ? t("library.stickHealth.verdict.ejectFailed")
+    : t(gigVerdictKey(gig));
   const followUp =
     busy && busyDetail ? (
       <p className="stick-strip-note is-busy" role="status">
@@ -545,13 +540,15 @@ export function StickHealthCard({
       <p className="stick-strip-note is-write-done">{t("library.stickHealth.meaning.writeDone")}</p>
     ) : note ? (
       <p className={"stick-strip-note" + (noteOk ? " is-ok" : " is-bad")}>{t(note)}</p>
+    ) : rekordboxRunning && !open ? (
+      <p className="stick-strip-next">{t("library.stickHealth.meaning.gig.rekordboxHasStick")}</p>
     ) : primary && !deferPrimaryAction && !open ? (
       <p className="stick-strip-next">{t(nextKey(primary))}</p>
     ) : null;
   const headerSheet = placement === "header";
   const details = open && !busy ? (
     <div className={"stick-strip-details" + (headerSheet ? " is-sheet" : "")} id={detailsId}>
-          {verdictKey(health, caps.canPrepare) === "library.stickHealth.verdict.needsRekordbox" ? (
+          {detailVerdictKey(health, caps.canPrepare) === "library.stickHealth.verdict.needsRekordbox" ? (
             <ul className="stick-strip-explain">
               <li>
                 <span className="stick-strip-explain-label">{t("library.stickHealth.explain.playlists")}</span>
@@ -594,7 +591,7 @@ export function StickHealthCard({
               </div>
             ))}
           </dl>
-          {verdictKey(health, caps.canPrepare) === "library.stickHealth.verdict.needsRekordbox" ? null : (
+          {detailVerdictKey(health, caps.canPrepare) === "library.stickHealth.verdict.needsRekordbox" ? null : (
             <p className="stick-strip-why">
               {t(headerSheet ? "library.stickHealth.whyShort" : "library.stickHealth.why")}
             </p>
@@ -610,7 +607,7 @@ export function StickHealthCard({
             />
           ) : null}
           <div className="stick-strip-more">
-            {onRecheck ? (
+            {onRecheck && !ejected && !waitingRecheck && !rekordboxRunning ? (
               <Tip
                 text={t("library.stickHealth.recheckTip")}
                 disabled={checking || busy !== null}
@@ -637,11 +634,22 @@ export function StickHealthCard({
                 </button>
               </Tip>
             ))}
+            {onRepair && !ejected && !ejectFailed ? (
+              <Tip text={tip("repair")} disabled={busy !== null} end>
+                <button
+                  type="button"
+                  className={"btn ghost" + (busy === "repair" ? " is-busy" : "")}
+                  disabled={busy !== null}
+                  onClick={() => void run("repair")}
+                >
+                  {label("repair")}
+                </button>
+              </Tip>
+            ) : null}
           </div>
         </div>
       ) : null;
 
-  const showRepair = Boolean(onRepair) && !ejected && (ejectFailed || afterWrite || health.verdict === "ready");
   const showTrail = Boolean(trailing) && busy === null;
   const actions = (
     <div
@@ -651,7 +659,7 @@ export function StickHealthCard({
       }
     >
       <div className="stick-strip-actions-main">
-        {(ejected || waitingRecheck) && onRecheck ? (
+        {(ejected || waitingRecheck || rekordboxRunning) && onRecheck ? (
           <Tip text={t("library.stickHealth.recheckTip")} disabled={checking || busy !== null}>
             <button
               type="button"
@@ -667,18 +675,6 @@ export function StickHealthCard({
               }}
             >
               {checking ? t("library.loading") : t("library.stickHealth.recheck")}
-            </button>
-          </Tip>
-        ) : null}
-        {waitingRecheck && caps.canOpenRekordbox ? (
-          <Tip text={tip("openRekordbox")} disabled={busy !== null}>
-            <button
-              type="button"
-              className={"btn ghost" + (busy === "openRekordbox" ? " is-busy" : "")}
-              disabled={busy !== null}
-              onClick={() => void run("openRekordbox")}
-            >
-              {label("openRekordbox")}
             </button>
           </Tip>
         ) : null}
@@ -715,30 +711,6 @@ export function StickHealthCard({
               onClick={() => void run(primary)}
             >
               {label(primary)}
-            </button>
-          </Tip>
-        ) : null}
-        {rowEject ? (
-          <Tip text={tip("eject")} disabled={busy !== null}>
-            <button
-              type="button"
-              className={"btn ghost" + (busy === "eject" ? " is-busy" : "")}
-              disabled={busy !== null}
-              onClick={() => void run("eject")}
-            >
-              {label("eject")}
-            </button>
-          </Tip>
-        ) : null}
-        {showRepair && !ejectFailed ? (
-          <Tip text={tip("repair")} disabled={busy !== null} end={!showTrail && !primary && !rowEject}>
-            <button
-              type="button"
-              className={"btn ghost" + (busy === "repair" ? " is-busy" : "")}
-              disabled={busy !== null}
-              onClick={() => void run("repair")}
-            >
-              {label("repair")}
             </button>
           </Tip>
         ) : null}

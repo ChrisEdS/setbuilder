@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assessStick,
+  gigStickStatus,
   inspectStick,
   primaryStickAction,
   secondaryStickActions,
@@ -204,6 +205,15 @@ test("a missing or empty database is broken", () => {
     }).verdict,
     "broken",
   );
+});
+
+test("the stick strip uses four gig verdicts", () => {
+  assert.equal(gigStickStatus({ verdict: "ready" }), "ready");
+  assert.equal(gigStickStatus({ verdict: "needsRekordbox" }), "rekordboxHasStick");
+  assert.equal(gigStickStatus({ verdict: "needsRestore" }), "notSafe");
+  assert.equal(gigStickStatus({ verdict: "broken" }), "notSafe");
+  assert.equal(gigStickStatus({ verdict: "ready" }, { rekordboxRunning: true }), "rekordboxHasStick");
+  assert.equal(gigStickStatus({ verdict: "ready" }, { ejected: true }), "ejected");
 });
 
 test("playlist writes wait for a playable tree and a closed rekordbox", () => {
