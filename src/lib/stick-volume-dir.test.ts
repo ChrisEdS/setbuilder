@@ -93,6 +93,20 @@ test("the analysis index reads ANLZ heads inside USBANLZ and skips a link that l
   assert.equal(readFileSync(path.join(root, "PIONEER", "rekordbox", "export.pdb"), "utf8"), "old-pdb");
 });
 
+test("the analysis index finds USBANLZ under a hidden .PIONEER folder", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "setbuilder-dot-pioneer-"));
+  const track = path.join(root, ".PIONEER", "USBANLZ", "P001", "0000000A");
+  mkdirSync(track, { recursive: true });
+  writeFileSync(path.join(track, "ANLZ0000.DAT"), anlzWithPath("Contents/Hidden.aiff"));
+  const entries = await readUsbAnlzIndex(root, nodeVolumeIo);
+  assert.deepEqual(entries, [
+    {
+      storedPath: "Contents/Hidden.aiff",
+      relativePath: ".PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT",
+    },
+  ]);
+});
+
 test("the analysis index lists every DAT in folder order with a few readers", async () => {
   const root = stickDir();
   const expected: string[] = [];

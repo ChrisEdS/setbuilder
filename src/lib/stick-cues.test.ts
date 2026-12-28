@@ -120,9 +120,9 @@ class MemoryDir implements DirLike {
   }
 }
 
-function stickWith(dat: MemoryFile): MemoryDir {
+function stickWith(dat: MemoryFile, pioneerName = "PIONEER"): MemoryDir {
   const root = new MemoryDir("LE_BACKUP");
-  const pioneer = new MemoryDir("PIONEER");
+  const pioneer = new MemoryDir(pioneerName);
   const library = new MemoryDir("USBANLZ");
   const group = new MemoryDir("P045");
   const track = new MemoryDir("0001506B");
@@ -144,6 +144,19 @@ test("cue times written to an existing analysis file are read back", async () =>
   const backup = root.dirs.get(BACKUP_DIR)?.files.get("ANLZ-0001506B.DAT");
   assert.ok(backup);
   assert.deepEqual([...backup.data], [...original]);
+});
+
+test("hidden .PIONEER/USBANLZ still yields the stored hot cues", async () => {
+  const path = "/Contents/Bless You/Gotta Move/Bless You - Gotta Move.mp3";
+  const hot = emptyHotCueFile().slice(28);
+  const dat = new MemoryFile("ANLZ0000.DAT", fileWith([pathTag(path), beatTag(), hot]));
+  const root = stickWith(dat, ".PIONEER");
+  const cues = await readStickHotCues(root, 0x1506b, path);
+  assert.equal(cues?.length, 0);
+  const status = await saveStickHotCues(root, 0x1506b, [{ slot: 1, timeMs: 8000, name: "Mix" }], path);
+  assert.equal(status, "written");
+  const read = await readStickHotCues(root, 0x1506b, path);
+  assert.equal(read?.[0]?.timeMs, 8000);
 });
 
 test("a bad read-back restores the analysis file", async () => {
@@ -769,6 +782,34 @@ test("a desktop volume reads every analysis path in one request", async () => {
     assert.equal(indexCalls, 1);
     assert.equal(read.located, true);
     assert.equal(read.beats, null);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a desktop index locates analysis under a hidden .PIONEER folder", async () => {
+  const root = localStickVolume("LE HIDDEN");
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { op?: string };
+    if (body.op === "anlz-index") {
+      return new Response(
+        JSON.stringify({
+          entries: [
+            {
+              storedPath: "Contents/Hidden.aiff",
+              relativePath: ".PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT",
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ error: "missing" }), { status: 404 });
+  }) as typeof fetch;
+  try {
+    const read = await readStickBeatGridDetail(root, 10, "Contents/Hidden.aiff");
+    assert.equal(read.located, true);
   } finally {
     globalThis.fetch = original;
   }
