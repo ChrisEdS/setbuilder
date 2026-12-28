@@ -10,8 +10,10 @@ import {
   readPlaylistCueCoverage,
   scanPlaylistMagic,
   stickCueCoverage,
+  stickCuesFullyKnown,
   stickTracksForMagic,
   tracksForPlaylistMagicWrite,
+  uniqueStickCueTracks,
   unreadStickTracksForCues,
   writePlaylistMagic,
   type PlaylistMagicIo,
@@ -216,6 +218,11 @@ test("unread cue tracks skip paths already known on any playlist copy", () => {
     { pdbId: 2, filePath: "/b.mp3" },
     { pdbId: 4, filePath: "/c.mp3" },
   ]);
+  assert.equal(stickCuesFullyKnown(sets), false);
+  assert.deepEqual(
+    uniqueStickCueTracks(sets).map((track) => track.filePath),
+    ["/a.mp3", "/b.mp3", "/c.mp3"],
+  );
 });
 
 test("read playlist cue coverage is path-first and treats empty ANLZ as missing", async () => {

@@ -347,7 +347,9 @@ export function SetEnergyMenu({
           ? (busyHint ?? t("builder.tool.energyBusy"))
           : tagsReady === false
             ? loadingText
-            : t("builder.tool.energyTip")
+            : fileCount > 0
+              ? t("builder.energy.coverageAria", { known: knownCount, total: fileCount })
+              : t("builder.tool.energyTip")
       }
       disabled={locked}
     >
@@ -463,7 +465,12 @@ export function SetMagicCueMenu({
           ? (busyHint ?? t("library.stick.magicBusy"))
           : cuesReady === false
             ? loadingText
-            : t("library.stick.magicTip")
+            : fileCount > 0
+              ? t("library.stick.magicCoverageAria", {
+                  known: Math.max(0, fileCount - missingCount),
+                  total: fileCount,
+                })
+              : t("library.stick.magicTip")
       }
       disabled={locked}
     >

@@ -5,6 +5,7 @@
  */
 
 import type { AnlzCue } from "@/lib/anlz-cues";
+import type { CueReadProgress, CueScanHit, PlaylistMagicIo, PlaylistMagicTrackInput } from "@/lib/playlist-magic-cues";
 import type { RekordboxStickSet } from "@/lib/rekordbox-stick";
 import type { DirLike } from "@/lib/rekordbox-stick-write";
 import { findStickDatabase } from "@/lib/rekordbox-stick-write";
@@ -97,44 +98,154 @@ async function audioIdentity(root: DirLike, filePath: string): Promise<FileIdent
   }
 }
 
-export async function applyPersistedScanCache(
+async function loadScanCacheContext(
+  sets: readonly RekordboxStickSet[],
+  root: DirLike,
+): Promise<{
+  fingerprint: StickFingerprint;
+  cache: Map<string, TrackScanRecord>;
+  live: LiveTrack[];
+} | null> {
+  installScanCacheStore();
+  const fingerprint = await readStickFingerprint(root);
+  if (!fingerprint) return null;
+  const cache = await loadStickScanCache(fingerprint.name);
+  const live = uniqueLiveTracks(fingerprint, sets);
+  await pruneStickScanCache(fingerprint, liveScanCacheKeys(fingerprint, sets));
+  return { fingerprint, cache, live };
+}
+
+function cueCacheHitsForFingerprint(
+  fingerprint: StickFingerprint,
+  cache: Map<string, TrackScanRecord>,
+  live: readonly LiveTrack[],
+): Map<string, boolean> {
+  const cueHits = new Map<string, boolean>();
+  for (const track of live) {
+    const row = cache.get(track.key);
+    if (!row?.cue) continue;
+    if (row.pdbBytes !== fingerprint.pdbBytes || row.pdbMtimeMs !== fingerprint.pdbMtimeMs) continue;
+    cueHits.set(track.filePath, row.cue.hasCues);
+  }
+  return cueHits;
+}
+
+/**
+ * Paint cached cue presence as soon as the stick fingerprint matches.
+ * ANLZ identity is checked during the cue pass, which also reports progress.
+ */
+export async function applyPersistedCueCache(
+  sets: readonly RekordboxStickSet[],
+  root: DirLike,
+): Promise<RekordboxStickSet[]> {
+  const loaded = await loadScanCacheContext(sets, root);
+  if (!loaded || loaded.cache.size === 0) return sets as RekordboxStickSet[];
+  return applyCueCacheToStickSets(sets, cueCacheHitsForFingerprint(loaded.fingerprint, loaded.cache, loaded.live));
+}
+
+const CUE_SCAN_CONCURRENCY = 6;
+
+/** Reuse unchanged cached cues, otherwise read ANLZ. Reports progress from the first file. */
+export async function scanStickCuesWithCache(
+  root: DirLike,
+  tracks: readonly PlaylistMagicTrackInput[],
+  io: Pick<PlaylistMagicIo, "readCues" | "isCancelled">,
+  onProgress?: CueReadProgress,
+): Promise<Map<string, CueScanHit>> {
+  installScanCacheStore();
+  const fingerprint = await readStickFingerprint(root);
+  const cache = fingerprint ? await loadStickScanCache(fingerprint.name) : new Map<string, TrackScanRecord>();
+  const hits = new Map<string, CueScanHit>();
+  const pending: PlaylistMagicTrackInput[] = [];
+  const seen = new Set<string>();
+  for (const track of tracks) {
+    const filePath = track.filePath.trim();
+    if (!filePath || seen.has(filePath)) continue;
+    seen.add(filePath);
+    pending.push({ ...track, filePath });
+  }
+  const presence = () => {
+    const map = new Map<string, boolean>();
+    for (const [path, hit] of hits) map.set(path, hit.hasCues);
+    return map;
+  };
+  onProgress?.(0, pending.length, presence());
+  if (!pending.length) return hits;
+
+  let cursor = 0;
+  let done = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      if (io.isCancelled?.()) return;
+      const index = cursor;
+      cursor += 1;
+      if (index >= pending.length) return;
+      const track = pending[index];
+      if (!track) return;
+      let hit: CueScanHit | null = null;
+      if (fingerprint) {
+        const key = scanCacheTrackKey(fingerprint.name, track.pdbId, track.filePath);
+        const row = cache.get(key);
+        if (
+          row?.cue &&
+          row.pdbBytes === fingerprint.pdbBytes &&
+          row.pdbMtimeMs === fingerprint.pdbMtimeMs
+        ) {
+          const live = await statStickAnalysis(root, track.pdbId, track.filePath);
+          if (live && cueIdentityMatch(row.cue, live)) {
+            hit = { hasCues: row.cue.hasCues, cues: row.cue.cues };
+          }
+        }
+      }
+      if (!hit) {
+        const cues = await io.readCues(track.pdbId, track.filePath).catch(() => null);
+        hit = { hasCues: Boolean(cues?.length), cues };
+      }
+      hits.set(track.filePath, hit);
+      const n = (done += 1);
+      onProgress?.(n, pending.length, presence());
+    }
+  }
+
+  const pool = Math.min(CUE_SCAN_CONCURRENCY, pending.length);
+  await Promise.all(Array.from({ length: pool }, () => worker()));
+  return hits;
+}
+
+/** Restore energy tags from cache after cue restore, without blocking the cue pass. */
+export async function applyPersistedEnergyCache(
   sets: readonly RekordboxStickSet[],
   root: DirLike,
 ): Promise<{ sets: RekordboxStickSet[]; energyCheckedPaths: Set<string> }> {
   installScanCacheStore();
   const fingerprint = await readStickFingerprint(root);
   if (!fingerprint) return { sets: sets as RekordboxStickSet[], energyCheckedPaths: new Set() };
-
   const cache = await loadStickScanCache(fingerprint.name);
-  const live = uniqueLiveTracks(fingerprint, sets);
   await pruneStickScanCache(fingerprint, liveScanCacheKeys(fingerprint, sets));
   if (cache.size === 0) {
     return { sets: sets as RekordboxStickSet[], energyCheckedPaths: new Set() };
   }
 
-  const cueHits = new Map<string, boolean>();
+  const live = uniqueLiveTracks(fingerprint, sets);
   const energyHits = new Map<string, EnergyCachePayload>();
-
   await mapPool(live, STAT_CONCURRENCY, async (track) => {
     const row = cache.get(track.key);
-    if (!row) return;
-    if (row.cue) {
-      const liveAnlz = await statStickAnalysis(root, track.pdbId, track.filePath);
-      if (liveAnlz && cueIdentityMatch(row.cue, liveAnlz)) {
-        cueHits.set(track.filePath, row.cue.hasCues);
-      }
-    }
-    if (row.energy) {
-      const liveAudio = await audioIdentity(root, track.filePath);
-      if (liveAudio && energyIdentityMatch(row.energy, liveAudio)) {
-        energyHits.set(track.filePath, row.energy);
-      }
+    if (!row?.energy) return;
+    const liveAudio = await audioIdentity(root, track.filePath);
+    if (liveAudio && energyIdentityMatch(row.energy, liveAudio)) {
+      energyHits.set(track.filePath, row.energy);
     }
   });
-
-  const withCues = applyCueCacheToStickSets(sets, cueHits);
-  const withEnergy = applyEnergyCacheToStickSets(withCues, energyHits);
+  const withEnergy = applyEnergyCacheToStickSets(sets, energyHits);
   return { sets: withEnergy.sets, energyCheckedPaths: withEnergy.checkedPaths };
+}
+
+export async function applyPersistedScanCache(
+  sets: readonly RekordboxStickSet[],
+  root: DirLike,
+): Promise<{ sets: RekordboxStickSet[]; energyCheckedPaths: Set<string> }> {
+  const withCues = await applyPersistedCueCache(sets, root);
+  return applyPersistedEnergyCache(withCues, root);
 }
 
 function recordBase(

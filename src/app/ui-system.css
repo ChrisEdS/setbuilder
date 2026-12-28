@@ -8376,25 +8376,23 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 .set-shell .stick-sets-fold .stick-set-energy.is-complete > .tip .stick-set-energy-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-energy.is-complete > .tip .stick-set-energy-menu > summary.btn,
 .set-shell .stick-sets-fold .stick-set-energy.is-complete > .tip .stick-set-energy-menu[open] > summary.btn,
-.set-shell .stick-sets-fold .stick-set-energy.is-complete > .tip .stick-set-energy-menu > summary.btn:hover,
-.set-shell .stick-sets-fold .stick-set-energy.is-pending > .tip .stick-set-energy-menu > summary.menu-trigger,
-.set-shell .stick-sets-fold .stick-set-energy.is-pending > .tip .stick-set-energy-menu > summary.btn,
-.set-shell .stick-sets-fold .stick-set-energy.is-missing > .tip .stick-set-energy-menu > summary.menu-trigger,
-.set-shell .stick-sets-fold .stick-set-energy.is-missing > .tip .stick-set-energy-menu > summary.btn {
-  color: var(--ui-muted) !important;
-  border-color: transparent !important;
-  background: transparent !important;
+.set-shell .stick-sets-fold .stick-set-energy.is-complete > .tip .stick-set-energy-menu > summary.btn:hover {
+  color: var(--ui-focus) !important;
+  border-color: color-mix(in srgb, var(--ui-focus) 45%, transparent) !important;
+  background: color-mix(in srgb, var(--ui-focus) 16%, transparent) !important;
 }
 
-.set-shell .stick-sets-fold .stick-set-energy.is-complete .action-icon[data-icon="energy"],
-.set-shell .stick-sets-fold .stick-set-energy.is-pending .action-icon[data-icon="energy"],
-.set-shell .stick-sets-fold .stick-set-energy.is-missing .action-icon[data-icon="energy"] {
-  fill: var(--ui-muted);
-  stroke: var(--ui-muted);
+.set-shell .stick-sets-fold .stick-set-energy.is-complete .action-icon[data-icon="energy"] {
+  fill: var(--ui-focus);
+  stroke: var(--ui-focus);
 }
 
 .set-shell .stick-sets-fold .stick-set-energy.is-incomplete > .tip .stick-set-energy-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-energy.is-incomplete > .tip .stick-set-energy-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-energy.is-missing > .tip .stick-set-energy-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-energy.is-missing > .tip .stick-set-energy-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-energy.is-pending > .tip .stick-set-energy-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-energy.is-pending > .tip .stick-set-energy-menu > summary.btn,
 .set-shell .stick-sets-fold .stick-set-energy.is-busy > .tip .stick-set-energy-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-energy.is-busy > .tip .stick-set-energy-menu > summary.btn {
   border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent) !important;
@@ -8454,6 +8452,8 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 }
 
 .set-shell .stick-sets-fold .stick-set-energy.is-incomplete .stick-set-energy-label,
+.set-shell .stick-sets-fold .stick-set-energy.is-missing .stick-set-energy-label,
+.set-shell .stick-sets-fold .stick-set-energy.is-pending .stick-set-energy-label,
 .set-shell .stick-sets-fold .stick-set-energy.is-busy .stick-set-energy-label {
   color: var(--ui-warning) !important;
 }
@@ -8471,6 +8471,8 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 }
 
 .set-shell .stick-sets-fold .stick-set-magic.is-incomplete .stick-set-magic-label,
+.set-shell .stick-sets-fold .stick-set-magic.is-missing .stick-set-magic-label,
+.set-shell .stick-sets-fold .stick-set-magic.is-pending .stick-set-magic-label,
 .set-shell .stick-sets-fold .stick-set-magic.is-busy .stick-set-magic-label {
   color: var(--ui-warning) !important;
 }
@@ -8512,24 +8514,22 @@ dialog.stick-dialog.playlist-delete-dialog .playlist-delete-spinner {
 .set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.btn,
 .set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu[open] > summary.btn,
-.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.btn:hover,
-.set-shell .stick-sets-fold .stick-set-magic.is-pending > .tip .stick-set-magic-menu > summary.menu-trigger,
-.set-shell .stick-sets-fold .stick-set-magic.is-pending > .tip .stick-set-magic-menu > summary.btn,
-.set-shell .stick-sets-fold .stick-set-magic.is-missing > .tip .stick-set-magic-menu > summary.menu-trigger,
-.set-shell .stick-sets-fold .stick-set-magic.is-missing > .tip .stick-set-magic-menu > summary.btn {
-  color: var(--ui-muted) !important;
-  border-color: transparent !important;
-  background: transparent !important;
+.set-shell .stick-sets-fold .stick-set-magic.is-complete > .tip .stick-set-magic-menu > summary.btn:hover {
+  color: var(--ui-focus) !important;
+  border-color: color-mix(in srgb, var(--ui-focus) 45%, transparent) !important;
+  background: color-mix(in srgb, var(--ui-focus) 16%, transparent) !important;
 }
 
-.set-shell .stick-sets-fold .stick-set-magic.is-complete .action-icon[data-icon="cue"],
-.set-shell .stick-sets-fold .stick-set-magic.is-pending .action-icon[data-icon="cue"],
-.set-shell .stick-sets-fold .stick-set-magic.is-missing .action-icon[data-icon="cue"] {
-  color: var(--ui-muted);
+.set-shell .stick-sets-fold .stick-set-magic.is-complete .action-icon[data-icon="cue"] {
+  color: var(--ui-focus);
 }
 
 .set-shell .stick-sets-fold .stick-set-magic.is-incomplete > .tip .stick-set-magic-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-magic.is-incomplete > .tip .stick-set-magic-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-magic.is-missing > .tip .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic.is-missing > .tip .stick-set-magic-menu > summary.btn,
+.set-shell .stick-sets-fold .stick-set-magic.is-pending > .tip .stick-set-magic-menu > summary.menu-trigger,
+.set-shell .stick-sets-fold .stick-set-magic.is-pending > .tip .stick-set-magic-menu > summary.btn,
 .set-shell .stick-sets-fold .stick-set-magic.is-busy > .tip .stick-set-magic-menu > summary.menu-trigger,
 .set-shell .stick-sets-fold .stick-set-magic.is-busy > .tip .stick-set-magic-menu > summary.btn {
   border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent) !important;
