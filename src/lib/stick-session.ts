@@ -242,6 +242,72 @@ async function asFile(handle: FileLike, relative: string): Promise<File | null> 
   return file;
 }
 
+function stickAccessState(error: unknown): "missing" | "no-access" {
+  const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "no-access";
+  return "missing";
+}
+
+/** Read-only: whether a rekordbox path is on the stick, missing, or unreadable. */
+export async function stickPathState(
+  root: DirLike,
+  filePath: string,
+): Promise<"ok" | "missing" | "no-access"> {
+  const trimmed = filePath.replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!trimmed) return "missing";
+  const variants = [trimmed];
+  const nfc = trimmed.normalize("NFC");
+  const nfd = trimmed.normalize("NFD");
+  if (nfc !== trimmed) variants.push(nfc);
+  if (nfd !== trimmed && nfd !== nfc) variants.push(nfd);
+  const parts = trimmed.split("/").filter(Boolean);
+  if (parts.length > 1) variants.push(parts.slice(1).join("/"));
+  let denied = false;
+  for (const variant of variants) {
+    const segments = variant.split("/").filter(Boolean);
+    let dir: DirLike | null = root;
+    let blocked = false;
+    for (const segment of segments.slice(0, -1)) {
+      if (!dir) break;
+      try {
+        dir = await dir.getDirectoryHandle(segment);
+      } catch (error) {
+        if (stickAccessState(error) === "no-access") {
+          denied = true;
+          blocked = true;
+        }
+        dir = null;
+        break;
+      }
+    }
+    const name = segments[segments.length - 1];
+    if (!dir || !name || blocked) continue;
+    try {
+      await dir.getFileHandle(name);
+      return "ok";
+    } catch (error) {
+      if (stickAccessState(error) === "no-access") denied = true;
+    }
+  }
+  return denied ? "no-access" : "missing";
+}
+
+/** Probe every playlist path on the stick. Read-only. */
+export async function stickPathStates(
+  root: DirLike,
+  paths: Iterable<string>,
+): Promise<(filePath: string) => "ok" | "missing" | "no-access"> {
+  const unique = [...new Set([...paths].filter(Boolean))];
+  const states = new Map<string, "ok" | "missing" | "no-access">();
+  const batch = 24;
+  for (let i = 0; i < unique.length; i += batch) {
+    const slice = unique.slice(i, i + batch);
+    const found = await Promise.all(slice.map((path) => stickPathState(root, path)));
+    slice.forEach((path, index) => states.set(path, found[index]!));
+  }
+  return (filePath) => states.get(filePath) ?? "missing";
+}
+
 /** Resolve a rekordbox path against the folder the user picked. */
 export async function resolveStickFile(root: DirLike, filePath: string): Promise<File | null> {
   const trimmed = filePath.replaceAll("\\", "/").replace(/^\/+/, "");

@@ -194,9 +194,9 @@ import { RoleCrates } from "@/components/RoleCrates";
 import {
   boothFileName,
   buildM3u,
-  buildRekordboxXml,
   downloadText,
 } from "@/lib/export-booth";
+import { buildRekordboxXmlChecked } from "@/lib/rekordbox-xml-validate";
 import { openSetPdfExport } from "@/lib/export-pdf";
 import { pickStreamingMatch } from "@/lib/match-link";
 import { autoInsertAfter, swapIntoSlot } from "@/lib/replace-track";
@@ -2102,12 +2102,20 @@ export function SetBuilder() {
   }
 
   function exportRekordbox() {
-    downloadText(
-      "SETBUILDER-rekordbox.xml",
-      buildRekordboxXml(draft, t),
-      "application/xml",
-    );
-    setStatus(t("builder.status.rekordbox"));
+    try {
+      downloadText(
+        "SETBUILDER-rekordbox.xml",
+        buildRekordboxXmlChecked(draft, t),
+        "application/xml",
+      );
+      setStatus(t("builder.status.rekordbox"));
+    } catch (err) {
+      fail(
+        "export",
+        t("builder.fail.xml"),
+        errorText(err, t, "builder.fail.xmlHint"),
+      );
+    }
   }
 
   const onStickStatus = useCallback((status: StickStatusSlice | null) => {
@@ -2121,7 +2129,8 @@ export function SetBuilder() {
         current &&
         current.verdict === next.verdict &&
         current.pioneer === next.pioneer &&
-        current.libraryAside === next.libraryAside
+        current.libraryAside === next.libraryAside &&
+        (current.audioMissing ?? 0) === (next.audioMissing ?? 0)
       ) {
         return current;
       }
@@ -4787,6 +4796,7 @@ export function SetBuilder() {
           onStickStatus={onStickStatus}
           chooseStick={chooseStickRef}
           reconnectStick={reconnectStickRef}
+          onSyncStick={() => setPendingTake("sync")}
         />
       </details>
 

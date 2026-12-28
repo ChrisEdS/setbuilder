@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { decodeXmlLocation, parseRekordboxCollectionXml } from "./rekordbox-xml.ts";
 
 const SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
@@ -26,6 +29,8 @@ const SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
     </NODE>
   </PLAYLISTS>
 </DJ_PLAYLISTS>`;
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "testing");
 
 test("collection XML yields every track and the playlist tree", () => {
   const parsed = parseRekordboxCollectionXml(SAMPLE);
@@ -63,8 +68,50 @@ test("decodeXmlLocation turns rekordbox file URLs into local paths", () => {
     "/Users/dj/Music/Night Drive.mp3",
   );
   assert.equal(decodeXmlLocation(""), "");
+  assert.equal(
+    decodeXmlLocation("file://localhost/Users/dj/Music/Track%20%232.mp3"),
+    "/Users/dj/Music/Track #2.mp3",
+  );
+  assert.equal(
+    decodeXmlLocation("file://localhost/Users/dj/Music/Track%20#2.mp3"),
+    "/Users/dj/Music/Track #2.mp3",
+  );
 });
 
 test("rejects XML that is not a rekordbox collection", () => {
   assert.throws(() => parseRekordboxCollectionXml("<html></html>"), /Ungültiges XML/);
+});
+
+test("KeyType 0 fixture keeps playlist order including umlaut and hash names", () => {
+  const xml = readFileSync(join(fixtures, "rekordbox-xml-keytype0.xml"), "utf8");
+  const parsed = parseRekordboxCollectionXml(xml);
+  assert.deepEqual(
+    parsed.sets[0]?.tracks.map((track) => track.title),
+    ["Track #2", "Über Nacht"],
+  );
+  assert.equal(parsed.library[1]?.filePath, "/Users/dj/Music/Track #2.mp3");
+});
+
+test("KeyType 1 fixture resolves playlist tracks by Location", () => {
+  const xml = readFileSync(join(fixtures, "rekordbox-xml-keytype1.xml"), "utf8");
+  const parsed = parseRekordboxCollectionXml(xml);
+  assert.deepEqual(
+    parsed.sets[0]?.tracks.map((track) => track.id),
+    ["13", "12"],
+  );
+});
+
+test("COLLECTION Entries mismatch is rejected", () => {
+  const xml = SAMPLE.replace('Entries="2"', 'Entries="99"');
+  assert.throws(() => parseRekordboxCollectionXml(xml), /COLLECTION Entries=99/);
+});
+
+test("playlist Entries mismatch is rejected", () => {
+  const xml = SAMPLE.replace('KeyType="0" Entries="2"', 'KeyType="0" Entries="99"');
+  assert.throws(() => parseRekordboxCollectionXml(xml), /Entries=99/);
+});
+
+test("unresolved playlist Key is rejected", () => {
+  const xml = SAMPLE.replace('<TRACK Key="13"/>', '<TRACK Key="999"/>');
+  assert.throws(() => parseRekordboxCollectionXml(xml), /Key 999/);
 });

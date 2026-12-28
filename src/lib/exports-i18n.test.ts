@@ -42,7 +42,7 @@ const draft: SetDraft = {
   gear: "CDJs",
   durationMinutes: 60,
   tracks: [
-    track({ id: "a", name: "Night Drive", transition: "eq-swap", why: "Opener" }),
+    track({ id: "a", name: "Night Drive", transition: "eq-swap", why: "Opener", filePath: "/Night Drive.mp3" }),
     track({
       id: "b",
       name: "Second",
@@ -50,8 +50,9 @@ const draft: SetDraft = {
       role: "anchor",
       keyCamelot: "9A",
       durationMs: 0,
+      filePath: "/Second.mp3",
     }),
-    track({ id: "c", name: "Spare", role: "safety", safetyAlt: "swap" }),
+    track({ id: "c", name: "Spare", role: "safety", safetyAlt: "swap", filePath: "/Spare.mp3" }),
   ],
 };
 
@@ -102,8 +103,8 @@ test("rekordbox XML names the alternatives playlist per language", () => {
   assert.match(buildRekordboxXml(draft), /Friday Alternativen/);
   const en = buildRekordboxXml(draft, tEn);
   assert.match(en, /Friday Alternatives/);
-  assert.match(en, /Path missing — relink the file in rekordbox/);
-  assert.match(buildRekordboxXml(draft), /Pfad fehlt — in rekordbox der Datei zuordnen/);
+  assert.match(en, /Location="file:\/\/localhost\/Night%20Drive\.mp3"/);
+  assert.doesNotMatch(buildRekordboxXml(draft), /Pfad fehlt/);
 });
 
 test("set-only comments print and copy but never become rekordbox Comments", () => {

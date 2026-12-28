@@ -51,6 +51,7 @@ const draft: SetDraft = {
       role: "safety",
       keyCamelot: "8A",
       bpm: "126",
+      filePath: "/Contents/Plan B.mp3",
     }),
   ],
 };
@@ -71,20 +72,39 @@ test("rekordbox XML reads a comma BPM and never writes NaN or a machine note as 
   const xml = buildRekordboxXml({
     ...draft,
     tracks: [
-      track({ id: "a", name: "Komma", bpm: "122,5" }),
-      track({ id: "b", name: "Leer", bpm: "" }),
-      track({ id: "c", name: "Text", bpm: "fast" }),
+      track({ id: "a", name: "Komma", bpm: "122,5", filePath: "/Komma.mp3" }),
+      track({ id: "b", name: "Leer", bpm: "", filePath: "/Leer.mp3" }),
+      track({ id: "c", name: "Text", bpm: "fast", filePath: "/Text.mp3" }),
       track({
         id: "d",
         name: "Alt",
         source: "rekordbox",
         note: "open/groove · Übergang: long-blend · Nachbar-Key (±1)",
+        filePath: "/Alt.mp3",
       }),
     ],
   });
   assert.match(xml, /AverageBpm="122\.50"/);
   assert.equal(xml.includes("NaN"), false);
   assert.equal(xml.includes("Location=\"file://localhost/open"), false);
+});
+
+test("rekordbox XML refuses a track whose only path is a generated note", () => {
+  assert.throws(
+    () =>
+      buildRekordboxXml({
+        ...draft,
+        tracks: [
+          track({
+            id: "d",
+            name: "Alt",
+            source: "rekordbox",
+            note: "open/groove · Übergang: long-blend · Nachbar-Key (±1)",
+          }),
+        ],
+      }),
+    /Datei-Location/,
+  );
 });
 
 test("m3u lists only the performance order", () => {

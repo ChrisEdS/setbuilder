@@ -228,6 +228,7 @@ test("a missing or empty database is broken", () => {
 
 test("the stick strip uses gig verdicts a DJ can act on", () => {
   assert.equal(gigStickStatus({ verdict: "ready" }), "ready");
+  assert.equal(gigStickStatus({ verdict: "ready", audioMissing: 2 }), "notSafe");
   assert.equal(gigStickStatus({ verdict: "needsRekordbox" }), "needsRekordbox");
   assert.equal(
     gigStickStatus({ verdict: "needsRekordbox" }, { rekordboxRunning: true }),

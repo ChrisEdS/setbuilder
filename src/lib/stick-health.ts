@@ -53,6 +53,8 @@ export type StickHealth = {
   libraryAside: boolean;
   /** Playlist tree is parseable and rekordbox-safe. */
   tree: PlaylistTreeReport;
+  /** Playlist tracks whose audio is missing or unreadable. Streaming is not counted. */
+  audioMissing?: number;
 };
 
 export type PdbSummary = {
@@ -193,14 +195,14 @@ export type GigStickStatus =
   | "needsRekordbox";
 
 export function gigStickStatus(
-  health: Pick<StickHealth, "verdict">,
+  health: Pick<StickHealth, "verdict" | "audioMissing">,
   opts?: { ejected?: boolean; rekordboxRunning?: boolean },
 ): GigStickStatus {
   if (opts?.ejected) return "ejected";
   if (opts?.rekordboxRunning) return "rekordboxHasStick";
   switch (health.verdict) {
     case "ready":
-      return "ready";
+      return (health.audioMissing ?? 0) > 0 ? "notSafe" : "ready";
     case "needsRekordbox":
       return "needsRekordbox";
     case "empty":

@@ -44,6 +44,8 @@ export function desktopVolumeName(root: DirLike): string | null {
 export type DesktopAnlzIndexEntry = {
   storedPath: string;
   relativePath: string;
+  size: number;
+  hasGrid: boolean;
 };
 
 function indexEntries(rows: unknown): DesktopAnlzIndexEntry[] {
@@ -54,7 +56,9 @@ function indexEntries(rows: unknown): DesktopAnlzIndexEntry[] {
     const storedPath = "storedPath" in row && typeof row.storedPath === "string" ? row.storedPath : "";
     const relativePath = "relativePath" in row && typeof row.relativePath === "string" ? row.relativePath : "";
     if (!storedPath || !relativePath) continue;
-    entries.push({ storedPath, relativePath });
+    const size = "size" in row && typeof row.size === "number" && Number.isFinite(row.size) ? row.size : 0;
+    const hasGrid = "hasGrid" in row && row.hasGrid === true;
+    entries.push({ storedPath, relativePath, size, hasGrid });
   }
   return entries;
 }
@@ -297,6 +301,35 @@ let cachedVolumeName = "";
 let cachedVolume: PersistableDir | null = null;
 
 /** One handle per saved volume name, so the analysis index is not rebuilt per track. */
+/** One read of file paths under Contents, or the volume root if Contents is missing. */
+export async function readDesktopVolumeFilesystem(name: string): Promise<string | null> {
+  if (!isSafeVolumeName(name)) return null;
+  try {
+    const payload = await postOp({ op: "fs", name, path: "" });
+    return typeof payload.filesystem === "string" && payload.filesystem.trim()
+      ? payload.filesystem.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listDesktopVolumeFiles(name: string): Promise<string[] | null> {
+  if (!isSafeVolumeName(name)) return null;
+  try {
+    let payload: Record<string, unknown>;
+    try {
+      payload = await postOp({ op: "walk", name, path: "Contents" });
+    } catch {
+      payload = await postOp({ op: "walk", name, path: "" });
+    }
+    if (!Array.isArray(payload.files)) return null;
+    return payload.files.filter((row): row is string => typeof row === "string" && Boolean(row));
+  } catch {
+    return null;
+  }
+}
+
 export function savedVolumeHandle(): PersistableDir | null {
   if (isStickEjecting()) return null;
   const name = readSavedVolumeName();

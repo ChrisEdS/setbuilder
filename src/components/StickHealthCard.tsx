@@ -17,6 +17,13 @@ import { LocalizedError } from "@/lib/i18n/error";
 import type { StickPrepareProgress, StickPrepareReporter } from "@/lib/rekordbox-stick-write";
 import { chooseSnapshotId, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import { StickSnapshotList } from "@/components/StickSnapshotList";
+import {
+  usbAnalysisGapCount,
+  usbAudioGapCount,
+  usbCheckBlocksReady,
+  type StickUsbCheck,
+  type UsbMissReason,
+} from "@/lib/stick-usb-check";
 
 /** Last-resort UI watchdog so Preparing cannot sit forever if a stick op never settles. */
 const PREPARE_UI_MS = 120_000;
@@ -257,6 +264,9 @@ export function StickHealthCard({
   trailing,
   /** Shown inside the same disclosure as the health facts (found path, intro). */
   detailsExtra,
+  usbCheck,
+  onSyncStick,
+  onLoadCollection,
 }: {
   health: StickHealth;
   onRecheck?: () => void | Promise<void>;
@@ -282,6 +292,9 @@ export function StickHealthCard({
   placement?: "card" | "header";
   trailing?: ReactNode;
   detailsExtra?: ReactNode;
+  usbCheck?: StickUsbCheck | null;
+  onSyncStick?: () => void;
+  onLoadCollection?: () => void;
 }) {
   const { t, locale } = useI18n();
   const detailsId = useId();
@@ -343,7 +356,8 @@ export function StickHealthCard({
       health.verdict === "broken" ||
       health.verdict === "needsRestore" ||
       health.verdict === "empty" ||
-      health.verdict === "incomplete");
+      health.verdict === "incomplete" ||
+      (usbCheckBlocksReady(usbCheck) && health.verdict === "ready"));
   // After write or repair the copy says “eject now” — that CTA must be visible.
   const repairedOk = noteOk && note === "library.stickHealth.fix.repaired";
   const leadWithEject =
@@ -351,14 +365,61 @@ export function StickHealthCard({
   const waitingRecheck = note === "library.stickHealth.prepare.opened";
   const restore =
     playableId ? ("ready" as const) : snapshotsLoading ? ("looking" as const) : ("none" as const);
-  const gig = gigStickStatus(health, { ejected, rekordboxRunning });
+  const audioGap = usbAudioGapCount(usbCheck) > 0 && health.verdict === "ready";
+  const movedGap =
+    (usbCheck?.totals.moved ?? 0) > 0 &&
+    (usbCheck?.totals.missing ?? 0) +
+      (usbCheck?.totals["no-access"] ?? 0) +
+      (usbCheck?.totals["not-on-stick"] ?? 0) ===
+      0 &&
+    health.verdict === "ready";
+  const fsGap = usbCheck?.filesystem === "other" && health.verdict === "ready";
+  const analysisGap =
+    usbAnalysisGapCount(usbCheck) > 0 &&
+    health.verdict === "ready" &&
+    !audioGap &&
+    !fsGap;
+  const gig = gigStickStatus(
+    {
+      verdict: health.verdict,
+      audioMissing: audioGap || fsGap ? usbCheck?.incomplete || usbAudioGapCount(usbCheck) || 1 : health.audioMissing,
+    },
+    { ejected, rekordboxRunning },
+  );
+  const usbLeadOpen =
+    !ejected && !waitingRecheck && !rekordboxRunning && !deferPrimaryAction && health.verdict === "ready";
+  const usbAction = !usbLeadOpen
+    ? null
+    : audioGap && !movedGap
+      ? usbCheck?.collectionLoaded && onSyncStick
+        ? ("sync" as const)
+        : onLoadCollection
+          ? ("load" as const)
+          : null
+      : movedGap
+        ? rekordbox
+          ? ("rekordbox" as const)
+          : onRecheck
+            ? ("recheck" as const)
+            : null
+        : fsGap
+          ? ("details" as const)
+          : analysisGap
+            ? rekordbox
+              ? ("rekordbox" as const)
+              : onRecheck
+                ? ("recheck" as const)
+                : null
+            : null;
   const primary = ejected || waitingRecheck || rekordboxRunning
     ? null
     : deferPrimaryAction && !ejectFailed
       ? null
-      : leadWithEject
+      : leadWithEject && !audioGap && !fsGap
         ? ("eject" as const)
-        : primaryStickAction(health, caps, actionOpts);
+        : usbAction === "rekordbox"
+          ? ("openRekordbox" as const)
+          : primaryStickAction(health, caps, actionOpts);
   const secondary = ejected
     ? ([] as ReturnType<typeof secondaryStickActions>)
     : secondaryStickActions(health, caps, actionOpts).filter(
@@ -367,7 +428,7 @@ export function StickHealthCard({
           !(waitingRecheck && kind === "openRekordbox"),
       );
   const showPlayable = primary === "restoreSnapshot";
-  const recheckOnStrip = stripShowsRecheck({
+  const recheckOnStrip = usbAction === "recheck" || stripShowsRecheck({
     canRecheck: Boolean(onRecheck),
     ejected,
     waitingRecheck,
@@ -379,7 +440,32 @@ export function StickHealthCard({
     verdict: health.verdict,
     restore,
   });
-  const recheckLead = ejected || waitingRecheck || rekordboxRunning;
+  const recheckLead = ejected || waitingRecheck || rekordboxRunning || usbAction === "recheck";
+  const usbLead =
+    usbAction === "sync" || usbAction === "load"
+      ? `${t("library.stickHealth.usb.missing", {
+          count:
+            (usbCheck?.totals.missing ?? 0) +
+            (usbCheck?.totals["no-access"] ?? 0) +
+            (usbCheck?.totals["not-on-stick"] ?? 0),
+        })} ${t(usbAction === "sync" ? "library.stickHealth.usb.next.sync" : "library.stickHealth.usb.next.load")}`
+      : usbAction && movedGap
+        ? `${t("library.stickHealth.usb.moved", { count: usbCheck?.totals.moved ?? 0 })} ${t(
+            usbAction === "rekordbox"
+              ? "library.stickHealth.usb.next.rekordbox"
+              : "library.stickHealth.usb.next.recheckMoved",
+          )}`
+        : usbAction === "details"
+          ? `${t("library.stickHealth.usb.fs.other", { fs: usbCheck?.filesystemLabel ?? "" })} ${t(
+              "library.stickHealth.usb.next.details",
+            )}`
+          : usbAction && analysisGap
+            ? `${t("library.stickHealth.usb.analysis", { count: usbAnalysisGapCount(usbCheck) })} ${t(
+                usbAction === "rekordbox"
+                  ? "library.stickHealth.usb.next.rekordbox"
+                  : "library.stickHealth.usb.next.recheckAnalysis",
+              )}`
+            : null;
 
   async function restoreSnapshot(id: string) {
     if (busy || !onRestoreSnapshot) return;
@@ -578,7 +664,7 @@ export function StickHealthCard({
       <p className="stick-strip-note is-ejected">{t("library.stickHealth.meaning.ejected")}</p>
     ) : ejectFailed ? (
       <p className="stick-strip-note is-bad">{t("library.stickHealth.meaning.ejectFailed")}</p>
-    ) : afterWrite && health.verdict === "ready" && !deferPrimaryAction ? (
+    ) : afterWrite && health.verdict === "ready" && !audioGap && !fsGap && !deferPrimaryAction ? (
       <p className="stick-strip-note is-write-done">{t("library.stickHealth.meaning.writeDone")}</p>
     ) : note ? (
       <p
@@ -596,6 +682,10 @@ export function StickHealthCard({
       </p>
     ) : rekordboxRunning && !open ? (
       <p className="stick-strip-next">{t("library.stickHealth.meaning.gig.rekordboxHasStick")}</p>
+    ) : usbLead && !open ? (
+      <p className={"stick-strip-next is-callout" + (analysisGap && !audioGap && !fsGap ? " is-warn" : " is-bad")}>
+        {usbLead}
+      </p>
     ) : primary && !deferPrimaryAction && !open ? (
       <p
         className={
@@ -630,10 +720,106 @@ export function StickHealthCard({
                 <span>{t("library.stickHealth.explain.nextBody")}</span>
               </li>
             </ul>
+          ) : usbLead ? (
+            <p className="stick-strip-meaning">{usbLead}</p>
           ) : (
             <p className="stick-strip-meaning">{t(meaningKey(health, caps.canPrepare, restore))}</p>
           )}
+          {usbCheck &&
+          (usbCheck.incomplete > 0 ||
+            usbCheck.totals.streaming > 0 ||
+            usbAnalysisGapCount(usbCheck) > 0 ||
+            usbCheck.unlisted > 0 ||
+            usbCheck.filesystem === "exfat" ||
+            usbCheck.filesystem === "other") ? (
+            <ul className="stick-strip-explain">
+              {usbCheck.playlists
+                .filter((item) => item.missing.length > 0)
+                .map((item) => (
+                  <li key={item.id}>
+                    <span className="stick-strip-explain-label">{item.path}</span>
+                    <span>{item.missing.length}</span>
+                  </li>
+                ))}
+              {(
+                [
+                  ["missing", "library.stickHealth.usb.reason.missing"],
+                  ["no-access", "library.stickHealth.usb.reason.noAccess"],
+                  ["not-on-stick", "library.stickHealth.usb.reason.notOnStick"],
+                  ["moved", "library.stickHealth.usb.reason.moved"],
+                  ["streaming", "library.stickHealth.usb.reason.streaming"],
+                  ["no-analysis", "library.stickHealth.usb.reason.noAnalysis"],
+                  ["empty-analysis", "library.stickHealth.usb.reason.emptyAnalysis"],
+                  ["no-grid", "library.stickHealth.usb.reason.noGrid"],
+                ] as Array<
+                  [
+                    UsbMissReason,
+                    | "library.stickHealth.usb.reason.missing"
+                    | "library.stickHealth.usb.reason.noAccess"
+                    | "library.stickHealth.usb.reason.notOnStick"
+                    | "library.stickHealth.usb.reason.moved"
+                    | "library.stickHealth.usb.reason.streaming"
+                    | "library.stickHealth.usb.reason.noAnalysis"
+                    | "library.stickHealth.usb.reason.emptyAnalysis"
+                    | "library.stickHealth.usb.reason.noGrid",
+                  ]
+                >
+              )
+                .filter(([reason]) => (usbCheck.totals[reason] ?? 0) > 0)
+                .map(([reason, key]) => (
+                  <li key={reason}>
+                    <span>{t(key, { count: usbCheck.totals[reason] })}</span>
+                  </li>
+                ))}
+              {usbCheck.unlisted > 0 ? (
+                <li>
+                  <span>{t("library.stickHealth.usb.unlisted", { count: usbCheck.unlisted })}</span>
+                </li>
+              ) : null}
+              {usbCheck.filesystem === "exfat" ? (
+                <li>
+                  <span>{t("library.stickHealth.usb.fs.exfat")}</span>
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
           <dl className="stick-strip-facts">
+            {usbAudioGapCount(usbCheck) > 0 ? (
+              <div className="is-bad">
+                <dt>{t("library.stickHealth.fact.audio")}</dt>
+                <dd>
+                  {(usbCheck?.totals.moved ?? 0) > 0 &&
+                  (usbCheck?.totals.missing ?? 0) +
+                    (usbCheck?.totals["no-access"] ?? 0) +
+                    (usbCheck?.totals["not-on-stick"] ?? 0) ===
+                    0
+                    ? t("library.stickHealth.usb.moved", { count: usbCheck?.totals.moved ?? 0 })
+                    : t("library.stickHealth.usb.missing", { count: usbAudioGapCount(usbCheck) })}
+                </dd>
+              </div>
+            ) : null}
+            {usbAnalysisGapCount(usbCheck) > 0 ? (
+              <div className="is-warn">
+                <dt>{t("library.stickHealth.fact.analysis")}</dt>
+                <dd>{t("library.stickHealth.usb.analysis", { count: usbAnalysisGapCount(usbCheck) })}</dd>
+              </div>
+            ) : null}
+            {usbCheck && usbCheck.unlisted > 0 ? (
+              <div className="is-warn">
+                <dt>{t("library.stickHealth.fact.unlisted")}</dt>
+                <dd>{t("library.stickHealth.usb.unlisted", { count: usbCheck.unlisted })}</dd>
+              </div>
+            ) : null}
+            {usbCheck?.filesystem === "other" || usbCheck?.filesystem === "exfat" ? (
+              <div className={usbCheck.filesystem === "other" ? "is-bad" : "is-warn"}>
+                <dt>{t("library.stickHealth.fact.filesystem")}</dt>
+                <dd>
+                  {usbCheck.filesystem === "other"
+                    ? t("library.stickHealth.usb.fs.other", { fs: usbCheck.filesystemLabel ?? "" })
+                    : t("library.stickHealth.usb.fs.exfat")}
+                </dd>
+              </div>
+            ) : null}
             {facts(health, t).map((fact) => (
               <div key={fact.id} className={`is-${fact.tone}`}>
                 <dt>{fact.label}</dt>
@@ -749,6 +935,16 @@ export function StickHealthCard({
               {t(busy === "snapshot" ? "library.stickSnapshot.working" : "library.stickSnapshot.restore")}
             </button>
           </Tip>
+        ) : null}
+        {usbAction === "sync" || usbAction === "load" ? (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy !== null}
+            onClick={() => (usbAction === "sync" ? onSyncStick?.() : onLoadCollection?.())}
+          >
+            {t(usbAction === "sync" ? "library.stickHealth.usb.sync" : "library.stickHealth.usb.load")}
+          </button>
         ) : null}
         {primary && primary !== "restoreSnapshot" ? (
           <Tip text={tip(primary)} disabled={busy !== null}>

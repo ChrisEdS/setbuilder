@@ -32,6 +32,18 @@ const de = {
   // rekordbox booth export
   "exports.booth.pathMissing": "Pfad fehlt — in rekordbox der Datei zuordnen",
   "exports.booth.alternativesPlaylist": "{title} Alternativen",
+  "exports.xml.badLocation": "Ungültige Location-URI: {location}",
+  "exports.xml.missingLocation": "Track {track} hat keine Datei-Location. Jedem Titel einen lokalen Dateipfad geben und XML für rekordbox erneut wählen.",
+  "exports.xml.httpLocation": "Track {track} hat eine Stream-URL statt eines Dateipfads. Die lokale Datei zuordnen und XML für rekordbox erneut wählen.",
+  "exports.xml.emptySet": "Das Set ist leer. Titel ins Set legen und XML für rekordbox erneut wählen.",
+  "exports.xml.controlChar": "Track {track} enthält ein ungültiges Steuerzeichen. Den Namen bereinigen und XML für rekordbox erneut wählen.",
+  "exports.xml.invalid": "Ungültiges rekordbox-XML. Die Collection in rekordbox erneut als XML exportieren und laden.",
+  "exports.xml.collectionEntries": "COLLECTION Entries={entries} passt nicht zu {count} TRACK-Knoten. Die Collection in rekordbox erneut als XML exportieren und laden.",
+  "exports.xml.playlistEntries": "Playlist „{playlist}“: Entries={entries} passt nicht zu {count} TRACK-Referenzen. Die Collection in rekordbox erneut als XML exportieren und laden.",
+  "exports.xml.unresolvedKey": "Playlist „{playlist}“: Key {key} zeigt auf keinen Track. Die Collection in rekordbox erneut als XML exportieren und laden.",
+  "exports.xml.badKeyType": "Playlist „{playlist}“ hat KeyType {keyType}. Erlaubt sind 0 (TrackID) und 1 (Location).",
+  "exports.xml.duplicateTrackId": "TrackID {id} kommt in der COLLECTION mehrfach vor. Die Collection in rekordbox erneut als XML exportieren und laden.",
+  "exports.xml.selfCheck": "Die geschriebene XML stimmt nicht mit dem Set überein. XML für rekordbox erneut wählen.",
 
   // rekordbox collection / master.db / CSV import
   "exports.rekordbox.invalidXml": "Ungültiges XML — rekordbox Export Collection (.xml) erwartet.",
@@ -131,6 +143,18 @@ const en: Record<keyof typeof de, string> = {
 
   "exports.booth.pathMissing": "Path missing — relink the file in rekordbox",
   "exports.booth.alternativesPlaylist": "{title} Alternatives",
+  "exports.xml.badLocation": "Invalid Location URI: {location}",
+  "exports.xml.missingLocation": "Track {track} has no file Location. Give every title a local file path and choose XML for rekordbox again.",
+  "exports.xml.httpLocation": "Track {track} has a stream URL instead of a file path. Relink the local file and choose XML for rekordbox again.",
+  "exports.xml.emptySet": "The set is empty. Add titles to the set and choose XML for rekordbox again.",
+  "exports.xml.controlChar": "Track {track} contains an invalid control character. Clean the name and choose XML for rekordbox again.",
+  "exports.xml.invalid": "Invalid rekordbox XML. Export the collection as XML in rekordbox again and load it.",
+  "exports.xml.collectionEntries": "COLLECTION Entries={entries} does not match {count} TRACK nodes. Export the collection as XML in rekordbox again and load it.",
+  "exports.xml.playlistEntries": "Playlist “{playlist}”: Entries={entries} does not match {count} TRACK references. Export the collection as XML in rekordbox again and load it.",
+  "exports.xml.unresolvedKey": "Playlist “{playlist}”: Key {key} does not match any track. Export the collection as XML in rekordbox again and load it.",
+  "exports.xml.badKeyType": "Playlist “{playlist}” has KeyType {keyType}. Allowed values are 0 (TrackID) and 1 (Location).",
+  "exports.xml.duplicateTrackId": "TrackID {id} appears more than once in COLLECTION. Export the collection as XML in rekordbox again and load it.",
+  "exports.xml.selfCheck": "The written XML does not match the set. Choose XML for rekordbox again.",
 
   "exports.rekordbox.invalidXml": "Invalid XML — a rekordbox Export Collection (.xml) is expected.",
   "exports.rekordbox.noKeyTracks": "No tracks with key/BPM found in the XML. In rekordbox: Analysis → analyze keys, then export the collection as XML.",
