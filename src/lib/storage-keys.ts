@@ -24,6 +24,9 @@ export const LIST_DENSITY_KEY_LEGACY = "setform-list-density-v1";
 export const STICK_IDB_NAME = "setbuilder-stick";
 export const STICK_IDB_NAME_LEGACY = "setform-stick";
 
+/** Persistent cue / energy scan results, keyed by stick + track identity. */
+export const SCAN_CACHE_IDB_NAME = "setbuilder-scan-cache";
+
 /** Persist “do not show again” for the mid-session stick-lost dialog. */
 export const STICK_LOST_HIDE_KEY = "setbuilder-stick-lost-hide-v1";
 export const STICK_LOST_HIDE_KEY_LEGACY = "setform-stick-lost-hide-v1";

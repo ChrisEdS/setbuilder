@@ -835,6 +835,49 @@ export async function readStickBeatGrid(root: DirLike, trackId: number, filePath
   return (await readStickBeatGridDetail(root, trackId, filePath)).beats;
 }
 
+async function identityOf(file: FileLike | null): Promise<{ size: number; mtimeMs: number } | null> {
+  if (!file) return null;
+  try {
+    const blob = await file.getFile();
+    return { size: blob.size, mtimeMs: blob.lastModified ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Size and mtime of the ANLZ DAT/EXT the cue reader would open. */
+export async function statStickAnalysis(
+  root: DirLike,
+  trackId: number,
+  filePath = "",
+): Promise<{ dat: { size: number; mtimeMs: number }; ext: { size: number; mtimeMs: number } | null } | null> {
+  const located = await locateAnalysis(root, trackId, filePath);
+  if (!located) return null;
+  const datFile = await maybeFile(located.dir, located.datName);
+  const extFile = await maybeFile(located.dir, pairedExt(located.datName));
+  const dat = (await identityOf(datFile)) ?? (await identityOf(extFile));
+  if (!dat) return null;
+  return { dat, ext: await identityOf(extFile) };
+}
+
+/** Hot cues, memory cues, and ANLZ identity after a finished read or write. */
+export async function readStickCueSnapshot(
+  root: DirLike,
+  trackId: number,
+  filePath = "",
+): Promise<{
+  cues: AnlzCue[];
+  memoryCues: MemoryCue[];
+  dat: { size: number; mtimeMs: number };
+  ext: { size: number; mtimeMs: number } | null;
+} | null> {
+  const identity = await statStickAnalysis(root, trackId, filePath);
+  if (!identity) return null;
+  const cues = (await readStickHotCues(root, trackId, filePath)) ?? [];
+  const memoryCues = (await readStickMemoryCues(root, trackId, filePath)) ?? [];
+  return { cues, memoryCues, dat: identity.dat, ext: identity.ext };
+}
+
 /**
  * Beat grid from the newest SETBUILDER-Backup of this analysis file.
  * Read only. A missing backup is null and does not create the folder.
@@ -1049,6 +1092,11 @@ async function saveStickHotCuesUnlocked(
     }
     if (result === "written") status = "written";
   }
+  if (status === "written") {
+    void import("@/lib/scan-cache-hydrate")
+      .then((mod) => mod.refreshCueCacheAfterWrite(root, trackId, filePath))
+      .catch(() => undefined);
+  }
   return status;
 }
 
@@ -1146,6 +1194,11 @@ async function saveStickMemoryCuesUnlocked(
       return "rejected";
     }
     if (result === "written") status = "written";
+  }
+  if (status === "written") {
+    void import("@/lib/scan-cache-hydrate")
+      .then((mod) => mod.refreshCueCacheAfterWrite(root, trackId, filePath))
+      .catch(() => undefined);
   }
   return status;
 }

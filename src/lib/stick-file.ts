@@ -547,9 +547,13 @@ export async function missingEnergyFromFiles(
   }>,
   root?: DirLike | null,
   onProgress?: EnergyReadProgress,
+  skipPaths?: ReadonlySet<string>,
 ): Promise<Map<string, number>> {
   const pending = tracks.filter(
-    (track) => !hasKnownEnergy(track) && Boolean(track.filePath?.trim()),
+    (track) =>
+      !hasKnownEnergy(track) &&
+      Boolean(track.filePath?.trim()) &&
+      !skipPaths?.has(track.filePath!.trim()),
   );
   const levels = new Map<string, number>();
   const byPath = new Map<string, number | undefined>();
@@ -738,9 +742,10 @@ export async function missingStickEnergyFromFiles(
   sets: readonly RekordboxStickSet[],
   root?: DirLike | null,
   onProgress?: EnergyReadProgress,
+  skipPaths?: ReadonlySet<string>,
 ): Promise<Map<string, MeasuredEnergy>> {
   const tracks = sets.flatMap((set) => set.tracks);
-  const levels = await missingEnergyFromFiles(tracks, root, onProgress);
+  const levels = await missingEnergyFromFiles(tracks, root, onProgress, skipPaths);
   return taggedEnergyFromLevels(tracks, levels);
 }
 

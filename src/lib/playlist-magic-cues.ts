@@ -147,15 +147,20 @@ export type CueReadProgress = (
   presence?: ReadonlyMap<string, boolean>,
 ) => void;
 
+export type CueScanHit = {
+  hasCues: boolean;
+  cues: readonly AnlzCue[] | null;
+};
+
 const CUE_READ_CONCURRENCY = 6;
 const CUE_YIELD_EVERY = 8;
 
-export async function readPlaylistCueCoverage(
+export async function readPlaylistCueScan(
   tracks: readonly PlaylistMagicTrackInput[],
   io: Pick<PlaylistMagicIo, "readCues" | "yieldEach" | "isCancelled">,
   onProgress?: CueReadProgress,
-): Promise<Map<string, boolean>> {
-  const presence = new Map<string, boolean>();
+): Promise<Map<string, CueScanHit>> {
+  const hits = new Map<string, CueScanHit>();
   const pending: PlaylistMagicTrackInput[] = [];
   const seen = new Set<string>();
   for (const track of tracks) {
@@ -164,8 +169,13 @@ export async function readPlaylistCueCoverage(
     seen.add(filePath);
     pending.push({ ...track, filePath });
   }
-  onProgress?.(0, pending.length, presence);
-  if (!pending.length) return presence;
+  const presence = () => {
+    const map = new Map<string, boolean>();
+    for (const [path, hit] of hits) map.set(path, hit.hasCues);
+    return map;
+  };
+  onProgress?.(0, pending.length, presence());
+  if (!pending.length) return hits;
 
   let cursor = 0;
   let done = 0;
@@ -178,9 +188,9 @@ export async function readPlaylistCueCoverage(
       const track = pending[index];
       if (!track) return;
       const cues = await io.readCues(track.pdbId, track.filePath).catch(() => null);
-      presence.set(track.filePath, Boolean(cues?.length));
+      hits.set(track.filePath, { hasCues: Boolean(cues?.length), cues });
       const n = (done += 1);
-      onProgress?.(n, pending.length, presence);
+      onProgress?.(n, pending.length, presence());
       if (n % CUE_YIELD_EVERY === 0 || n === pending.length) {
         if (io.yieldEach) await io.yieldEach();
         else {
@@ -194,6 +204,17 @@ export async function readPlaylistCueCoverage(
 
   const pool = Math.min(CUE_READ_CONCURRENCY, pending.length);
   await Promise.all(Array.from({ length: pool }, () => worker()));
+  return hits;
+}
+
+export async function readPlaylistCueCoverage(
+  tracks: readonly PlaylistMagicTrackInput[],
+  io: Pick<PlaylistMagicIo, "readCues" | "yieldEach" | "isCancelled">,
+  onProgress?: CueReadProgress,
+): Promise<Map<string, boolean>> {
+  const hits = await readPlaylistCueScan(tracks, io, onProgress);
+  const presence = new Map<string, boolean>();
+  for (const [path, hit] of hits) presence.set(path, hit.hasCues);
   return presence;
 }
 
