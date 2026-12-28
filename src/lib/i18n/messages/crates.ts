@@ -329,6 +329,8 @@ const de = {
   "crates.player.phrase.bridge": "Bridge",
   "crates.player.cueRejected":
     "Der Stick ist wieder wie vorher. Die Cues bleiben im Set. Der CDJ sieht sie noch nicht.",
+  "crates.player.stickBlocked":
+    "Schreiben blockiert. rekordbox schließen, oder warten bis Magic Cue fertig ist.",
   "crates.player.close": "Player schließen",
   "crates.player.closeTip": "Player-Leiste schließen.",
   "crates.player.then": "danach {join}",
@@ -719,6 +721,8 @@ const en: Record<keyof typeof de, string> = {
   "crates.player.phrase.bridge": "Bridge",
   "crates.player.cueRejected":
     "The stick is back as it was. The cues stay in the set. The CDJ does not have them yet.",
+  "crates.player.stickBlocked":
+    "Write blocked. Close rekordbox, or wait until Magic Cue finishes.",
   "crates.player.close": "Close player",
   "crates.player.closeTip": "Close the player bar.",
   "crates.player.then": "then {join}",

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseRekordboxPdb, type PdbLibrary, type PdbTrack } from "./rekordbox-pdb.ts";
 import { translate } from "./i18n/core.ts";
+import { LocalizedError } from "./i18n/error.ts";
 import { DEFAULT_SET } from "./set.ts";
 import {
   BACKUP_DIR,
@@ -454,7 +455,8 @@ test("an open rekordbox 7.3 baseline blocks the write and changes nothing", asyn
   rekordbox.files.set("exportSyncCore.db-wal", wal);
   await assert.rejects(
     writeSetToStick(root, tracks, "Friday", new Date(2026, 9, 13, 18, 8, 41)),
-    (error: unknown) => error instanceof PdbWriteError && error.key === "exports.stickWrite.libraryBusy",
+    (error: unknown) =>
+      error instanceof LocalizedError && error.key === "library.stickWrite.blockedBusy",
   );
   assert.deepEqual(db.data, before);
   assert.deepEqual(lib.data, libraryBefore);

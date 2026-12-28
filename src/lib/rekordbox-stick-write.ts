@@ -24,7 +24,7 @@
 
 import type { MessageKey } from "@/lib/i18n/core";
 import { inspectPlaylistTree, parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
-import { withStickWriteLock } from "@/lib/stick-write-lock";
+import { withStickMutation } from "@/lib/stick-write-guard";
 import {
   addPlaylistToPdb,
   addTracksToPdb,
@@ -983,7 +983,7 @@ export async function writeSetToStick(
 ): Promise<StickWriteDone> {
   const run = () =>
     writeSetToStickUnlocked(root, tracks, title, now, alternativesLabel, extraTracks);
-  return alreadyLocked ? run() : withStickWriteLock(run);
+  return alreadyLocked ? run() : withStickMutation(root, run);
 }
 
 async function writeSetToStickUnlocked(
@@ -1121,7 +1121,7 @@ export async function rewriteSetToStick(
   now: Date = new Date(),
   alternativesLabel = "Alternativen",
 ): Promise<StickWriteDone> {
-  return withStickWriteLock(() => rewriteSetToStickUnlocked(root, tracks, title, now, alternativesLabel));
+  return withStickMutation(root, () => rewriteSetToStickUnlocked(root, tracks, title, now, alternativesLabel));
 }
 
 async function rewriteSetToStickUnlocked(
@@ -1336,7 +1336,7 @@ export async function deletePlaylistFromStick(
   kind: "playlist" | "history",
   now: Date = new Date(),
 ): Promise<StickPlaylistDeleteDone> {
-  return withStickWriteLock(() => deletePlaylistFromStickUnlocked(root, playlistId, kind, now));
+  return withStickMutation(root, () => deletePlaylistFromStickUnlocked(root, playlistId, kind, now));
 }
 
 async function deletePlaylistFromStickUnlocked(
@@ -1468,6 +1468,10 @@ export async function latestBackupName(root: DirLike): Promise<string | null> {
 
 /** Puts a named SETBUILDER-Backup export-*.pdb back as export.pdb after a parse check. */
 export async function restoreBackup(root: DirLike, backupName: string): Promise<string> {
+  return withStickMutation(root, () => restoreBackupUnlocked(root, backupName));
+}
+
+async function restoreBackupUnlocked(root: DirLike, backupName: string): Promise<string> {
   const location = await findStickDatabase(root);
   const dir = await resolveBackupDir(root);
   if (!dir || !/^export-\d{8}-\d{6}\.pdb$/.test(backupName)) {
@@ -1556,7 +1560,7 @@ export async function prepareStickForPlayers(
   backupName: string | null;
   restored: boolean;
 }> {
-  return withStickWriteLock(() => prepareStickForPlayersUnlocked(root, now, report));
+  return withStickMutation(root, () => prepareStickForPlayersUnlocked(root, now, report));
 }
 
 async function prepareStickForPlayersUnlocked(
@@ -1603,7 +1607,7 @@ export async function restorePlayerLibrary(
   root: DirLike,
   report?: StickPrepareReporter,
 ): Promise<string> {
-  return withStickWriteLock(() => restorePlayerLibraryUnlocked(root, report));
+  return withStickMutation(root, () => restorePlayerLibraryUnlocked(root, report));
 }
 
 async function restorePlayerLibraryUnlocked(

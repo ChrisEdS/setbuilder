@@ -415,6 +415,10 @@ const de = {
   "library.stickWrite.refused": "Dieser Stick kann nicht sicher beschrieben werden. {reason}",
   "library.stickWrite.blockedRunning":
     "rekordbox ist offen. Dort auswerfen oder rekordbox schließen, dann hier schreiben.",
+  "library.stickWrite.blockedBusy":
+    "Die Player-Bibliothek auf dem Stick ist noch offen. rekordbox schließen oder den Stick dort auswerfen.",
+  "library.stickWrite.blockedLocked":
+    "Der Stick wird gerade beschrieben. Warten, bis Magic Cue oder das andere Fenster fertig ist.",
   "library.stickWrite.blockedHealth":
     "Dieser Stick ist noch nicht schreibbereit. Zuerst den nächsten Schritt oben, dann schreiben.",
   "library.stickWrite.write": "Auf Stick schreiben",
@@ -1026,6 +1030,10 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.refused": "This stick can't be written to safely. {reason}",
   "library.stickWrite.blockedRunning":
     "rekordbox is open. Eject the stick there or quit rekordbox, then write here.",
+  "library.stickWrite.blockedBusy":
+    "The player library on the stick is still open. Close rekordbox or eject the stick there.",
+  "library.stickWrite.blockedLocked":
+    "The stick is being written. Wait until Magic Cue or the other window finishes.",
   "library.stickWrite.blockedHealth":
     "This stick is not ready to write. Do the next step above first, then write.",
   "library.stickWrite.write": "Write to stick",

@@ -1061,7 +1061,8 @@ function PreviewDock({
           return;
         }
         const status = await saveStickHotCues(root, pdbId, next, filePath);
-        setCueNotice(status === "written" ? null : status === "rejected" ? rejected : setOnly);
+        const blocked = status === "rekordbox" || status === "busy" || status === "locked";
+        setCueNotice(status === "written" ? null : blocked ? t("crates.player.stickBlocked") : status === "rejected" ? rejected : setOnly);
       })();
     }, 400);
   }
@@ -1115,6 +1116,10 @@ function PreviewDock({
         setGridNotice(null);
         return;
       }
+      if (status === "rekordbox" || status === "busy" || status === "locked") {
+        setGridNotice(t("crates.player.stickBlocked"));
+        return;
+      }
       if (status === "rejected" && gridsEqual(beatsRef.current, snapshot)) {
         const undone = snapshot ? shiftBeatTimes(snapshot, -delta) : null;
         if (undone) applyShownGrid(undone, phraseSnapshot);
@@ -1151,6 +1156,10 @@ function PreviewDock({
       if (openTrack.current !== shiftTrack) return;
       if (status === "written") {
         setGridNotice(null);
+        return;
+      }
+      if (status === "rekordbox" || status === "busy" || status === "locked") {
+        setGridNotice(t("crates.player.stickBlocked"));
         return;
       }
       if (status === "rejected" && gridsEqual(beatsRef.current, shown)) {
@@ -1274,6 +1283,10 @@ function PreviewDock({
         if (openTrack.current !== undoTrack) return;
         if (status === "written") {
           setGridNotice(null);
+          return;
+        }
+        if (status === "rekordbox" || status === "busy" || status === "locked") {
+          setGridNotice(t("crates.player.stickBlocked"));
           return;
         }
         if (status === "rejected") {

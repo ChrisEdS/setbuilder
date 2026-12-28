@@ -20,10 +20,40 @@ import { BACKUP_DIR } from "@/lib/brand";
 import { getStickFilesEpoch, listRememberedAnalysisFiles, lookupStickAnalysisFile } from "@/lib/stick-audio";
 import { desktopVolumeName, readDesktopAnlzIndex } from "@/lib/stick-volume-client";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
-import { withStickWriteLock } from "@/lib/stick-write-lock";
+import { LocalizedError } from "@/lib/i18n/error";
+import { withStickMutation } from "@/lib/stick-write-guard";
 import type { MemoryCue } from "@/lib/set";
 
-export type CueStickStatus = "written" | "missing" | "rejected" | "no-stick" | "no-id";
+export type CueStickStatus =
+  | "written"
+  | "missing"
+  | "rejected"
+  | "no-stick"
+  | "no-id"
+  | "rekordbox"
+  | "busy"
+  | "locked";
+
+function cueBlockStatus(error: unknown): CueStickStatus | null {
+  if (!(error instanceof LocalizedError)) return null;
+  if (error.key === "library.stickWrite.blockedRunning") return "rekordbox";
+  if (error.key === "library.stickWrite.blockedBusy") return "busy";
+  if (error.key === "library.stickWrite.blockedLocked") return "locked";
+  return null;
+}
+
+async function withCueMutation(
+  root: DirLike,
+  run: () => Promise<CueStickStatus>,
+): Promise<CueStickStatus> {
+  try {
+    return await withStickMutation(root, run);
+  } catch (error) {
+    const blocked = cueBlockStatus(error);
+    if (blocked) return blocked;
+    throw error;
+  }
+}
 
 const DAT = "ANLZ0000.DAT";
 const ANALYSIS_DAT = /^ANLZ\d+\.DAT$/i;
@@ -868,7 +898,7 @@ export async function saveStickBeatGrid(
   deltaMs: number,
   filePath = "",
 ): Promise<CueStickStatus> {
-  return withStickWriteLock(() => saveStickBeatGridUnlocked(root, trackId, deltaMs, filePath));
+  return withCueMutation(root, () => saveStickBeatGridUnlocked(root, trackId, deltaMs, filePath));
 }
 
 async function saveStickBeatGridUnlocked(
@@ -920,7 +950,7 @@ export async function saveStickAnalyzedGrid(
   beats: readonly AnlzBeat[],
   filePath = "",
 ): Promise<CueStickStatus> {
-  return withStickWriteLock(() => saveStickAnalyzedGridUnlocked(root, trackId, beats, filePath));
+  return withCueMutation(root, () => saveStickAnalyzedGridUnlocked(root, trackId, beats, filePath));
 }
 
 async function saveStickAnalyzedGridUnlocked(
@@ -984,7 +1014,7 @@ export async function saveStickHotCues(
   cues: AnlzCue[],
   filePath = "",
 ): Promise<CueStickStatus> {
-  return withStickWriteLock(() => saveStickHotCuesUnlocked(root, trackId, cues, filePath));
+  return withCueMutation(root, () => saveStickHotCuesUnlocked(root, trackId, cues, filePath));
 }
 
 async function saveStickHotCuesUnlocked(
@@ -1082,7 +1112,7 @@ export async function saveStickMemoryCues(
   cues: readonly MemoryCue[],
   filePath = "",
 ): Promise<CueStickStatus> {
-  return withStickWriteLock(() => saveStickMemoryCuesUnlocked(root, trackId, cues, filePath));
+  return withCueMutation(root, () => saveStickMemoryCuesUnlocked(root, trackId, cues, filePath));
 }
 
 async function saveStickMemoryCuesUnlocked(
