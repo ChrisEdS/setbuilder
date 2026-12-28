@@ -2,6 +2,7 @@ import {
   decodeStoredDraft,
   encodeStoredDraft,
   normalizeDraftTrack,
+  normalizeStoredDraft,
 } from "@/lib/draft-codec";
 import {
   DRAFT_EVENT,
@@ -11,7 +12,7 @@ import {
   readLocal,
   writeLocal,
 } from "@/lib/storage-keys";
-import { DEFAULT_SET, type SetDraft, type SetTrack } from "@/lib/set";
+import { DEFAULT_SET, withClampedSlot, type SetDraft, type SetTrack } from "@/lib/set";
 
 let cachedRaw: string | null | undefined;
 let cachedDraft: SetDraft = DEFAULT_SET;
@@ -20,6 +21,11 @@ let draftPersisted = true;
 
 export function normalizeTrack(track: SetTrack): SetTrack {
   return normalizeDraftTrack(track) ?? track;
+}
+
+/** Load a setup or uploaded JSON through the same repair path as localStorage. */
+export function hydrateDraft(value: unknown): SetDraft | null {
+  return normalizeStoredDraft(value);
 }
 
 export function isDraftPersisted(): boolean {
@@ -75,7 +81,8 @@ export function subscribeDraft(onStoreChange: () => void) {
 }
 
 export function persistDraft(draft: SetDraft) {
-  const raw = encodeStoredDraft(draft);
+  const next = withClampedSlot(draft);
+  const raw = encodeStoredDraft(next);
   try {
     writeLocal(STORAGE_KEY, raw);
     draftPersisted = true;
@@ -84,6 +91,6 @@ export function persistDraft(draft: SetDraft) {
     draftPersisted = false;
   }
   cachedRaw = raw;
-  cachedDraft = draft;
+  cachedDraft = next;
   window.dispatchEvent(new Event(DRAFT_EVENT));
 }

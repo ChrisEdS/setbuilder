@@ -41,6 +41,7 @@ const de = {
   "api.tidal.playlistUnreadable": "Tidal-Playlist nicht lesbar. Mit Tidal verbinden oder einen öffentlichen Playlist-Link nutzen.",
   "api.tidal.playlistFailed": "Tidal-Playlist fehlgeschlagen ({status})",
   "api.tidal.playlistEmpty": "Tidal-Playlist enthält keine lesbaren Tracks.",
+  "api.tidal.playlistsFailed": "Tidal-Playlists fehlgeschlagen ({status})",
 
   // Tidal key enrichment
   "api.enrich.notConfigured": "Tidal Keys brauchen TIDAL_CLIENT_ID + TIDAL_CLIENT_SECRET in .env.local (developer.tidal.com).",
@@ -109,6 +110,7 @@ const en: Record<keyof typeof de, string> = {
   "api.tidal.playlistUnreadable": "Tidal playlist not readable. Connect Tidal or use a public playlist link.",
   "api.tidal.playlistFailed": "Tidal playlist failed ({status})",
   "api.tidal.playlistEmpty": "The Tidal playlist has no readable tracks.",
+  "api.tidal.playlistsFailed": "Loading Tidal playlists failed ({status})",
 
   "api.enrich.notConfigured": "Tidal keys need TIDAL_CLIENT_ID + TIDAL_CLIENT_SECRET in .env.local (developer.tidal.com).",
   "api.enrich.matchedSearch": "Tidal: {matched}/{checked} keys/BPM matched · {search} via title search",

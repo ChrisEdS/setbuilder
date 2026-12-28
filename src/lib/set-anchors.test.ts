@@ -6,6 +6,7 @@ import {
   pinCloser,
   pinOpener,
   placeInPerformance,
+  pruneDeadAnchors,
   toggleExclude,
   toggleKeepPin,
   suggestCloserId,
@@ -291,4 +292,25 @@ test("exclude demotes a performance track and clears pins on that id", () => {
   );
   assert.equal(opened.excludedIds, undefined);
   assert.equal(opened.openerId, "b");
+});
+
+test("pruneDeadAnchors drops membership ids that are not in the tracks", () => {
+  const draft = {
+    ...DEFAULT_SET,
+    openerId: "gone",
+    closerId: "c",
+    pinnedIds: ["b", "ghost"],
+    excludedIds: ["nobody", "parked"],
+    tracks: [
+      track("a", { phase: "open" }),
+      track("b", { phase: "peak" }),
+      track("c", { phase: "release" }),
+      track("parked", { phase: "peak", role: "safety" }),
+    ],
+  };
+  const next = pruneDeadAnchors(draft);
+  assert.equal(next.openerId, null);
+  assert.equal(next.closerId, "c");
+  assert.deepEqual(next.pinnedIds, ["b"]);
+  assert.deepEqual(next.excludedIds, ["parked"]);
 });

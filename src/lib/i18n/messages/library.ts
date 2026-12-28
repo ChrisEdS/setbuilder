@@ -273,6 +273,11 @@ const de = {
   "library.stick.readFailed.text": "Rekordbox-Stick konnte nicht gelesen werden.",
   "library.stick.readFailed.hint":
     "Den Ordner PIONEER/rekordbox wählen, oder nur die Datei export.pdb.",
+  "library.stick.healthFailed.text": "Stick-Status nicht geprüft.",
+  "library.stick.healthFailed.hint":
+    "Die Playlists bleiben. „Erneut prüfen“ in den Details.",
+  "library.stick.healthFailed.hintChoose":
+    "„Stick wählen“ und den Ordner PIONEER erneut öffnen.",
   "library.stick.applied": "{kind} „{name}“ · {tracks}",
   "library.stick.withKey": "{count} mit Key",
   "library.stick.unmatched": "{count} ohne Treffer",
@@ -398,6 +403,8 @@ const de = {
   "library.stickWrite.suggestUse": "Diesen nehmen",
   "library.stickWrite.doneAlts": "Alternativen: „{name}“ mit {count} Titeln.",
   "library.stickWrite.sidecar": "Zusätzlich im Ordner SETBUILDER: {files} — nützlich, falls neuere Player die Stick-Playlist nicht zeigen.",
+  "library.stickWrite.sidecarFailed":
+    "Die Playlist liegt auf dem Stick. M3U/XML im Ordner SETBUILDER fehlen. Schreibrecht prüfen und noch einmal schreiben, oder die Dateien später nachziehen.",
   "library.stickWrite.oneLibrary": "Neuere Player lesen manchmal eine andere Bibliothek und zeigen die Playlist dann nicht. SETBUILDER legt deshalb auch XML und M3U in den Ordner SETBUILDER.",
   "library.stickWrite.refused": "Dieser Stick kann nicht sicher beschrieben werden. {reason}",
   "library.stickWrite.blockedRunning":
@@ -427,7 +434,7 @@ const de = {
   "library.stickSnapshot.failed": "Der Stand konnte nicht zurückgelegt werden.",
   "library.stickSnapshot.tip":
     "Legt Datenbank und Player-Bibliothek aus demselben Moment zurück. Audiodateien bleiben.",
-  "library.stickSnapshot.title": "Stände auf dem Stick",
+  "library.stickSnapshot.title": "Spielbare Stände",
   "library.stickSnapshot.confirm":
     "Stand vom {when} zurücklegen ({playlists} Playlists, {tracks} Titel). SETBUILDER-Playlists, die danach geschrieben wurden, verschwinden. Audiodateien bleiben.",
   "library.stickSnapshot.kind.playerReady": "Sauber",
@@ -864,6 +871,11 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.readFailed.text": "The rekordbox stick could not be read.",
   "library.stick.readFailed.hint":
     "Choose the PIONEER/rekordbox folder, or just the export.pdb file.",
+  "library.stick.healthFailed.text": "Stick status was not checked.",
+  "library.stick.healthFailed.hint":
+    "The playlists stay. “Check again” in Details.",
+  "library.stick.healthFailed.hintChoose":
+    "Tap “Choose stick” and open the PIONEER folder again.",
   "library.stick.applied": "{kind} “{name}” · {tracks}",
   "library.stick.withKey": "{count} with key",
   "library.stick.unmatched": "{count} unmatched",
@@ -989,6 +1001,8 @@ const en: Record<keyof typeof de, string> = {
   "library.stickWrite.suggestUse": "Use this",
   "library.stickWrite.doneAlts": "Alternatives: “{name}” with {count} tracks.",
   "library.stickWrite.sidecar": "Also in the SETBUILDER folder: {files} — useful if newer players don’t show the stick playlist.",
+  "library.stickWrite.sidecarFailed":
+    "The playlist is on the stick. M3U/XML in the SETBUILDER folder are missing. Check write permission and write again, or add those files later.",
   "library.stickWrite.oneLibrary": "Newer players sometimes read a different library and then won’t show the playlist. SETBUILDER therefore also puts XML and M3U in the SETBUILDER folder.",
   "library.stickWrite.refused": "This stick can't be written to safely. {reason}",
   "library.stickWrite.blockedRunning":
@@ -1018,7 +1032,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickSnapshot.failed": "That snapshot could not be put back.",
   "library.stickSnapshot.tip":
     "Puts the database and the player library from the same moment back. Audio files stay.",
-  "library.stickSnapshot.title": "Snapshots on the stick",
+  "library.stickSnapshot.title": "Playable snapshots",
   "library.stickSnapshot.confirm":
     "Put back the snapshot from {when} ({playlists} playlists, {tracks} tracks). SETBUILDER playlists written after it disappear. Audio files stay.",
   "library.stickSnapshot.kind.playerReady": "Clean",

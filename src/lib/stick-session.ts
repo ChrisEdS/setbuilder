@@ -71,7 +71,7 @@ export function stickLostShowError(error: unknown): boolean {
 export function stickShowErrorNotice(input: {
   live: boolean;
   hasHealth: boolean;
-  kind: "noSets" | "empty" | "blocked" | "read" | "gone" | null;
+  kind: "noSets" | "empty" | "blocked" | "read" | "gone" | "health" | null;
   /** No Pioneer volume is mounted. */
   noVolume?: boolean;
   /** The failure is a missing pdb, and the user did not just pick a folder. */
@@ -79,7 +79,7 @@ export function stickShowErrorNotice(input: {
 }): boolean {
   if (input.noVolume && input.missedUnmountedStick) return false;
   if (input.live || !input.kind) return false;
-  if (input.hasHealth) return input.kind === "noSets";
+  if (input.hasHealth) return input.kind === "noSets" || input.kind === "health";
   return true;
 }
 

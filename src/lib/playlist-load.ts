@@ -18,6 +18,9 @@ export function applyPlaylistLoad(
   mode: StickSetLoadMode,
   t?: Translate,
 ): PlaylistLoadResult {
+  if (set.tracks.length === 0) {
+    return { draft: current, undo: null };
+  }
   return {
     draft: applyStickSetMode(current, set, mode, t),
     undo: mode === "replace" && current.tracks.length > 0 ? current : null,

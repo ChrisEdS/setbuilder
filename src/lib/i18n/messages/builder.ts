@@ -3,6 +3,7 @@ const de = {
   // OAuth return banner (?auth=ok|error&message=...)
   "builder.auth.ok":
     "Spotify ist neu verbunden. Track nochmal starten — dann läuft Premium in voller Länge.",
+  "builder.auth.tidalOk": "Tidal ist neu verbunden. Playlists lassen sich jetzt laden.",
   "builder.auth.invalidState":
     "Der Spotify-Login ist nicht zurückgekommen. Einmal neu verbinden und warten, bis die Seite wieder da ist.",
   "builder.auth.tidalState":
@@ -349,6 +350,7 @@ const de = {
   "builder.work.energyWrite": "Energie in MP3 schreiben",
   "builder.work.tagWrite": "MP3-Tags schreiben",
   "builder.work.energyTrack": "Track-Energie messen",
+  "builder.energy.cancelled": "Energiemessung abgebrochen. Bereits gesetzte Level bleiben.",
   "builder.energy.done":
     "Fertig: {set} gesetzt, {written} in MP3 geschrieben · {skipped} übersprungen · {errors} Fehler",
   "builder.energy.denied":
@@ -924,6 +926,14 @@ const de = {
   "builder.fail.setupStorage": "Setup nicht gespeichert.",
   "builder.fail.setupStorageHint":
     "Der Browser-Speicher ist voll oder blockiert. Stattdessen „Herunterladen“ nutzen.",
+  "builder.fail.sort": "Sortieren fehlgeschlagen.",
+  "builder.fail.sortHint": "Noch einmal versuchen. Das Set bleibt, wie es war.",
+  "builder.fail.reshuffle": "Neue Besetzung fehlgeschlagen.",
+  "builder.fail.reshuffleHint": "Noch einmal versuchen. Das Set bleibt, wie es war.",
+  "builder.fail.authStatus": "Verbindungsstatus nicht gelesen.",
+  "builder.fail.authStatusHint": "Unter „Verbindungen & Setups“ neu verbinden.",
+  "builder.fail.tidalPlaylists": "Tidal-Playlists nicht geladen.",
+  "builder.fail.tidalPlaylistsHint": "Tidal neu verbinden, dann die Liste noch einmal öffnen.",
 
   // Destructive actions and storage
   "builder.reset.title": "Set zurücksetzen?",
@@ -938,6 +948,7 @@ const de = {
 const en: Record<keyof typeof de, string> = {
   "builder.auth.ok":
     "Spotify is connected again. Start the track once more — then Premium plays in full length.",
+  "builder.auth.tidalOk": "Tidal is connected again. Playlists can be loaded now.",
   "builder.auth.invalidState":
     "The Spotify login didn't come back. Reconnect once and wait until the page has loaded again.",
   "builder.auth.tidalState":
@@ -1277,6 +1288,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.work.energyWrite": "Write energy to MP3",
   "builder.work.tagWrite": "Write MP3 tags",
   "builder.work.energyTrack": "Measure track energy",
+  "builder.energy.cancelled": "Energy measurement cancelled. Levels already set stay.",
   "builder.energy.done":
     "Done: {set} set, {written} written to MP3 · {skipped} skipped · {errors} errors",
   "builder.energy.denied":
@@ -1841,6 +1853,14 @@ const en: Record<keyof typeof de, string> = {
   "builder.fail.setupStorage": "Setup not saved.",
   "builder.fail.setupStorageHint":
     "Browser storage is full or blocked. Use “Download” instead.",
+  "builder.fail.sort": "Sorting failed.",
+  "builder.fail.sortHint": "Try again. The set stays as it was.",
+  "builder.fail.reshuffle": "A different cast failed.",
+  "builder.fail.reshuffleHint": "Try again. The set stays as it was.",
+  "builder.fail.authStatus": "Could not read connection status.",
+  "builder.fail.authStatusHint": "Reconnect under “Connections & setups”.",
+  "builder.fail.tidalPlaylists": "Tidal playlists were not loaded.",
+  "builder.fail.tidalPlaylistsHint": "Reconnect Tidal, then open the list again.",
 
   "builder.reset.title": "Reset the set?",
   "builder.reset.body": "The current set is cleared.",

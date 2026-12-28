@@ -214,7 +214,12 @@ test("pin, exclude and unsort cancel each other", () => {
 test("unsorted ids round-trip and lose a slot that is already pinned or excluded", () => {
   const draft = normalizeStoredDraft({
     title: "Nachtlinie",
-    tracks: [],
+    tracks: [
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+      { id: "c", name: "C" },
+      { id: "d", name: "D" },
+    ],
     openerId: "a",
     pinnedIds: ["b"],
     excludedIds: ["c"],

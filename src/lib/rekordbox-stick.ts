@@ -1,5 +1,6 @@
 import { distributeRoles } from "@/lib/extract-set";
 import { uniqueIncomingDraftTracks } from "@/lib/draft-codec";
+import { pruneDeadAnchors } from "@/lib/set-anchors";
 import { stickArtworkUrl } from "@/lib/stick-audio";
 import { readBlobBuffer } from "@/lib/stick-busy";
 import { readSavedVolumeName, volumeArtworkUrl } from "@/lib/stick-volumes";
@@ -147,12 +148,14 @@ export function applyStickSet(
   // even after trim; history is not a playlist pool.
   const sourcePool =
     set.kind === "playlist" ? sourcePoolFromStickSet(set) : undefined;
-  return distributeRoles({
-    ...draft,
-    title: set.name,
-    tracks: set.tracks.map((track, index) => toSetTrack(track, set, index, totalMs, t)),
-    sourcePool,
-  });
+  return pruneDeadAnchors(
+    distributeRoles({
+      ...draft,
+      title: set.name,
+      tracks: set.tracks.map((track, index) => toSetTrack(track, set, index, totalMs, t)),
+      sourcePool,
+    }),
+  );
 }
 
 export type StickSetLoadMode = "replace" | "merge";

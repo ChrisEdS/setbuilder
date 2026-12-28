@@ -130,7 +130,8 @@ type StickError =
   | { kind: "empty" }
   | { kind: "blocked" }
   | { kind: "gone" }
-  | { kind: "read"; error: unknown };
+  | { kind: "read"; error: unknown }
+  | { kind: "health"; error: unknown };
 
 type LoadPhase = "idle" | "picking" | "listing" | "reading";
 
@@ -586,7 +587,12 @@ export function RekordboxStick({
       }
       setHealth(null);
     } catch (error) {
-      if (!isStickReadBusy(error) && gen === snapGen.current) setHealth(null);
+      if (gen !== snapGen.current) return;
+      if (isStickReadBusy(error)) {
+        setError({ kind: "read", error });
+        return;
+      }
+      setError({ kind: "health", error });
     } finally {
       if (gen === snapGen.current) setCheckingHealth(false);
     }
@@ -963,6 +969,13 @@ export function RekordboxStick({
         ? { text: t("library.stick.blocked.text"), hint: t("library.stick.blocked.hint") }
         : error.kind === "gone"
           ? { text: t("library.stick.notMounted.text"), hint: t("library.stick.notMounted.hint") }
+          : error.kind === "health"
+            ? {
+                text: t("library.stick.healthFailed.text"),
+                hint: health
+                  ? t("library.stick.healthFailed.hint")
+                  : t("library.stick.healthFailed.hintChoose"),
+              }
           : isStickReadBusy(error.error)
             ? {
                 text: t("exports.stick.readBusy"),

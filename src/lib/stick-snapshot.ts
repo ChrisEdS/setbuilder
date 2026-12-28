@@ -182,6 +182,14 @@ export function snapshotRestorable(
   );
 }
 
+/** Rows the DJ can put back on this stick. Incomplete, empty, damaged, and library-mismatched snapshots stay hidden. */
+export function visibleRestorableSnapshots(
+  list: readonly StickSnapshotInfo[],
+  liveHasLibrary = false,
+): StickSnapshotInfo[] {
+  return list.filter((item) => snapshotRestorable(item, liveHasLibrary));
+}
+
 /**
  * Which snapshot "Auf letzten spielbaren Stand" uses.
  * A stick that already has a player library only accepts a snapshot that brings one back.

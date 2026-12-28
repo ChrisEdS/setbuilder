@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { extractSetFromPlaylist } from "@/lib/extract-set";
+import { clampSlotMinutes } from "@/lib/set";
 import { errorText } from "@/lib/i18n/error";
 import { requestT } from "@/lib/i18n/server";
 import { fetchTidalPlaylist, parseTidalPlaylistId } from "@/lib/tidal-playlist";
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     }
     const playlist = await fetchTidalPlaylist(playlistId);
     const draft = extractSetFromPlaylist(playlist.tracks, playlist.name, {
-      durationMinutes: body.durationMinutes || 60,
+      durationMinutes: clampSlotMinutes(body.durationMinutes),
       blendMs: body.blendMs,
       title: body.title,
       vibe: body.vibe,

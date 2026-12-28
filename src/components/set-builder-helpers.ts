@@ -7,7 +7,7 @@ import {
   LIST_DENSITY_KEY_LEGACY,
   readLocal,
 } from "@/lib/storage-keys";
-import type { SetTrack } from "@/lib/set";
+import { MAX_DURATION, MIN_DURATION, type SetTrack } from "@/lib/set";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 export type ListDensity = "comfortable" | "compact";
@@ -25,8 +25,7 @@ export type SearchTrack = {
 };
 
 /** Brief duration in minutes: a short warm-up up to an all-nighter. */
-export const MIN_DURATION = 20;
-export const MAX_DURATION = 480;
+export { MIN_DURATION, MAX_DURATION };
 
 export type NoticeScope =
   | "connect"
@@ -37,7 +36,11 @@ export type NoticeScope =
   | "beatport"
   | "export";
 
-export type AuthNote = { status: "ok" | "error"; code: string };
+export type AuthNote = {
+  status: "ok" | "error";
+  code: string;
+  provider?: "spotify" | "tidal";
+};
 
 // Only the raw result of the OAuth return is cached; the text is made at render time in the current language.
 let authNoteCache: AuthNote | null | undefined;
@@ -66,10 +69,15 @@ export function readAuthNote(): AuthNote | null {
   if (authNoteCache !== undefined) return authNoteCache;
   const params = new URLSearchParams(window.location.search);
   const auth = params.get("auth");
+  const provider = params.get("provider") === "tidal" ? "tidal" : "spotify";
   if (auth === "ok") {
-    authNoteCache = { status: "ok", code: "" };
+    authNoteCache = { status: "ok", code: "", provider };
   } else if (auth === "error") {
-    authNoteCache = { status: "error", code: params.get("message") || "" };
+    authNoteCache = {
+      status: "error",
+      code: params.get("message") || "",
+      provider,
+    };
   } else {
     authNoteCache = null;
   }
@@ -87,7 +95,10 @@ export function authFailureText(code: string, t: Translate): string {
 }
 
 export function authNoteText(note: AuthNote, t: Translate): string {
-  return note.status === "ok" ? t("builder.auth.ok") : authFailureText(note.code, t);
+  if (note.status === "ok") {
+    return t(note.provider === "tidal" ? "builder.auth.tidalOk" : "builder.auth.ok");
+  }
+  return authFailureText(note.code, t);
 }
 
 /** Skip status paints that would redraw the whole page on every file. */
