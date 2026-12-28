@@ -9,7 +9,12 @@ import {
 import { requestT } from "@/lib/i18n/server";
 import { stickVolumeReadsPaused } from "@/lib/stick-eject";
 import { listMountedPioneerVolumes, resolvePioneerFile } from "@/lib/stick-volume-dir";
-import type { ListedPioneerVolume, PdbCounts, PioneerVolumeInfo } from "@/lib/stick-volumes";
+import {
+  pdbTooLargeToParse,
+  type ListedPioneerVolume,
+  type PdbCounts,
+  type PioneerVolumeInfo,
+} from "@/lib/stick-volumes";
 
 function localRequest(request: Request): boolean {
   const host = request.headers.get("host") ?? "";
@@ -48,6 +53,7 @@ export async function GET(request: Request) {
       pdbMtimeMs: volume.pdbMtimeMs,
       tracks: counts?.tracks ?? null,
       playlists: counts?.playlists ?? null,
+      tooLarge: pdbTooLargeToParse(volume.pdbBytes),
     });
   }
   return NextResponse.json({ volumes }, { headers: { "Cache-Control": "no-store" } });

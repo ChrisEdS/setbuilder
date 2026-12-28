@@ -139,6 +139,7 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
+import { stackedSetUndoBanners } from "@/lib/set-undo";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
@@ -4269,6 +4270,12 @@ export function SetBuilder() {
           const track = draft.tracks.find((row) => row.id === item.id);
           return Boolean(track && track.role !== "safety");
         }) ?? []);
+  const undoBanners = stackedSetUndoBanners({
+    replace: Boolean(replaceUndo),
+    automation: Boolean(automationUndo),
+    sort: Boolean(sortUndo),
+    trim: trimUndoLive.length > 0 || fillUndoLive.length > 0,
+  });
 
   return (
     <div className="set-shell">
@@ -4565,7 +4572,7 @@ export function SetBuilder() {
         }}
       />
 
-      {replaceUndo ? (
+      {undoBanners.includes("replace") && replaceUndo ? (
         <div className="set-undo stick-reload" role="status">
           <div className="stick-reload-copy">
             <strong className="set-undo-title">{t("builder.playlist.replacedTitle")}</strong>
@@ -5299,7 +5306,7 @@ export function SetBuilder() {
           <FieldNoticeView notice={localNotice("library")} />
           <FieldNoticeView notice={localNotice("export")} />
 
-          {automationUndo ? (
+          {undoBanners.includes("automation") && automationUndo ? (
             <div className="set-undo stick-reload" role="status">
               <div className="stick-reload-copy">
                 <strong className="set-undo-title">
@@ -5332,7 +5339,7 @@ export function SetBuilder() {
             </div>
           ) : null}
 
-          {sortUndo ? (
+          {undoBanners.includes("sort") && sortUndo ? (
             <div className="set-undo stick-reload" role="status">
               <div className="stick-reload-copy">
                 <strong className="set-undo-title">{t("builder.sort.undoTitle")}</strong>
@@ -5353,7 +5360,7 @@ export function SetBuilder() {
             </div>
           ) : null}
 
-          {trimUndoLive.length > 0 || fillUndoLive.length > 0 ? (
+          {undoBanners.includes("trim") ? (
             <div className="set-undo stick-reload set-undo-compact" role="status">
               {(() => {
                 const items = trimUndoLive.length ? trimUndoLive : fillUndoLive;

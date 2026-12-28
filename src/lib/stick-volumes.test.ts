@@ -13,6 +13,8 @@ import {
   stickVolumeFlag,
   stickVolumeName,
   volumeArtworkUrl,
+  PDB_PARSE_LIMIT,
+  pdbTooLargeToParse,
 } from "./stick-volumes.ts";
 
 test("volume names match the eject allow-list and skip the Mac disk", () => {
@@ -155,4 +157,9 @@ test("artwork URLs drop the device slash and try the larger sibling first", () =
   );
   assert.equal(volumeArtworkUrl("../etc", "/PIONEER/Artwork/a.jpg"), null);
   assert.equal(volumeArtworkUrl("LE_BACKUP", "/Contents/Song.mp3"), null);
+});
+
+test("export.pdb over 32 MiB is too large for the desktop parse", () => {
+  assert.equal(pdbTooLargeToParse(PDB_PARSE_LIMIT), false);
+  assert.equal(pdbTooLargeToParse(PDB_PARSE_LIMIT + 1), true);
 });

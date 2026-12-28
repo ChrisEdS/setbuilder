@@ -174,6 +174,12 @@ const de = {
   "library.stick.volumeReading": "Wird gelesen…",
   "library.stick.volumeConnectHint": "„Verbinden“ antippen. Danach siehst du den Stick-Status.",
   "library.stick.volumeLoad": "{name} verwenden",
+  "library.stick.volumeTooLarge":
+    "export.pdb ist größer als 32 MB. Playlist- und Track-Zahlen bleiben unbekannt. „Verbinden“ antippen, dann liest SETBUILDER die Datei hier.",
+  "library.stick.pdbTooLarge.read":
+    "Die Bibliothek ist größer als 32 MB und ließ sich hier nicht lesen.",
+  "library.stick.pdbTooLarge.hint":
+    "„export.pdb“ wählen, oder den Ordner PIONEER/rekordbox.",
   "library.stick.chooseFolder": "Ordner wählen",
   "library.stick.choosePdb": "export.pdb",
   "library.stick.cancel": "Abbrechen",
@@ -772,6 +778,12 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.volumeReading": "Reading…",
   "library.stick.volumeConnectHint": "Tap Connect. Then you see the stick status.",
   "library.stick.volumeLoad": "Use {name}",
+  "library.stick.volumeTooLarge":
+    "export.pdb is over 32 MB. Playlist and track counts stay unknown. Tap “Connect” so SETBUILDER reads the file here.",
+  "library.stick.pdbTooLarge.read":
+    "The library is over 32 MB and could not be read here.",
+  "library.stick.pdbTooLarge.hint":
+    "Choose “export.pdb”, or the PIONEER/rekordbox folder.",
   "library.stick.chooseFolder": "Choose folder",
   "library.stick.choosePdb": "export.pdb",
   "library.stick.cancel": "Cancel",

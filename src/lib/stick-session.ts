@@ -4,7 +4,7 @@ import { readRekordboxStick, stickReadFromPdb, type RekordboxStickRead } from "@
 import { forgetStickFiles, rememberStickFiles } from "@/lib/stick-audio";
 import { getStickFile, readBlobBuffer } from "@/lib/stick-busy";
 import { findStickDatabase, type DirLike, type FileLike } from "@/lib/rekordbox-stick-write";
-import { isSafeVolumeName } from "@/lib/stick-volumes";
+import { isSafeVolumeName, pdbTooLargeToParse } from "@/lib/stick-volumes";
 import { STICK_IDB_NAME, STICK_IDB_NAME_LEGACY } from "@/lib/storage-keys";
 
 export type PersistableDir = DirLike & {
@@ -287,6 +287,7 @@ const localPdbReads = new Map<string, LocalPdbRead>();
 
 type DesktopPdbPayload = {
   library?: PdbLibrary | null;
+  tooLarge?: boolean;
   unchanged?: boolean;
   cached?: boolean;
   pdbBytes: number;
@@ -341,6 +342,7 @@ async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead
     );
   }
   const volumeName = root.name?.trim() ?? "";
+  let desktopTooLarge = false;
   if (isSafeVolumeName(volumeName)) {
     const cached = localPdbReads.get(volumeName);
     const payload = await fetchDesktopPdbLibrary(
@@ -357,6 +359,9 @@ async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead
       });
       return read;
     }
+    desktopTooLarge = Boolean(
+      payload && (payload.tooLarge || pdbTooLargeToParse(payload.pdbBytes)),
+    );
   }
   const location = await findStickDatabase(root);
   const blob = await getStickFile(location.file);
@@ -365,19 +370,30 @@ async function readStickFromHandleNow(root: DirLike): Promise<RekordboxStickRead
   const cacheKey = `${volumeName || "stick"}:${size}:${mtimeMs}`;
   const local = localPdbReads.get(cacheKey);
   if (local && local.size === size && local.mtimeMs === mtimeMs) return local.read;
-  const buffer = await readBlobBuffer(blob);
-  const file = new File([buffer], "export.pdb");
   try {
-    Object.defineProperty(file, "webkitRelativePath", {
-      value: `${root.name || "stick"}/PIONEER/rekordbox/export.pdb`,
-      configurable: true,
-    });
-  } catch {
-    /* ignore */
+    const buffer = await readBlobBuffer(blob);
+    const file = new File([buffer], "export.pdb");
+    try {
+      Object.defineProperty(file, "webkitRelativePath", {
+        value: `${root.name || "stick"}/PIONEER/rekordbox/export.pdb`,
+        configurable: true,
+      });
+    } catch {
+      /* ignore */
+    }
+    const read = await readRekordboxStick([file]);
+    localPdbReads.set(cacheKey, { size, mtimeMs, read });
+    return read;
+  } catch (error) {
+    if (desktopTooLarge || pdbTooLargeToParse(size)) {
+      throw new LocalizedError(
+        "library.stick.pdbTooLarge.read",
+        undefined,
+        "Die Bibliothek ist größer als 32 MB und ließ sich hier nicht lesen.",
+      );
+    }
+    throw error;
   }
-  const read = await readRekordboxStick([file]);
-  localPdbReads.set(cacheKey, { size, mtimeMs, read });
-  return read;
 }
 
 /** One in-flight read per folder. Launch reads the stick from two places at once. */

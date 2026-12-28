@@ -850,6 +850,10 @@ export function JoinDeck({
   const tRef = useRef(t);
   const [incomingSrc, setIncomingSrc] = useState<string | null>(null);
   const [incomingIssue, setIncomingIssue] = useState(false);
+  const [joinPlayFailed, setJoinPlayFailed] = useState(false);
+  const [joinMixFailed, setJoinMixFailed] = useState(false);
+  const [outWaveFailed, setOutWaveFailed] = useState(false);
+  const [inWaveFailed, setInWaveFailed] = useState(false);
   const [incomingBeats, setIncomingBeats] = useState<AnlzBeat[] | null>(null);
   const [incomingPhrases, setIncomingPhrases] = useState<AnlzPhrase[] | null>(null);
   const [localOutBeats, setLocalOutBeats] = useState<AnlzBeat[] | null>(null);
@@ -982,6 +986,8 @@ export function JoinDeck({
     const graph = attachJoinGraph(out, inn);
     const epoch = ++joinGraphEpoch;
     graphRef.current = graph;
+    if (graph) setJoinMixFailed(false);
+    else if (!joinGraphs.has(out) && !joinGraphs.has(inn)) setJoinMixFailed(true);
     return () => {
       graphRef.current = null;
       window.setTimeout(() => {
@@ -1474,7 +1480,12 @@ export function JoinDeck({
     if (!outgoingSrc) return;
     let cancel = false;
     void loadWaveformBands(outgoingSrc, () => readAudioSource(outgoingSrc)).then((loaded) => {
-      if (cancel || !loaded) return;
+      if (cancel) return;
+      if (!loaded) {
+        setOutWaveFailed(true);
+        return;
+      }
+      setOutWaveFailed(false);
       outBandsRef.current = loaded.bands;
       setOutBands(loaded.bands);
     });
@@ -1487,7 +1498,12 @@ export function JoinDeck({
     if (!incomingSrc) return;
     let cancel = false;
     void loadWaveformBands(incomingSrc, () => readAudioSource(incomingSrc)).then((loaded) => {
-      if (cancel || !loaded) return;
+      if (cancel) return;
+      if (!loaded) {
+        setInWaveFailed(true);
+        return;
+      }
+      setInWaveFailed(false);
       inBandsRef.current = loaded.bands;
       setIncomingDurationMs((current) => (current > 0 ? current : loaded.durationMs));
       setInBands(loaded.bands);
@@ -1556,6 +1572,7 @@ export function JoinDeck({
       if (!playing && !resume) armed.current = null;
       hearingRef.current = playing;
       onPlayingRef.current(playing);
+      setJoinPlayFailed(!playing);
     });
   }, [masterTempo, outgoingSrc, overlapMs]);
 
@@ -2481,6 +2498,11 @@ export function JoinDeck({
         <p className="player-fallback" role="status">{t("crates.player.joinNeedLength")}</p>
       ) : null}
       {incomingIssue ? <p className="player-fallback">{t("crates.player.joinNeedStick")}</p> : null}
+      {joinPlayFailed ? <p className="player-fallback">{t("crates.player.joinPlayFailed")}</p> : null}
+      {joinMixFailed ? <p className="player-fallback">{t("crates.player.joinMixFailed")}</p> : null}
+      {outWaveFailed || inWaveFailed ? (
+        <p className="player-fallback">{t("crates.player.waveFailed")}</p>
+      ) : null}
     </div>
   );
 }

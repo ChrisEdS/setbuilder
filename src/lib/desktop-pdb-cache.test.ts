@@ -9,6 +9,7 @@ import {
   resetDesktopPdbCache,
 } from "./desktop-pdb-cache.ts";
 import { parseRekordboxPdb } from "./rekordbox-pdb.ts";
+import { PDB_PARSE_LIMIT } from "./stick-volumes.ts";
 import { fixture } from "./testing/pdb-fixture.ts";
 
 test("a matching size and mtime reuses the parse and does not read again", async () => {
@@ -34,6 +35,7 @@ test("a matching size and mtime reuses the parse and does not read again", async
   assert.ok(desktopPdbCacheStats().hits >= 1);
   assert.equal(desktopPdbCacheStats().loads, 1);
   assert.equal(peekCachedPdbLibrary(id, buffer.byteLength, 1), undefined);
+  assert.equal(first.tooLarge, false);
 });
 
 test("an in-flight parse is shared so two callers do not double-read the stick", async () => {
@@ -57,4 +59,18 @@ test("an in-flight parse is shared so two callers do not double-read the stick",
   assert.equal(reads, 1);
   assert.equal(a.library, b.library);
   assert.ok(a.library && a.library.tracks.length >= 1);
+});
+
+test("a PDB over 32 MiB is marked too large and is not read", async () => {
+  resetDesktopPdbCache();
+  let reads = 0;
+  const id = desktopPdbCacheKey("BIG", "PIONEER/rekordbox/export.pdb");
+  const loaded = await loadCachedPdbLibrary(id, PDB_PARSE_LIMIT + 1, 1, async () => {
+    reads += 1;
+    return new ArrayBuffer(8);
+  });
+  assert.equal(reads, 0);
+  assert.equal(loaded.library, null);
+  assert.equal(loaded.tooLarge, true);
+  assert.equal(loaded.cached, false);
 });

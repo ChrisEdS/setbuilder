@@ -8,7 +8,7 @@ import {
   type RekordboxStickSet,
   type StickTrack,
 } from "@/lib/rekordbox-stick";
-import { errorText } from "@/lib/i18n";
+import { errorText, LocalizedError } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/react";
 import { rememberStickFiles } from "@/lib/stick-audio";
 import { requestPreviewPause } from "@/lib/preview-transport";
@@ -66,6 +66,7 @@ import {
 import {
   desktopVolumeUnmounted,
   formatMacBytes,
+  pdbTooLargeToParse,
   stickVolumeFlag,
   stickVolumeName,
 } from "@/lib/stick-volumes";
@@ -981,10 +982,16 @@ export function RekordboxStick({
                 text: t("exports.stick.readBusy"),
                 hint: t("library.stickHealth.recheckTip"),
               }
-            : {
-                text: errorText(error.error, t, "library.stick.readFailed.text"),
-                hint: t("library.stick.readFailed.hint"),
-              };
+            : error.error instanceof LocalizedError &&
+                error.error.key === "library.stick.pdbTooLarge.read"
+              ? {
+                  text: t("library.stick.pdbTooLarge.read"),
+                  hint: t("library.stick.pdbTooLarge.hint"),
+                }
+              : {
+                  text: errorText(error.error, t, "library.stick.readFailed.text"),
+                  hint: t("library.stick.readFailed.hint"),
+                };
 
   const live: FieldNotice | null =
     phase === "picking"
@@ -1166,6 +1173,9 @@ export function RekordboxStick({
               : null,
             volume.tracks != null
               ? t("library.stick.volumeTracks", { tracks: volume.tracks })
+              : null,
+            volume.tooLarge || pdbTooLargeToParse(volume.pdbBytes)
+              ? t("library.stick.volumeTooLarge")
               : null,
           ].filter((stat): stat is string => Boolean(stat));
           return (

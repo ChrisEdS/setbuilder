@@ -12,6 +12,13 @@ const ARTWORK_FILE = /\.(jpe?g|png|gif|webp|bmp)$/i;
 /** localStorage key for the Pioneer volume the desktop API is reading. */
 export const SAVED_STICK_VOLUME = "setbuilder.stickVolume";
 
+/** Desktop parse skips export.pdb above this size so the server does not load it whole. */
+export const PDB_PARSE_LIMIT = 32 * 1024 * 1024;
+
+export function pdbTooLargeToParse(size: number): boolean {
+  return size > PDB_PARSE_LIMIT;
+}
+
 export const PIONEER_PDB_RELATIVES = [
   "PIONEER/rekordbox/export.pdb",
   ".PIONEER/rekordbox/export.pdb",
@@ -141,6 +148,8 @@ export type PioneerVolumeInfo = {
   pdbMtimeMs: number;
   tracks: number | null;
   playlists: number | null;
+  /** True when export.pdb is over the desktop parse limit. Counts stay unknown. */
+  tooLarge?: boolean;
 };
 
 export type ListedPioneerVolume = {
