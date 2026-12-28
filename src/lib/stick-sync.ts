@@ -24,7 +24,7 @@ import {
   type FileLike,
   type StickWriteDone,
 } from "@/lib/rekordbox-stick-write";
-import { withStickWriteLock } from "@/lib/stick-write-lock";
+import { withStickMutation } from "@/lib/stick-write-guard";
 import type { SetTrack, TrackRole } from "@/lib/set";
 
 export type SyncWanted = Pick<SetTrack, "name" | "artists" | "filePath" | "album" | "durationMs" | "bpm" | "keyCamelot" | "note"> & {
@@ -218,7 +218,7 @@ export async function syncSetToStick(
     }
   }
 
-  return withStickWriteLock(async () => {
+  return withStickMutation(root, async () => {
     await assertLibrariesQuiet(location.dir);
     report?.({ stage: "copy", copied: 0, total: plan.toCopy.length });
     const addedInputs: PdbTrackInput[] = [];

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withStickWriteLock } from "./stick-write-lock.ts";
+import { resetStickWriteLockForTests, withStickWriteLock } from "./stick-write-lock.ts";
 
 test("withStickWriteLock runs one mutation at a time", async () => {
+  resetStickWriteLockForTests();
   const order: number[] = [];
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -20,5 +21,18 @@ test("withStickWriteLock runs one mutation at a time", async () => {
   assert.deepEqual(order, [1]);
   release();
   await Promise.all([first, second]);
+  assert.deepEqual(order, [1, 2, 3]);
+});
+
+test("withStickWriteLock lets a nested write reuse the outer lock", async () => {
+  resetStickWriteLockForTests();
+  const order: number[] = [];
+  await withStickWriteLock(async () => {
+    order.push(1);
+    await withStickWriteLock(async () => {
+      order.push(2);
+    });
+    order.push(3);
+  });
   assert.deepEqual(order, [1, 2, 3]);
 });

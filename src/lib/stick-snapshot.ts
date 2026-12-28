@@ -16,6 +16,7 @@ import { inspectPlaylistTree, parseRekordboxPdb } from "@/lib/rekordbox-pdb";
 import { PdbWriteError } from "@/lib/rekordbox-pdb-write";
 import type { MessageKey } from "@/lib/i18n/core";
 import { inspectStick, type StickHealth } from "@/lib/stick-health";
+import { withStickMutation } from "@/lib/stick-write-guard";
 
 export const SNAPSHOT_DIR = "snapshots";
 export const PLAYER_READY_KEEP = 3;
@@ -626,6 +627,13 @@ async function alignSyncBaseline(dir: DirLike, library: Uint8Array | null): Prom
  * If the stick would not play that pair, both live files go back to what they were.
  */
 export async function restoreStickSnapshot(
+  root: DirLike,
+  id?: string,
+): Promise<{ id: string; tracks: number; playlists: number }> {
+  return withStickMutation(root, () => restoreStickSnapshotUnlocked(root, id));
+}
+
+async function restoreStickSnapshotUnlocked(
   root: DirLike,
   id?: string,
 ): Promise<{ id: string; tracks: number; playlists: number }> {
