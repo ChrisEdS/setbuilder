@@ -126,5 +126,7 @@ Stick read, import, and write jobs run one after another; the rest of the app st
 
 ## Further reading
 
+- [Quick start](QUICKSTART.md) — start the app and load a first set  
 - [README](../README.md) — install, desktop download, license  
 - [Desktop packaging](../desktop/README.md) — build and signing for developers  
+- [Contributing](../CONTRIBUTING.md) — issue, branch, pull request  
