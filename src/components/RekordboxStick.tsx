@@ -277,17 +277,33 @@ export function StickSetList({
               const knownCount = withPath.filter(hasKnownEnergy).length;
               const showEnergy = fileCount > 0;
               const tagsPending = showEnergy && !energyTagsReady;
-              const incomplete =
-                showEnergy && energyTagsReady && coverage.known < coverage.total;
-              const showFraction = Boolean(scan) || incomplete || tagsPending;
+              const energyScanning = Boolean(scan) || energyJob?.status === "running";
+              const energyPartial =
+                showEnergy &&
+                energyTagsReady &&
+                coverage.known > 0 &&
+                coverage.known < coverage.total;
+              const energyMissing =
+                showEnergy && energyTagsReady && coverage.known === 0 && coverage.total > 0;
+              const energyComplete =
+                showEnergy && energyTagsReady && coverage.total > 0 && coverage.known >= coverage.total;
+              const showFraction = energyScanning || energyPartial;
               const fractionKnown = scan ? scan.done : coverage.known;
               const fractionTotal = scan ? scan.total : coverage.total;
               const cueCoverage = stickCueCoverage(withPath);
               const cueScanForSet = cueScan && cueScan.setId === set.id ? cueScan : null;
               const cuesPending = showEnergy && !cuesReady;
-              const cuesIncomplete =
-                showEnergy && cuesReady && cueCoverage.known < cueCoverage.total;
-              const showCueFraction = Boolean(cueScanForSet) || cuesIncomplete || cuesPending;
+              const magicBusy = Boolean(cueScanForSet) || magicJob?.status === "running";
+              const cuesPartial =
+                showEnergy &&
+                cuesReady &&
+                cueCoverage.known > 0 &&
+                cueCoverage.known < cueCoverage.total;
+              const cuesMissing =
+                showEnergy && cuesReady && cueCoverage.known === 0 && cueCoverage.total > 0;
+              const cuesComplete =
+                showEnergy && cuesReady && cueCoverage.total > 0 && cueCoverage.known >= cueCoverage.total;
+              const showCueFraction = magicBusy || cuesPartial;
               const cueFractionKnown = cueScanForSet ? cueScanForSet.done : cueCoverage.known;
               const cueFractionTotal = cueScanForSet ? cueScanForSet.total : cueCoverage.total;
               const cueMissingCount = withPath.filter((track) => !hasKnownCues(track)).length;
@@ -312,8 +328,11 @@ export function StickSetList({
                     <div
                       className={[
                         "stick-set-energy",
-                        incomplete ? "is-incomplete" : energyTagsReady ? "is-complete" : "",
-                        tagsPending || scan || energyJob?.status === "running" ? "is-busy" : "",
+                        energyComplete ? "is-complete" : "",
+                        energyPartial ? "is-incomplete" : "",
+                        energyMissing && !energyScanning ? "is-missing" : "",
+                        tagsPending ? "is-pending" : "",
+                        energyScanning ? "is-busy" : "",
                       ]
                         .filter(Boolean)
                         .join(" ")}
@@ -343,25 +362,26 @@ export function StickSetList({
                         onMeasureAll={() => onMeasureAll?.(set)}
                         onWrite={() => onWriteEnergy?.(set)}
                       />
-                      {showFraction ? (
-                        <span
-                          className="stick-set-energy-label"
-                          title={t("builder.energy.coverageAria", {
-                            known: fractionKnown,
-                            total: fractionTotal,
-                          })}
-                        >
-                          {`${fractionKnown}/${fractionTotal}`}
-                        </span>
-                      ) : null}
+                      <span
+                        className="stick-set-energy-label"
+                        title={t("builder.energy.coverageAria", {
+                          known: fractionKnown,
+                          total: fractionTotal,
+                        })}
+                      >
+                        {showFraction ? `${fractionKnown}/${fractionTotal}` : ""}
+                      </span>
                     </div>
                     ) : null}
                     {showEnergy ? (
                     <div
                       className={[
                         "stick-set-magic",
-                        cuesIncomplete ? "is-incomplete" : cuesReady ? "is-complete" : "",
-                        cuesPending || cueScanForSet || magicJob?.status === "running" ? "is-busy" : "",
+                        cuesComplete ? "is-complete" : "",
+                        cuesPartial ? "is-incomplete" : "",
+                        cuesMissing && !magicBusy ? "is-missing" : "",
+                        cuesPending ? "is-pending" : "",
+                        magicBusy ? "is-busy" : "",
                       ]
                         .filter(Boolean)
                         .join(" ")}
@@ -391,17 +411,15 @@ export function StickSetList({
                         onAllMix={() => onAllMix?.(set)}
                         onAllOut={() => onAllOut?.(set)}
                       />
-                      {showCueFraction ? (
-                        <span
-                          className="stick-set-magic-label"
-                          title={t("library.stick.magicCoverageAria", {
-                            known: cueFractionKnown,
-                            total: cueFractionTotal,
-                          })}
-                        >
-                          {`${cueFractionKnown}/${cueFractionTotal}`}
-                        </span>
-                      ) : null}
+                      <span
+                        className="stick-set-magic-label"
+                        title={t("library.stick.magicCoverageAria", {
+                          known: cueFractionKnown,
+                          total: cueFractionTotal,
+                        })}
+                      >
+                        {showCueFraction ? `${cueFractionKnown}/${cueFractionTotal}` : ""}
+                      </span>
                     </div>
                     ) : null}
                     <button
@@ -1221,7 +1239,6 @@ export function RekordboxStick({
           <h3 className="library-browser-title">
             <span className="library-browser-heading">
               {t("library.stick.title")}
-              {stickName ? <span className="stick-volume-name">{stickName}</span> : null}
             </span>
           </h3>
           <div className="stick-actions">{chooseActions}</div>
