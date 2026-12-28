@@ -441,12 +441,18 @@ const de = {
   "library.stickSnapshot.tip":
     "Legt Datenbank und Player-Bibliothek aus demselben Moment zurück. Audiodateien bleiben.",
   "library.stickSnapshot.title": "Spielbare Stände",
+  "library.stickSnapshot.lead.recommended":
+    "Der grüne Stand ist der letzte spielbare. „Auf letzten spielbaren Stand“ legt ihn zurück.",
+  "library.stickSnapshot.lead.this": "„Diesen Stand zurück“ legt die gewählte Zeile zurück.",
   "library.stickSnapshot.confirm":
     "Stand vom {when} zurücklegen ({playlists} Playlists, {tracks} Titel). SETBUILDER-Playlists, die danach geschrieben wurden, verschwinden. Audiodateien bleiben.",
-  "library.stickSnapshot.kind.playerReady": "Sauber",
-  "library.stickSnapshot.kind.beforeWrite": "Älter",
-  "library.stickSnapshot.kind.untested": "Älter",
+  "library.stickSnapshot.kind.playerReady": "Im Player geladen",
+  "library.stickSnapshot.kind.beforeWrite": "Vor dem Schreiben",
+  "library.stickSnapshot.kind.afterWrite": "Nach dem Schreiben",
+  "library.stickSnapshot.kind.untested": "Noch nicht im Player geprüft",
   "library.stickSnapshot.kind.damaged": "Beschädigt — nicht spielbar",
+  "library.stickSnapshot.library.yes": "Mit Player-Bibliothek",
+  "library.stickSnapshot.library.no": "Ohne Player-Bibliothek",
   "library.stickHealth.verdict.gig.ready": "Bereit.",
   "library.stickHealth.verdict.gig.notSafe": "Nicht spielbar.",
   "library.stickHealth.verdict.gig.empty": "Leer.",
@@ -1046,12 +1052,18 @@ const en: Record<keyof typeof de, string> = {
   "library.stickSnapshot.tip":
     "Puts the database and the player library from the same moment back. Audio files stay.",
   "library.stickSnapshot.title": "Playable snapshots",
+  "library.stickSnapshot.lead.recommended":
+    "The green row is the last playable snapshot. “Back to the last playable snapshot” puts it back.",
+  "library.stickSnapshot.lead.this": "“Restore this snapshot” puts that row back.",
   "library.stickSnapshot.confirm":
     "Put back the snapshot from {when} ({playlists} playlists, {tracks} tracks). SETBUILDER playlists written after it disappear. Audio files stay.",
-  "library.stickSnapshot.kind.playerReady": "Clean",
-  "library.stickSnapshot.kind.beforeWrite": "Older",
-  "library.stickSnapshot.kind.untested": "Older",
+  "library.stickSnapshot.kind.playerReady": "Loaded on a player",
+  "library.stickSnapshot.kind.beforeWrite": "Before a write",
+  "library.stickSnapshot.kind.afterWrite": "After a write",
+  "library.stickSnapshot.kind.untested": "Not yet checked on a player",
   "library.stickSnapshot.kind.damaged": "Damaged — not playable",
+  "library.stickSnapshot.library.yes": "With player library",
+  "library.stickSnapshot.library.no": "Without player library",
   "library.stickHealth.verdict.gig.ready": "Ready.",
   "library.stickHealth.verdict.gig.notSafe": "Not safe.",
   "library.stickHealth.verdict.gig.empty": "Empty.",
