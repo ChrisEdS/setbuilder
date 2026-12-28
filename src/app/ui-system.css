@@ -2312,7 +2312,7 @@
   justify-content: flex-end;
   gap: var(--ui-space-1) !important;
   height: auto;
-  min-height: var(--ui-control-height-sm);
+  min-height: 1.75rem;
   max-width: none;
   overflow: visible;
 }
@@ -2355,11 +2355,11 @@
 .set-shell .manual-list.is-compact .timeline-tools-tail > .tip:has(> .icon-action),
 .set-shell .manual-list.is-compact .timeline-tools > .track-energy {
   box-sizing: border-box;
-  flex: 0 0 2rem;
-  width: 2rem !important;
-  min-width: 2rem !important;
-  max-width: 2rem !important;
-  height: var(--ui-control-height-sm) !important;
+  flex: 0 0 1.75rem;
+  width: 1.75rem !important;
+  min-width: 1.75rem !important;
+  max-width: 1.75rem !important;
+  height: 1.75rem !important;
   margin: 0 !important;
   overflow: visible;
 }
@@ -2377,12 +2377,18 @@
 .set-shell .manual-list.is-compact .manual-row:hover .timeline-tools .track-energy > summary.menu-trigger,
 .set-shell .manual-list.is-compact .timeline-tools .track-energy > summary.menu-trigger:hover,
 .set-shell .manual-list.is-compact .timeline-tools .track-energy[open] > summary.menu-trigger {
-  width: 2rem !important;
-  min-width: 2rem !important;
-  max-width: 2rem !important;
-  height: var(--ui-control-height-sm) !important;
-  min-height: var(--ui-control-height-sm) !important;
-  max-height: var(--ui-control-height-sm) !important;
+  width: 1.75rem !important;
+  min-width: 1.75rem !important;
+  max-width: 1.75rem !important;
+  height: 1.75rem !important;
+  min-height: 1.75rem !important;
+  max-height: 1.75rem !important;
+}
+
+.set-shell .manual-list.is-compact .timeline-tools .action-icon,
+.set-shell .manual-list.is-compact .timeline-tools .icon-action svg {
+  width: var(--ui-icon) !important;
+  height: var(--ui-icon) !important;
 }
 
 .set-shell .manual-list.is-compact .timeline-tools .track-energy.has-meter > summary.menu-trigger,
@@ -2401,17 +2407,17 @@
   width: auto !important;
   min-width: max-content !important;
   max-width: none !important;
-  height: var(--ui-control-height-sm) !important;
+  height: 1.75rem !important;
   margin: 0 !important;
 }
 
 .set-shell .manual-list.is-compact .timeline-tools-tail > .tip:has(> .icon-action.danger) {
   box-sizing: border-box;
-  flex: 0 0 2rem;
-  width: 2rem !important;
-  min-width: 2rem !important;
-  max-width: 2rem !important;
-  height: var(--ui-control-height-sm) !important;
+  flex: 0 0 1.75rem;
+  width: 1.75rem !important;
+  min-width: 1.75rem !important;
+  max-width: 1.75rem !important;
+  height: 1.75rem !important;
   margin: 0 !important;
 }
 
@@ -2425,8 +2431,8 @@
   width: max-content !important;
   min-width: max-content !important;
   max-width: none !important;
-  height: var(--ui-control-height-sm) !important;
-  min-height: var(--ui-control-height-sm) !important;
+  height: 1.75rem !important;
+  min-height: 1.75rem !important;
   margin: 0 !important;
   padding: 0 var(--ui-space-3) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
@@ -3249,7 +3255,7 @@
   min-width: 0;
   max-width: 100%;
   height: auto !important;
-  min-height: var(--ui-control-height-sm) !important;
+  min-height: calc(1.75rem + 2 * var(--ui-space-1)) !important;
   max-height: none !important;
   padding: var(--ui-space-1) 0 !important;
   padding-inline-end: var(--ui-space-3) !important;
@@ -3356,6 +3362,35 @@
   gap: var(--ui-space-1);
 }
 
+.set-shell .library-match-actions > .lib-play {
+  flex: 0 0 1.5rem;
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+  min-width: 1.5rem !important;
+  min-height: 1.5rem !important;
+  padding: 0 !important;
+}
+
+.set-shell .library-match-actions > .lib-add {
+  flex: 0 0 5.75rem;
+  align-self: center !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box;
+  width: 5.75rem !important;
+  min-width: 5.75rem !important;
+  max-width: 5.75rem !important;
+  height: 1.75rem !important;
+  min-height: 1.75rem !important;
+  max-height: 1.75rem !important;
+  margin-block: 0 !important;
+  padding: 0 var(--ui-space-2) !important;
+  font-size: var(--ui-font-xs) !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+}
+
 .set-shell .library-learn-note {
   margin: 0;
   color: var(--ui-muted);
@@ -3394,9 +3429,9 @@
   align-items: center;
   justify-content: center;
   width: 1.5rem !important;
-  height: var(--ui-control-height-sm) !important;
+  height: 1.5rem !important;
   min-width: 1.5rem !important;
-  min-height: var(--ui-control-height-sm) !important;
+  min-height: 1.5rem !important;
   margin-block: 0 !important;
   padding: 0 !important;
   font-size: var(--ui-font-xs);
@@ -3407,7 +3442,7 @@
   flex: 0 0 1.75rem;
   align-self: center !important;
   width: 1.75rem;
-  height: var(--ui-control-height-sm);
+  height: 1.75rem;
   margin-block: 0 !important;
   object-fit: cover;
   border-radius: var(--radius-xs);
@@ -3417,9 +3452,9 @@
 /* Same note tile as the setlist (art-fallback sm), locked to the 28px library cover box. */
 .set-shell .library-browser .library-list > li > .library-row-cover.art-fallback {
   width: 1.75rem !important;
-  height: var(--ui-control-height-sm) !important;
+  height: 1.75rem !important;
   min-width: 1.75rem;
-  min-height: var(--ui-control-height-sm);
+  min-height: 1.75rem;
   border-radius: var(--radius-sm);
 }
 
@@ -3519,21 +3554,24 @@
 }
 
 .set-shell .library-browser .library-list > li > .lib-add {
-  flex: 0 0 auto;
+  flex: 0 0 5.75rem;
   align-self: center !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  box-sizing: border-box;
   margin-left: auto;
   margin-block: 0 !important;
-  width: auto !important;
-  min-width: 0 !important;
-  height: var(--ui-control-height-sm) !important;
-  min-height: var(--ui-control-height-sm) !important;
-  max-height: var(--ui-control-height-sm) !important;
+  width: 5.75rem !important;
+  min-width: 5.75rem !important;
+  max-width: 5.75rem !important;
+  height: 1.75rem !important;
+  min-height: 1.75rem !important;
+  max-height: 1.75rem !important;
   padding: 0 var(--ui-space-2) !important;
   font-size: var(--ui-font-xs) !important;
   line-height: 1 !important;
+  white-space: nowrap !important;
 }
 
 .set-shell .stick-sets-fold .stick-set-load {
@@ -3851,6 +3889,24 @@
     min-width: 0 !important;
     max-width: none !important;
     padding: 0 var(--ui-space-2) !important;
+  }
+
+  .set-shell .manual-list.is-compact .timeline-tools .icon-action,
+  .set-shell .manual-list.is-compact .timeline-tools .track-energy > summary.menu-trigger,
+  .set-shell .manual-list.is-compact .timeline-tools .track-energy[open] > summary.menu-trigger {
+    width: 1.75rem !important;
+    min-width: 1.75rem !important;
+    max-width: 1.75rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    max-height: 1.75rem !important;
+  }
+
+  .set-shell .manual-list.is-compact .timeline-tools .track-energy.has-meter > summary.menu-trigger,
+  .set-shell .manual-list.is-compact .timeline-tools .track-energy.has-meter[open] > summary.menu-trigger {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
   }
 
   .set-shell .library-browser-head .library-browser-toolbar {
