@@ -139,6 +139,7 @@ import {
 } from "@/lib/work-queue";
 import { useLiveWorkQueue, workQueueStatus } from "@/lib/work-queue-react";
 import { applyPlaylistLoad, undoPlaylistLoad } from "@/lib/playlist-load";
+import { stackedSetUndoBanners } from "@/lib/set-undo";
 import {
   applyCuePresenceToStickSets,
   hasKnownCues,
@@ -198,8 +199,9 @@ import {
   fitToSlot,
   reorderDraft,
   reshuffleDraftFromPool,
+  undoFitSnapshot,
   undoTrimToSlot,
-  type TrimRestore,
+  type TrimUndoSnapshot,
 } from "@/lib/extract-set";
 import {
   applySetAnchors,
@@ -268,8 +270,8 @@ import {
 } from "@/lib/set";
 import { LIST_DENSITY_KEY, writeLocal } from "@/lib/storage-keys";
 import {
+  hydrateDraft,
   isDraftPersisted,
-  normalizeTrack,
   persistDraft,
   readStoredDraft,
   subscribeDraft,
@@ -428,7 +430,7 @@ export function SetBuilder() {
     null,
   );
   const [replaceUndo, setReplaceUndo] = useState<SetDraft | null>(null);
-  const [trimUndo, setTrimUndo] = useState<TrimRestore[] | null>(null);
+  const [trimUndo, setTrimUndo] = useState<TrimUndoSnapshot | null>(null);
   /** Full draft before the last Sortieren that actually changed order. */
   const [sortUndo, setSortUndo] = useState<SetDraft | null>(null);
   /** Full draft before the last extract or reshuffle. */
@@ -715,6 +717,7 @@ export function SetBuilder() {
     const url = new URL(window.location.href);
     url.searchParams.delete("auth");
     url.searchParams.delete("message");
+    url.searchParams.delete("provider");
     window.history.replaceState({}, "", `${url.pathname}${url.search}`);
   }, []);
 
@@ -1153,11 +1156,21 @@ export function SetBuilder() {
           playlists?: Array<{ id: string; name: string; trackCount: number | null }>;
         };
         if (listRes.ok) setTidalPlaylists(list.playlists ?? []);
+        else {
+          setTidalPlaylists([]);
+          fail(
+            "playlist",
+            t("builder.fail.tidalPlaylists"),
+            t("builder.fail.tidalPlaylistsHint"),
+          );
+        }
       } else {
         setTidalPlaylists([]);
       }
     } catch {
       setSpotifyConnected(false);
+      setTidalConnected(false);
+      fail("connect", t("builder.fail.authStatus"), t("builder.fail.authStatusHint"));
     }
   }
 
@@ -1175,10 +1188,17 @@ export function SetBuilder() {
         }>;
         error?: string;
       };
-      if (!response.ok) return;
+      if (!response.ok) {
+        fail(
+          "playlist",
+          t("builder.fail.spotifyAuth"),
+          t("builder.fail.spotifyAuthHint"),
+        );
+        return;
+      }
       setMyPlaylists(data.owned ?? []);
     } catch {
-      // picker is optional
+      fail("playlist", t("builder.fail.spotifyAuth"), t("builder.fail.spotifyAuthHint"));
     }
   }
 
@@ -1270,6 +1290,7 @@ export function SetBuilder() {
       });
       setAutomationUndo({ kind: "extract", draft: before });
       setSortUndo(null);
+      setTrimUndo(null);
       setRoleFilter("all");
       const performanceCount = (data.draft.tracks ?? []).filter(
         (track) => track.role !== "safety",
@@ -2735,13 +2756,17 @@ export function SetBuilder() {
   function loadSetup(id = selectedSetup) {
     const setup = setups.find((item) => item.id === id);
     if (!setup) return;
+    const hydrated = hydrateDraft(setup.draft);
+    if (!hydrated) return;
     const next = {
-      ...DEFAULT_SET,
-      ...setup.draft,
-      title: setup.draft.title?.trim() || setup.name,
-      tracks: (setup.draft.tracks ?? []).map(normalizeTrack),
+      ...hydrated,
+      title: hydrated.title.trim() || setup.name,
     };
     setDraft(next);
+    setSortUndo(null);
+    setTrimUndo(null);
+    setReplaceUndo(null);
+    setAutomationUndo(null);
     setFocusTrackId(null);
     const needsStick =
       !stickReady && next.tracks.some((track) => track.filePath?.trim());
@@ -2796,13 +2821,16 @@ export function SetBuilder() {
           throw new Error(t("builder.fail.notSetup"));
         }
         const name = incoming.title.trim() || parsed.name || t("builder.setups.fallbackName");
-        setDraft({
-          ...DEFAULT_SET,
-          ...incoming,
-          title: name,
-          tracks: incoming.tracks.map(normalizeTrack),
-        });
-        setStatus(t("builder.status.setupFromFile", { name }));
+        const hydrated = hydrateDraft({ ...incoming, title: name });
+        if (!hydrated) {
+          throw new Error(t("builder.fail.notSetup"));
+        }
+        setDraft(hydrated);
+        setSortUndo(null);
+        setTrimUndo(null);
+        setReplaceUndo(null);
+        setAutomationUndo(null);
+        setStatus(t("builder.status.setupFromFile", { name: hydrated.title }));
       } catch (err) {
         fail(
           "settings",
@@ -2827,6 +2855,7 @@ export function SetBuilder() {
     setSortUndo(null);
     setTrimUndo(null);
     setReplaceUndo(null);
+    setAutomationUndo(null);
     setFocusTrackId(null);
     setSelectedSetup("");
     setStatus(t("builder.status.reset"));
@@ -2873,6 +2902,7 @@ export function SetBuilder() {
         );
       } catch {
         endWork(null);
+        fail("playlist", t("builder.fail.sort"), t("builder.fail.sortHint"));
       }
     }, 0);
   }
@@ -2954,6 +2984,7 @@ export function SetBuilder() {
         );
         setAutomationUndo({ kind: "reshuffle", draft: before });
         setSortUndo(null);
+        setTrimUndo(null);
         setFocusTrackId(null);
         endWork(
           t("builder.status.reshuffle.done", {
@@ -2963,6 +2994,7 @@ export function SetBuilder() {
         );
       } catch {
         endWork(null);
+        fail("playlist", t("builder.fail.reshuffle"), t("builder.fail.reshuffleHint"));
       }
     }, 0);
   }
@@ -3184,6 +3216,7 @@ export function SetBuilder() {
       if (energyJob.current === job) {
         setAnalyzingEnergy(false);
         setEnergyScan(null);
+        if (!alive()) setStatus(t("builder.energy.cancelled"));
       }
     }
   }
@@ -3938,7 +3971,11 @@ export function SetBuilder() {
         }
         return resolved;
       }
-      setTrimUndo(result.restore.length ? result.restore : null);
+      setTrimUndo(
+        result.restore.length
+          ? { before: current, restore: result.restore }
+          : null,
+      );
       if (result.moved && result.added) {
         setStatus(
           t("builder.status.fitAdjusted", {
@@ -3987,7 +4024,11 @@ export function SetBuilder() {
         else setStatus(t("builder.status.fillStuck"));
         return resolved;
       }
-      setTrimUndo(result.restore.length ? result.restore : null);
+      setTrimUndo(
+        result.restore.length
+          ? { before: current, restore: result.restore }
+          : null,
+      );
       setStatus(
         t("builder.status.filled", {
           before: formatDuration(result.beforeMs),
@@ -4001,21 +4042,21 @@ export function SetBuilder() {
 
   function undoTrim() {
     const snapshot = trimUndo;
-    if (!snapshot?.length) return;
-    setDraft((current) => undoTrimToSlot(current, snapshot));
+    if (!snapshot) return;
+    setDraft((current) => undoFitSnapshot(current, snapshot));
     setTrimUndo(null);
     setStatus(t("builder.trim.undoDone"));
   }
 
   function undoTrimOne(id: string) {
     const snapshot = trimUndo;
-    if (!snapshot?.length) return;
-    const item = snapshot.find((row) => row.id === id && row.role !== "safety");
+    if (!snapshot?.restore.length) return;
+    const item = snapshot.restore.find((row) => row.id === id && row.role !== "safety");
     if (!item) return;
-    const rest = snapshot.filter((row) => row.id !== id);
+    const rest = snapshot.restore.filter((row) => row.id !== id);
     const stillOut = rest.filter((row) => row.role !== "safety");
     setDraft((current) => undoTrimToSlot(current, [item], stillOut));
-    setTrimUndo(rest.length ? rest : null);
+    setTrimUndo(rest.length ? { ...snapshot, restore: rest } : null);
     if (!rest.length) setStatus(t("builder.trim.undoDone"));
   }
 
@@ -4216,7 +4257,7 @@ export function SetBuilder() {
   // Fills: currently in the performance, restore would park them as Alternatives.
   // Never show a fill's alt-array index as "Platz 74".
   const trimUndoLive =
-    trimUndo?.filter((item) => {
+    trimUndo?.restore.filter((item) => {
       if (item.role === "safety") return false;
       const track = draft.tracks.find((row) => row.id === item.id);
       return track?.role === "safety";
@@ -4224,11 +4265,17 @@ export function SetBuilder() {
   const fillUndoLive =
     trimUndoLive.length > 0
       ? []
-      : (trimUndo?.filter((item) => {
+      : (trimUndo?.restore.filter((item) => {
           if (item.role !== "safety") return false;
           const track = draft.tracks.find((row) => row.id === item.id);
           return Boolean(track && track.role !== "safety");
         }) ?? []);
+  const undoBanners = stackedSetUndoBanners({
+    replace: Boolean(replaceUndo),
+    automation: Boolean(automationUndo),
+    sort: Boolean(sortUndo),
+    trim: trimUndoLive.length > 0 || fillUndoLive.length > 0,
+  });
 
   return (
     <div className="set-shell">
@@ -4525,7 +4572,7 @@ export function SetBuilder() {
         }}
       />
 
-      {replaceUndo ? (
+      {undoBanners.includes("replace") && replaceUndo ? (
         <div className="set-undo stick-reload" role="status">
           <div className="stick-reload-copy">
             <strong className="set-undo-title">{t("builder.playlist.replacedTitle")}</strong>
@@ -5259,7 +5306,7 @@ export function SetBuilder() {
           <FieldNoticeView notice={localNotice("library")} />
           <FieldNoticeView notice={localNotice("export")} />
 
-          {automationUndo ? (
+          {undoBanners.includes("automation") && automationUndo ? (
             <div className="set-undo stick-reload" role="status">
               <div className="stick-reload-copy">
                 <strong className="set-undo-title">
@@ -5292,7 +5339,7 @@ export function SetBuilder() {
             </div>
           ) : null}
 
-          {sortUndo ? (
+          {undoBanners.includes("sort") && sortUndo ? (
             <div className="set-undo stick-reload" role="status">
               <div className="stick-reload-copy">
                 <strong className="set-undo-title">{t("builder.sort.undoTitle")}</strong>
@@ -5313,7 +5360,7 @@ export function SetBuilder() {
             </div>
           ) : null}
 
-          {trimUndoLive.length > 0 || fillUndoLive.length > 0 ? (
+          {undoBanners.includes("trim") ? (
             <div className="set-undo stick-reload set-undo-compact" role="status">
               {(() => {
                 const items = trimUndoLive.length ? trimUndoLive : fillUndoLive;

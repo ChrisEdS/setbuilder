@@ -9,6 +9,7 @@ import {
   captureStickSnapshot,
   chooseSnapshotId,
   snapshotRestorable,
+  visibleRestorableSnapshots,
   migrateLooseBackups,
   restoreStickSnapshot,
   listStickSnapshots,
@@ -135,6 +136,60 @@ test("a damaged snapshot is not restorable as playable", () => {
   );
   assert.equal(snapshotRestorable(info({ id: "empty", playlists: 0 })), false);
   assert.equal(snapshotRestorable(info({ id: "partial", complete: false })), false);
+});
+
+test("visibleRestorableSnapshots keeps mixed restorable rows and hides the rest", () => {
+  const visible = visibleRestorableSnapshots(
+    [
+      info({ id: "ok", playerReady: true }),
+      info({ id: "empty", playlists: 0 }),
+      info({ id: "partial", complete: false }),
+      info({ id: "damaged", treeOk: false }),
+      info({ id: "also-ok", kind: "before-write" }),
+    ],
+    true,
+  );
+  assert.deepEqual(
+    visible.map((item) => item.id),
+    ["ok", "also-ok"],
+  );
+});
+
+test("visibleRestorableSnapshots skips a PDB-only snapshot when the stick has a player library", () => {
+  const list = [
+    info({ id: "pair", hasLibrary: true }),
+    info({ id: "pdb-only", hasLibrary: false }),
+  ];
+  assert.deepEqual(
+    visibleRestorableSnapshots(list, true).map((item) => item.id),
+    ["pair"],
+  );
+  assert.deepEqual(
+    visibleRestorableSnapshots(list, false).map((item) => item.id),
+    ["pair", "pdb-only"],
+  );
+});
+
+test("visibleRestorableSnapshots hides damaged and incomplete rows", () => {
+  assert.deepEqual(
+    visibleRestorableSnapshots(
+      [
+        info({ id: "damaged", playerReady: true, treeOk: false }),
+        info({ id: "partial", complete: false }),
+        info({ id: "empty", playlists: 0 }),
+      ],
+      false,
+    ),
+    [],
+  );
+});
+
+test("visibleRestorableSnapshots returns empty when nothing can be put back", () => {
+  assert.deepEqual(visibleRestorableSnapshots([], true), []);
+  assert.deepEqual(
+    visibleRestorableSnapshots([info({ id: "pdb-only", hasLibrary: false })], true),
+    [],
+  );
 });
 
 test("chooseSnapshotId prefers a player-ready pair over a newer before-write", () => {

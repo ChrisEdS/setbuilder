@@ -1,8 +1,10 @@
 import { isGeneratedNote } from "@/lib/i18n";
 import {
+  applySetAnchors,
   normalizeExcludedIds,
   normalizeKeptIds,
   normalizeUnsortedIds,
+  pruneDeadAnchors,
   withoutEndPins,
   withoutKeepPins,
 } from "@/lib/set-anchors";
@@ -10,6 +12,7 @@ import { hasKnownEnergy, isMetadataComment, parseEnergyLevel, settledEnergy } fr
 import { sanitizeDraftImages } from "@/lib/media";
 import {
   blendMsOf,
+  clampSlotMinutes,
   DEFAULT_SET,
   explicitOverlapMs,
   normalizeCues,
@@ -395,12 +398,12 @@ export function normalizeStoredDraft(value: unknown): SetDraft | null {
     keptIds,
     excludedIds,
     unsortedIds: storedUnsorted(raw.unsortedIds, taken),
-    durationMinutes: finite(raw.durationMinutes, DEFAULT_SET.durationMinutes),
+    durationMinutes: clampSlotMinutes(raw.durationMinutes, DEFAULT_SET.durationMinutes),
     blendMs: blendMsOf(raw.blendMs),
     tracks,
     ...(sourcePool ? { sourcePool } : { sourcePool: undefined }),
   };
-  return sanitizeDraftImages(draft);
+  return applySetAnchors(pruneDeadAnchors(sanitizeDraftImages(draft)));
 }
 
 export function decodeStoredDraft(raw: string): SetDraft | null {
@@ -413,6 +416,10 @@ export function decodeStoredDraft(raw: string): SetDraft | null {
 
 export function encodeStoredDraft(draft: SetDraft): string {
   return JSON.stringify(
-    sanitizeDraftImages({ ...draft, schemaVersion: DRAFT_SCHEMA_VERSION }),
+    sanitizeDraftImages({
+      ...draft,
+      schemaVersion: DRAFT_SCHEMA_VERSION,
+      durationMinutes: clampSlotMinutes(draft.durationMinutes),
+    }),
   );
 }

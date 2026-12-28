@@ -195,6 +195,7 @@ export async function POST(request: Request) {
       if (listed.pdbBytes > PDB_PARSE_LIMIT) {
         return NextResponse.json({
           library: null,
+          tooLarge: true,
           cached: false,
           pdbBytes: listed.pdbBytes,
           pdbMtimeMs: listed.pdbMtimeMs,
@@ -211,6 +212,7 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({
         library: loaded.library,
+        tooLarge: loaded.tooLarge,
         cached: loaded.cached,
         pdbBytes: listed.pdbBytes,
         pdbMtimeMs: listed.pdbMtimeMs,

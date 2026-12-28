@@ -41,7 +41,13 @@ export async function listMyTidalPlaylists(): Promise<
       cache: "no-store",
     },
   );
-  if (!response.ok) return [];
+  if (!response.ok) {
+    throw new LocalizedError(
+      "api.tidal.playlistsFailed",
+      { status: String(response.status) },
+      `Tidal-Playlists fehlgeschlagen (${response.status})`,
+    );
+  }
   const data = (await response.json()) as {
     data?: Array<{
       id: string;

@@ -219,7 +219,10 @@ test("a phase purpose line is kept and an empty one is dropped", () => {
 test("mid pins are kept and opener or closer ids are not stored twice", () => {
   const draft = normalizeStoredDraft({
     title: "Nachtlinie",
-    tracks: [],
+    tracks: [
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+    ],
     openerId: "a",
     closerId: "  ",
     pinnedIds: ["b", "a", "b", "", 4],
@@ -235,7 +238,12 @@ test("mid pins are kept and opener or closer ids are not stored twice", () => {
 test("kept ids round-trip and lose a slot that is already pinned or an end", () => {
   const draft = normalizeStoredDraft({
     title: "Nachtlinie",
-    tracks: [],
+    tracks: [
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+      { id: "c", name: "C" },
+      { id: "d", name: "D" },
+    ],
     openerId: "a",
     pinnedIds: ["b"],
     keptIds: ["c", "a", "b", "c", "", 4],
@@ -250,15 +258,48 @@ test("kept ids round-trip and lose a slot that is already pinned or an end", () 
 test("excluded ids are kept and collide with pins are dropped", () => {
   const draft = normalizeStoredDraft({
     title: "Nachtlinie",
-    tracks: [],
+    tracks: [
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+      { id: "c", name: "C" },
+    ],
     openerId: "a",
     pinnedIds: ["b"],
     excludedIds: ["c", "a", "b", "c", "", 9],
   });
   assert.deepEqual(draft?.excludedIds, ["c"]);
+  assert.equal(draft?.tracks.find((track) => track.id === "c")?.role, "safety");
   const round = decodeStoredDraft(encodeStoredDraft(draft!));
   assert.deepEqual(round?.excludedIds, ["c"]);
   assert.equal(JSON.parse(encodeStoredDraft(draft!)).schemaVersion, DRAFT_SCHEMA_VERSION);
+});
+
+test("slot minutes clamp to 20–480 and dead anchors are dropped", () => {
+  const zero = normalizeStoredDraft({
+    title: "Zero",
+    durationMinutes: 0,
+    tracks: [{ id: "t", name: "One" }],
+  });
+  const huge = normalizeStoredDraft({
+    title: "Huge",
+    durationMinutes: 999,
+    tracks: [{ id: "t", name: "One" }],
+  });
+  const missing = normalizeStoredDraft({
+    title: "Missing",
+    durationMinutes: Number.NaN,
+    openerId: "gone",
+    pinnedIds: ["ghost"],
+    excludedIds: ["also-gone"],
+    tracks: [{ id: "t", name: "One" }],
+  });
+  assert.equal(zero?.durationMinutes, 20);
+  assert.equal(huge?.durationMinutes, 480);
+  assert.equal(missing?.durationMinutes, 60);
+  assert.equal(missing?.openerId, null);
+  assert.equal(missing?.pinnedIds, undefined);
+  assert.equal(missing?.excludedIds, undefined);
+  assert.equal(JSON.parse(encodeStoredDraft(zero!)).durationMinutes, 20);
 });
 
 test("codec rejects unsafe shapes and versions the same storage payload", () => {

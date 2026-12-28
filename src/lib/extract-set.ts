@@ -34,9 +34,12 @@ import type { SpotifyTrack } from "@/lib/spotify";
 import {
   PHASES,
   blendMsOf,
+  clampSlotMinutes,
   crateTagFields,
   playedDurationMs,
+  slotTargetMs,
   trackPlayedMs,
+  withClampedSlot,
   type SetDraft,
   type SetPhaseId,
   type SetTrack,
@@ -310,9 +313,9 @@ function buildDraftFromPool(
     excludedIds?: string[];
   } = {},
 ): SetDraft {
-  const durationMinutes = Math.max(20, options.durationMinutes || 60);
+  const durationMinutes = clampSlotMinutes(options.durationMinutes);
   const blendMs = blendMsOf(options.blendMs);
-  const targetMs = durationMinutes * 60_000;
+  const targetMs = slotTargetMs(durationMinutes);
   const harmonize = options.harmonize !== false;
   const openerId = pins.openerId?.trim() || null;
   const closerId = pins.closerId?.trim() || null;
@@ -1072,13 +1075,28 @@ export type SlotFitResult = {
   restore: TrimRestore[];
 };
 
+/** Session undo for Fit / Fill: the full draft plus the compact restore rows. */
+export type TrimUndoSnapshot = {
+  before: SetDraft;
+  restore: TrimRestore[];
+};
+
+/** Restore the draft as it stood immediately before Fit / Fill. */
+export function undoFitSnapshot(
+  current: SetDraft,
+  snapshot: TrimUndoSnapshot | null,
+): SetDraft {
+  return snapshot?.before ?? current;
+}
+
 /**
  * Fits playing time to the slot: demotes overflow to Alternativen, and when
  * under the brief fills from Alternativen then the playlist pool. Opener,
  * closer and mid-pins stay in the cast; excludedIds never enter it.
  */
 export function fitToSlot(draft: SetDraft, t: Translate = tDe): SlotFitResult {
-  const targetMs = draft.durationMinutes * 60_000;
+  draft = withClampedSlot(draft);
+  const targetMs = slotTargetMs(draft.durationMinutes);
   const blendMs = blendMsOf(draft.blendMs);
   const excluded = excludedSetIds(draft);
   const protectedIds = keepInSetIds(draft);
@@ -1544,7 +1562,8 @@ export function fillWithBestMatches(
   draft: SetDraft,
   t: Translate = tDe,
 ): BestMatchFillResult {
-  const targetMs = draft.durationMinutes * 60_000;
+  draft = withClampedSlot(draft);
+  const targetMs = slotTargetMs(draft.durationMinutes);
   const blendMs = blendMsOf(draft.blendMs);
   const excluded = excludedSetIds(draft);
   const fallbackMs = 5 * 60_000;

@@ -89,3 +89,13 @@ test("merge keeps the current brief and does not offer replace undo", () => {
   assert.equal(result.undo, null);
   assert.equal(undoPlaylistLoad(current, null), current);
 });
+
+test("an empty playlist does not replace or merge into the current set", () => {
+  const empty = { ...incoming, tracks: [] };
+  const replaced = applyPlaylistLoad(current, empty, "replace");
+  const merged = applyPlaylistLoad(current, empty, "merge");
+  assert.equal(replaced.draft, current);
+  assert.equal(replaced.undo, null);
+  assert.equal(merged.draft, current);
+  assert.equal(merged.undo, null);
+});

@@ -7,6 +7,7 @@ import {
   primaryStickAction,
   secondaryStickActions,
   stickWriteBlocked,
+  stripShowsRecheck,
   type StickActionCaps,
 } from "./stick-health.ts";
 import type { DirLike, FileLike } from "./rekordbox-stick-write.ts";
@@ -343,6 +344,149 @@ test("secondary actions never repeat the primary and only restore when a backup 
       { ...ALL, canRestore: true, canRestoreSnapshot: true },
     ),
     ["eject"],
+  );
+});
+
+test("the strip shows Recheck when the visible sentence names it", () => {
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      primary: "openRekordbox",
+      gig: "needsRekordbox",
+      verdict: "needsRekordbox",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: true,
+      primary: "openRekordbox",
+      gig: "needsRekordbox",
+      verdict: "needsRekordbox",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      primary: "prepare",
+      gig: "needsRekordbox",
+      verdict: "needsRekordbox",
+    }),
+    false,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      primary: null,
+      gig: "ready",
+      verdict: "ready",
+    }),
+    false,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: true,
+      primary: null,
+      gig: "ready",
+      verdict: "ready",
+    }),
+    false,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      primary: null,
+      gig: "empty",
+      verdict: "empty",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: true,
+      primary: null,
+      gig: "empty",
+      verdict: "empty",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      primary: "openRekordbox",
+      gig: "notSafe",
+      verdict: "hiddenFolder",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: true,
+      primary: null,
+      gig: "notSafe",
+      verdict: "needsRestore",
+      restore: "none",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: true,
+      primary: "restoreSnapshot",
+      gig: "notSafe",
+      verdict: "needsRestore",
+      restore: "ready",
+    }),
+    false,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      rekordboxRunning: true,
+      gig: "rekordboxHasStick",
+      verdict: "needsRekordbox",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      ejected: true,
+      gig: "ejected",
+      verdict: "ready",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      waitingRecheck: true,
+      gig: "needsRekordbox",
+      verdict: "needsRekordbox",
+    }),
+    true,
+  );
+  assert.equal(
+    stripShowsRecheck({
+      canRecheck: true,
+      detailsOpen: false,
+      deferPrimaryAction: true,
+      primary: "openRekordbox",
+      gig: "needsRekordbox",
+      verdict: "needsRekordbox",
+    }),
+    false,
   );
 });
 

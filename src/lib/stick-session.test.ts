@@ -66,6 +66,7 @@ test("a leftover pdb-miss notice stays off the ready stick", () => {
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "empty" }), false);
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "blocked" }), false);
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "noSets" }), true);
+  assert.equal(stickShowErrorNotice({ live: false, hasHealth: true, kind: "health" }), true);
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: false, kind: "read" }), true);
   assert.equal(stickShowErrorNotice({ live: true, hasHealth: false, kind: "read" }), false);
   assert.equal(stickShowErrorNotice({ live: false, hasHealth: false, kind: "gone" }), true);

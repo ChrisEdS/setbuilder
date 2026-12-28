@@ -370,6 +370,10 @@ export const TRANSITIONS: { id: TransitionVerb; label: string }[] = [
   { id: "power-reset", label: "Power-down reset" },
 ];
 
+/** Brief slot in minutes. The UI, codec, Fit and Fill share this range. */
+export const MIN_DURATION = 20;
+export const MAX_DURATION = 480;
+
 export const DEFAULT_SET: SetDraft = {
   title: "",
   vibe: "",
@@ -382,6 +386,29 @@ export const DEFAULT_SET: SetDraft = {
   blendMs: 120_000,
   tracks: [],
 };
+
+/** Slot minutes the brief, Fit and Fill may use. Out of range becomes 20–480. */
+export function clampSlotMinutes(
+  value: unknown,
+  fallback: number = DEFAULT_SET.durationMinutes,
+): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  const rounded = Math.round(n);
+  if (!Number.isFinite(rounded)) {
+    const safe = Math.round(fallback);
+    return Math.min(
+      MAX_DURATION,
+      Math.max(MIN_DURATION, Number.isFinite(safe) ? safe : MIN_DURATION),
+    );
+  }
+  return Math.min(MAX_DURATION, Math.max(MIN_DURATION, rounded));
+}
+
+/** Same draft with durationMinutes forced into 20–480. */
+export function withClampedSlot(draft: SetDraft): SetDraft {
+  const durationMinutes = clampSlotMinutes(draft.durationMinutes);
+  return durationMinutes === draft.durationMinutes ? draft : { ...draft, durationMinutes };
+}
 
 /**
  * Arc guidance — DJ.Studio + Rambos Magazine + DJLearn dramaturgy.
@@ -692,10 +719,9 @@ export function overlapTotalMs(tracks: SetTrack[], blendMs = BLEND_MS): number {
   return performanceTracks(tracks).reduce((sum, track) => sum + overlapTakenMs(track, blendMs), 0);
 }
 
-/** Brief length. The slot control is minutes. */
+/** Brief length. The slot control is minutes; out-of-range values clamp to 20–480. */
 export function slotTargetMs(durationMinutes: number): number {
-  const minutes = Number.isFinite(durationMinutes) ? durationMinutes : 0;
-  return Math.max(0, minutes) * 60_000;
+  return clampSlotMinutes(durationMinutes) * 60_000;
 }
 
 /**

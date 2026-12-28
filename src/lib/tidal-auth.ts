@@ -130,7 +130,10 @@ export async function getTidalUserAccessToken(): Promise<string | null> {
       body,
       cache: "no-store",
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      await clearTidalUserTokens();
+      return null;
+    }
     const data = (await response.json()) as {
       access_token: string;
       refresh_token?: string;

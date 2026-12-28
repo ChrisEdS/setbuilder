@@ -521,6 +521,7 @@ export function WaveformDeck({
   const overviewHeadRef = useRef<HTMLSpanElement>(null);
   const phraseLeftRef = useRef<HTMLSpanElement>(null);
   const [bands, setBands] = useState<WaveformBands | null>(null);
+  const [waveFailed, setWaveFailed] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
   const [waveSrc, setWaveSrc] = useState(src);
@@ -529,6 +530,7 @@ export function WaveformDeck({
   if (src !== waveSrc) {
     setWaveSrc(src);
     setBands(null);
+    setWaveFailed(false);
     setZoom(1);
     setViewStart(0);
     setBeatLoop(null);
@@ -645,7 +647,9 @@ export function WaveformDeck({
     if (!src) return;
     let cancel = false;
     void loadWaveformBands(src, () => readAudioSource(src)).then((next) => {
-      if (!cancel) setBands(next?.bands ?? null);
+      if (cancel) return;
+      setBands(next?.bands ?? null);
+      setWaveFailed(!next);
     });
     return () => {
       cancel = true;
@@ -1589,6 +1593,7 @@ export function WaveformDeck({
       {gridNote ? <p className="preview-cue-note">{gridNote}</p> : null}
       {phraseNote ? <p className="preview-cue-note">{phraseNote}</p> : null}
       {notice ? <p className="preview-cue-note">{notice}</p> : null}
+      {waveFailed ? <p className="player-fallback">{t("crates.player.waveFailed")}</p> : null}
     </div>
   );
 }

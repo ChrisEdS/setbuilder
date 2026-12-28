@@ -240,6 +240,91 @@ export function excludedSetIds(
   return ids;
 }
 
+function sameIdList(left: string[] | undefined, right: string[] | undefined): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/**
+ * Drop opener/closer/pin/keep/unsort ids that are not in the track list,
+ * and excluded ids that are in neither the tracks nor the playlist pool.
+ * Membership lists stay mutually exclusive.
+ */
+export function pruneDeadAnchors(draft: SetDraft): SetDraft {
+  const trackIds = new Set(draft.tracks.map((track) => track.id));
+  const poolIds = new Set((draft.sourcePool ?? []).map((track) => track.id));
+  const openerRaw = draft.openerId?.trim() || null;
+  const closerRaw = draft.closerId?.trim() || null;
+  const openerId = openerRaw && trackIds.has(openerRaw) ? openerRaw : null;
+  const closerId = closerRaw && trackIds.has(closerRaw) ? closerRaw : null;
+  const pinnedIds = withoutEndPins(
+    (draft.pinnedIds ?? []).filter((id) => trackIds.has(id)),
+    openerId,
+    closerId,
+  );
+  const keptIds = normalizeKeptIds(
+    (draft.keptIds ?? []).filter(
+      (id) =>
+        trackIds.has(id) &&
+        id !== openerId &&
+        id !== closerId &&
+        !(pinnedIds ?? []).includes(id),
+    ),
+  );
+  const excludedIds = withoutKeepPins(
+    normalizeExcludedIds(
+      (draft.excludedIds ?? []).filter((id) => trackIds.has(id) || poolIds.has(id)),
+    ),
+    { openerId, closerId, pinnedIds, keptIds },
+  );
+  const taken = new Set<string>([
+    ...(openerId ? [openerId] : []),
+    ...(closerId ? [closerId] : []),
+    ...(pinnedIds ?? []),
+    ...(keptIds ?? []),
+    ...(excludedIds ?? []),
+  ]);
+  const unsortedIds = normalizeUnsortedIds(
+    (draft.unsortedIds ?? []).filter((id) => trackIds.has(id) && !taken.has(id)),
+  );
+  const protectedIds = keepInSetIds({ openerId, closerId, pinnedIds, keptIds });
+  const outIds = new Set(excludedIds ?? []);
+  let tracksChanged = false;
+  const tracks = draft.tracks.map((track) => {
+    if (protectedIds.has(track.id) && track.role === "safety") {
+      tracksChanged = true;
+      return { ...track, role: "groove" as const };
+    }
+    if (outIds.has(track.id) && track.role !== "safety") {
+      tracksChanged = true;
+      return { ...track, role: "safety" as const };
+    }
+    return track;
+  });
+  if (
+    !tracksChanged &&
+    openerId === (draft.openerId?.trim() || null) &&
+    closerId === (draft.closerId?.trim() || null) &&
+    sameIdList(pinnedIds, draft.pinnedIds) &&
+    sameIdList(keptIds, draft.keptIds) &&
+    sameIdList(excludedIds, draft.excludedIds) &&
+    sameIdList(unsortedIds, draft.unsortedIds)
+  ) {
+    return draft;
+  }
+  return {
+    ...draft,
+    openerId,
+    closerId,
+    pinnedIds,
+    keptIds,
+    excludedIds,
+    unsortedIds,
+    tracks,
+  };
+}
+
 /**
  * Move an Alternative into the performance before or after a played track.
  * Without a relative id, appends at the end of the performance (before safeties).

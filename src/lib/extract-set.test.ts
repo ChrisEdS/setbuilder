@@ -7,6 +7,7 @@ import {
   extractSetFromPlaylist,
   fillWithBestMatches,
   fitToSlot,
+  undoFitSnapshot,
   undoTrimToSlot,
   reshuffleDraftFromPool,
 } from "./extract-set.ts";
@@ -121,6 +122,13 @@ test("formatDuration rolls long spans into hours", () => {
   assert.equal(formatDuration(8 * 60_000 + 35_000), "8:35");
   assert.equal(formatDuration(6 * 3_600_000 + 55 * 60_000 + 50_000), "6:55:50");
   assert.equal(formatDuration(slotTargetMs(60)), "1:00:00");
+});
+
+test("slotTargetMs clamps out-of-range minutes to 20–480", () => {
+  assert.equal(slotTargetMs(0), 20 * 60_000);
+  assert.equal(slotTargetMs(-12), 20 * 60_000);
+  assert.equal(slotTargetMs(999), 480 * 60_000);
+  assert.equal(slotTargetMs(60), 60 * 60_000);
 });
 
 test("spielzeit is not the raw file sum when blends are planned", () => {
@@ -654,9 +662,9 @@ test("reshuffleDraftFromPool never casts excluded ids into the performance", () 
 
 test("fill with best matches prefers a closer key, BPM and energy fit", () => {
   const performance = [
-    mk(0, "open", 4),
-    mk(1, "lift", 6),
-    mk(2, "release", 5),
+    { ...mk(0, "open", 4), durationMs: 8 * 60_000 },
+    { ...mk(1, "lift", 6), durationMs: 8 * 60_000 },
+    { ...mk(2, "release", 5), durationMs: 8 * 60_000 },
   ];
   const clashAlt = {
     ...mk(9, "peak", 9),
@@ -667,7 +675,7 @@ test("fill with best matches prefers a closer key, BPM and energy fit", () => {
   };
   const draft: any = {
     ...DEFAULT_SET,
-    durationMinutes: 15,
+    durationMinutes: 20,
     openerId: "t0",
     closerId: "t2",
     pinnedIds: ["t1"],
@@ -722,7 +730,11 @@ test("fill with best matches prefers a closer key, BPM and energy fit", () => {
   assert.equal(filled.draft.openerId, "t0");
   assert.equal(filled.draft.closerId, "t2");
 
-  const over = fillWithBestMatches({ ...draft, durationMinutes: 10 });
+  const over = fillWithBestMatches({
+    ...draft,
+    durationMinutes: 20,
+    tracks: performance.map((track) => ({ ...track, durationMs: 12 * 60_000 })),
+  });
   assert.equal(over.idle, "full");
   assert.equal(over.added, 0);
   assert.equal(over.moved, 0);
@@ -733,7 +745,7 @@ test("fill with best matches prefers a closer key, BPM and energy fit", () => {
 
   const miss = fillWithBestMatches({
     ...draft,
-    durationMinutes: 15,
+    durationMinutes: 20,
     tracks: performance,
     excludedIds: undefined,
     sourcePool: [
@@ -762,4 +774,57 @@ test("canFillDraft is false without Alternatives or unused pool", () => {
     sourcePool: undefined,
   };
   assert.equal(canFillDraft(onlyPerf), false);
+});
+
+test("fitToSlot clamps a 0-minute slot and is a no-op on an empty set", () => {
+  const empty = fitToSlot({ ...DEFAULT_SET, durationMinutes: 0, tracks: [] });
+  assert.equal(empty.draft.durationMinutes, 20);
+  assert.equal(empty.moved, 0);
+  assert.equal(empty.added, 0);
+
+  const short = fitToSlot({
+    ...DEFAULT_SET,
+    durationMinutes: 0,
+    tracks: [mk(0, "open"), mk(1, "peak"), mk(2, "release")],
+  });
+  assert.equal(short.draft.durationMinutes, 20);
+  assert.deepEqual(
+    short.draft.tracks.filter((track) => track.role !== "safety").map((track) => track.id),
+    ["t0", "t1", "t2"],
+  );
+});
+
+test("undoFitSnapshot restores pins, outs and order from before Fit", () => {
+  const energies = [3,5,4, 5,6,5, 6,7,8,6, 7,9,5,9,8,4, 5,4,6];
+  const phases = ["open","open","open","lift","lift","lift","rise","rise","rise","rise","peak","peak","peak","peak","peak","peak","release","release","release"];
+  const tracks = energies.map((e, i) => mk(i, phases[i], e));
+  const before = {
+    ...DEFAULT_SET,
+    durationMinutes: 60,
+    openerId: "t0",
+    closerId: "t18",
+    pinnedIds: ["t10"],
+    excludedIds: ["t5"],
+    tracks: tracks.map((track) =>
+      track.id === "t5" ? { ...track, role: "safety" as const } : track,
+    ),
+  };
+  const fitted = fitToSlot(before);
+  assert.ok(fitted.moved + fitted.added > 0);
+  const restored = undoFitSnapshot(fitted.draft, {
+    before,
+    restore: fitted.restore,
+  });
+  assert.deepEqual(
+    restored.tracks.map((track) => track.id),
+    before.tracks.map((track) => track.id),
+  );
+  assert.deepEqual(
+    restored.tracks.map((track) => track.role),
+    before.tracks.map((track) => track.role),
+  );
+  assert.deepEqual(restored.pinnedIds, ["t10"]);
+  assert.deepEqual(restored.excludedIds, ["t5"]);
+  assert.equal(restored.openerId, "t0");
+  assert.equal(restored.closerId, "t18");
 });

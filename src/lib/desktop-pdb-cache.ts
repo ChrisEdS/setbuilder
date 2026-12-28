@@ -5,9 +5,9 @@
  */
 
 import { parseRekordboxPdb, type PdbLibrary } from "@/lib/rekordbox-pdb";
-import type { PdbCounts } from "@/lib/stick-volumes";
+import { PDB_PARSE_LIMIT, pdbTooLargeToParse, type PdbCounts } from "@/lib/stick-volumes";
 
-export const PDB_PARSE_LIMIT = 32 * 1024 * 1024;
+export { PDB_PARSE_LIMIT };
 
 type Entry = {
   size: number;
@@ -67,9 +67,10 @@ export async function loadCachedPdbLibrary(
   size: number,
   mtimeMs: number,
   read: () => Promise<ArrayBuffer>,
-): Promise<{ library: PdbLibrary | null; cached: boolean }> {
+): Promise<{ library: PdbLibrary | null; cached: boolean; tooLarge: boolean }> {
+  const tooLarge = pdbTooLargeToParse(size);
   const existing = peekCachedPdbLibrary(id, size, mtimeMs);
-  if (existing !== undefined) return { library: existing, cached: true };
+  if (existing !== undefined) return { library: existing, cached: true, tooLarge };
 
   const pending = inflight.get(id);
   if (pending) {
@@ -77,13 +78,13 @@ export async function loadCachedPdbLibrary(
     const hit = cache.get(id);
     if (hit && hit.size === size && hit.mtimeMs === mtimeMs) {
       hits += 1;
-      return { library, cached: true };
+      return { library, cached: true, tooLarge };
     }
   }
 
-  if (size > PDB_PARSE_LIMIT) {
+  if (tooLarge) {
     cache.set(id, { size, mtimeMs, library: null });
-    return { library: null, cached: false };
+    return { library: null, cached: false, tooLarge: true };
   }
 
   const job = (async () => {
@@ -100,5 +101,5 @@ export async function loadCachedPdbLibrary(
     }
   })();
   inflight.set(id, job);
-  return { library: await job, cached: false };
+  return { library: await job, cached: false, tooLarge: false };
 }

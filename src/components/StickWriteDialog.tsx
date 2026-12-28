@@ -50,9 +50,9 @@ type Step =
       kind: "confirm";
       action: ConfirmAction;
       plan: StickPlan | null;
-      done?: { result: StickWriteDone; sidecars: string[] };
+      done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean };
     }
-  | { kind: "done"; result: StickWriteDone; sidecars: string[] }
+  | { kind: "done"; result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean }
   | { kind: "restored"; backup: string }
   | { kind: "error"; text: string };
 
@@ -306,8 +306,14 @@ export function StickWriteDialog({
             new Date(),
             altLabel,
           );
-      const sidecars = await writeStickSidecars(root.current, draft, t).catch(() => []);
-      setStep({ kind: "done", result, sidecars });
+      let sidecars: string[] = [];
+      let sidecarFailed = false;
+      try {
+        sidecars = await writeStickSidecars(root.current, draft, t);
+      } catch {
+        sidecarFailed = true;
+      }
+      setStep({ kind: "done", result, sidecars, sidecarFailed });
       await refreshHealth(root.current);
     } catch (error) {
       setStep({ kind: "error", text: errorText(error, t) });
@@ -339,14 +345,21 @@ export function StickWriteDialog({
   function askConfirm(
     action: ConfirmAction,
     plan: StickPlan | null,
-    done?: { result: StickWriteDone; sidecars: string[] },
+    done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean },
   ) {
     setStep({ kind: "confirm", action, plan, done });
   }
 
   function leaveConfirm() {
     if (step.kind !== "confirm") return;
-    if (step.done) setStep({ kind: "done", result: step.done.result, sidecars: step.done.sidecars });
+    if (step.done) {
+      setStep({
+        kind: "done",
+        result: step.done.result,
+        sidecars: step.done.sidecars,
+        sidecarFailed: step.done.sidecarFailed,
+      });
+    }
     else if (step.plan) setStep({ kind: "planned", plan: step.plan });
   }
 
@@ -869,6 +882,9 @@ export function StickWriteDialog({
                   {t("library.stickWrite.sidecar", { files: step.sidecars.join(", ") })}
                 </p>
               ) : null}
+              {step.sidecarFailed ? (
+                <p className="modal-info">{t("library.stickWrite.sidecarFailed")}</p>
+              ) : null}
               {!ejected ? (
                 <button
                   type="button"
@@ -877,6 +893,7 @@ export function StickWriteDialog({
                     askConfirm("restore", null, {
                       result: step.result,
                       sidecars: step.sidecars,
+                      sidecarFailed: step.sidecarFailed,
                     })
                   }
                   disabled={ejecting}

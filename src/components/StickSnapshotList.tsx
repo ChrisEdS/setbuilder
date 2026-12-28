@@ -4,7 +4,7 @@ import { useI18n } from "@/lib/i18n/react";
 import type { MessageKey } from "@/lib/i18n/core";
 import {
   chooseSnapshotId,
-  snapshotRestorable,
+  visibleRestorableSnapshots,
   type StickSnapshotInfo,
 } from "@/lib/stick-snapshot";
 
@@ -30,7 +30,7 @@ export function StickSnapshotList({
 }) {
   const { t, locale } = useI18n();
   const chosen = chooseSnapshotId(snapshots, liveHasLibrary);
-  const rows = [...snapshots].reverse();
+  const rows = [...visibleRestorableSnapshots(snapshots, liveHasLibrary)].reverse();
   if (!rows.length) return null;
 
   const when = (iso: string) => {
@@ -44,7 +44,6 @@ export function StickSnapshotList({
       <p className="stick-snapshot-title">{t("library.stickSnapshot.title")}</p>
       <ul className="stick-snapshot-list">
         {rows.map((item) => {
-          const restorable = snapshotRestorable(item, liveHasLibrary);
           const label =
             item.id === chosen
               ? t("library.stickSnapshot.restore")
@@ -55,16 +54,14 @@ export function StickSnapshotList({
                 <span>{when(item.createdAt)}</span>
                 <small>{t(kindKey(item))}</small>
               </span>
-              {restorable ? (
-                <button
-                  type="button"
-                  className={"btn ghost" + (pendingId === item.id ? " is-busy" : "")}
-                  disabled={disabled}
-                  onClick={() => onRestore(item.id)}
-                >
-                  {pendingId === item.id ? t("library.stickSnapshot.working") : label}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className={"btn ghost" + (pendingId === item.id ? " is-busy" : "")}
+                disabled={disabled}
+                onClick={() => onRestore(item.id)}
+              >
+                {pendingId === item.id ? t("library.stickSnapshot.working") : label}
+              </button>
             </li>
           );
         })}

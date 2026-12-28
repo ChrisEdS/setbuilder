@@ -268,6 +268,35 @@ export function primaryStickAction(
   }
 }
 
+/**
+ * Recheck belongs on the strip when the visible sentence names it.
+ * Details may still hold Recheck when the strip copy does not name it.
+ */
+export function stripShowsRecheck(opts: {
+  canRecheck: boolean;
+  ejected?: boolean;
+  waitingRecheck?: boolean;
+  rekordboxRunning?: boolean;
+  detailsOpen?: boolean;
+  deferPrimaryAction?: boolean;
+  primary?: StickAction | null;
+  gig?: GigStickStatus;
+  verdict?: StickHealthVerdict;
+  restore?: "ready" | "looking" | "none";
+}): boolean {
+  if (!opts.canRecheck) return false;
+  if (opts.ejected || opts.waitingRecheck || opts.rekordboxRunning) return true;
+  if (!opts.detailsOpen && !opts.deferPrimaryAction) {
+    if (opts.primary === "openRekordbox") return true;
+    if (opts.gig === "empty") return true;
+  }
+  if (opts.detailsOpen) {
+    if (opts.verdict === "needsRekordbox" || opts.verdict === "empty") return true;
+    if (opts.verdict === "needsRestore" && opts.restore === "none") return true;
+  }
+  return false;
+}
+
 /** The actions that still make sense but are not the next step. */
 export function secondaryStickActions(
   health: Pick<StickHealth, "verdict" | "libraryAside">,

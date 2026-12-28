@@ -182,6 +182,12 @@ const de = {
   "crates.player.joinNeedStick": "Nur zwei Dateien vom Stick. Ein Embed lässt sich nicht darüberlegen.",
   "crates.player.joinNeedNext": "Kein nächster Titel in der Performance.",
   "crates.player.joinNeedLength": "Stelle die Länge auf mehr als 0:00, um den Übergang zu hören.",
+  "crates.player.joinPlayFailed":
+    "Der Übergang ist nicht gestartet. „Abspielen“ noch einmal antippen.",
+  "crates.player.joinMixFailed":
+    "Die Überblendung fehlt. „Abspielen“ spielt beide Dateien trotzdem.",
+  "crates.player.waveFailed":
+    "Die Waveform fehlt. „Abspielen“ noch einmal antippen.",
   "crates.player.joinNeedLight": "Oben auf Übergang schalten. Light bleibt eine Ansicht, kein Tor.",
   "crates.player.joinNoNext": "Kein Nächster",
   "crates.player.joinNoStick": "Nur Stick-Dateien",
@@ -566,6 +572,12 @@ const en: Record<keyof typeof de, string> = {
   "crates.player.joinNeedStick": "Only two files from the stick. An embed cannot be laid on top.",
   "crates.player.joinNeedNext": "No next title in the performance.",
   "crates.player.joinNeedLength": "Set Length above 0:00 to hear the transition.",
+  "crates.player.joinPlayFailed":
+    "The join did not start. Tap “Play” again.",
+  "crates.player.joinMixFailed":
+    "The crossfade is missing. “Play” still plays both files.",
+  "crates.player.waveFailed":
+    "The waveform is missing. Tap “Play” again.",
   "crates.player.joinNeedLight": "Switch to Join at the top. Light stays a view, not a gate.",
   "crates.player.joinNoNext": "No next track",
   "crates.player.joinNoStick": "Stick files only",
