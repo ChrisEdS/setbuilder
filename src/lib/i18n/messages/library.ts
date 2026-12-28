@@ -609,6 +609,40 @@ const de = {
   "library.stickHealth.prepare.opened":
     "rekordbox läuft. SETBUILDER hat nur die App gestartet. Dort den Stick auswerfen (Player-Bibliothek), dann hier „Erneut prüfen“. Lesen und Messen gehen weiter.",
   "library.stickHealth.prepare.failed": "rekordbox ließ sich nicht öffnen.",
+  "library.stickHealth.usb.missing":
+    "{count} Playlist-Titel ohne spielbare Datei auf dem Stick.",
+  "library.stickHealth.usb.next.sync": "Nächster Schritt: „Auf Stick syncen“.",
+  "library.stickHealth.usb.next.load": "Nächster Schritt: „Collection laden“.",
+  "library.stickHealth.usb.sync": "Auf Stick syncen",
+  "library.stickHealth.usb.load": "Collection laden",
+  "library.stickHealth.usb.reason.missing": "{count} Datei fehlt",
+  "library.stickHealth.usb.reason.noAccess": "{count} ohne Lesezugriff",
+  "library.stickHealth.usb.reason.streaming": "{count} Streaming ohne Datei",
+  "library.stickHealth.usb.reason.notOnStick": "{count} nicht auf dem Stick",
+  "library.stickHealth.usb.reason.moved": "{count} Datei verschoben",
+  "library.stickHealth.usb.reason.noAnalysis": "{count} ohne Analyse",
+  "library.stickHealth.usb.reason.emptyAnalysis": "{count} Analyse leer",
+  "library.stickHealth.usb.reason.noGrid": "{count} ohne Beatgrid",
+  "library.stickHealth.usb.moved":
+    "{count} Playlist-Titel liegen woanders auf dem Stick. Der Player findet den Pfad in der Datenbank nicht.",
+  "library.stickHealth.usb.next.rekordbox": "Nächster Schritt: „rekordbox öffnen“.",
+  "library.stickHealth.usb.next.recheckMoved":
+    "Datei an den Pfad zurücklegen, dann „Erneut prüfen“.",
+  "library.stickHealth.usb.analysis":
+    "{count} Playlist-Titel ohne Analyse oder Beatgrid.",
+  "library.stickHealth.usb.next.recheckAnalysis":
+    "In rekordbox analysieren, dann „Erneut prüfen“.",
+  "library.stickHealth.usb.unlisted": "{count} Datei unter Contents ohne Stick-Eintrag.",
+  "library.stickHealth.usb.fs.exfat":
+    "Dieser Stick ist exFAT. Neuere Player lesen das.",
+  "library.stickHealth.usb.fs.other":
+    "Dieser Stick ist {fs}. Player lesen FAT32 oder HFS+.",
+  "library.stickHealth.usb.next.details": "Nächster Schritt: „Details“.",
+  "library.stickHealth.usb.playlist": "{count} Titel",
+  "library.stickHealth.fact.audio": "Playlist-Dateien",
+  "library.stickHealth.fact.analysis": "Analyse",
+  "library.stickHealth.fact.unlisted": "Contents",
+  "library.stickHealth.fact.filesystem": "Dateisystem",
   "library.menu.reset": "Zurücksetzen",
   "library.menu.resetHint":
     "Set leeren und zum Beispiel-Brief zurück. Gespeicherte Setups bleiben.",
@@ -1224,6 +1258,40 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.prepare.opened":
     "rekordbox is running. SETBUILDER only launched the app. Eject the stick there (player library), then “Check again” here. Reading and measuring keep working.",
   "library.stickHealth.prepare.failed": "rekordbox could not be opened.",
+  "library.stickHealth.usb.missing":
+    "{count} playlist titles have no playable file on the stick.",
+  "library.stickHealth.usb.next.sync": "Next: “Sync to stick”.",
+  "library.stickHealth.usb.next.load": "Next: “Load collection”.",
+  "library.stickHealth.usb.sync": "Sync to stick",
+  "library.stickHealth.usb.load": "Load collection",
+  "library.stickHealth.usb.reason.missing": "{count} file missing",
+  "library.stickHealth.usb.reason.noAccess": "{count} no read access",
+  "library.stickHealth.usb.reason.streaming": "{count} streaming with no file",
+  "library.stickHealth.usb.reason.notOnStick": "{count} not on the stick",
+  "library.stickHealth.usb.reason.moved": "{count} file moved",
+  "library.stickHealth.usb.reason.noAnalysis": "{count} without analysis",
+  "library.stickHealth.usb.reason.emptyAnalysis": "{count} empty analysis",
+  "library.stickHealth.usb.reason.noGrid": "{count} without a beat grid",
+  "library.stickHealth.usb.moved":
+    "{count} playlist titles sit in another folder. The player looks up the database path.",
+  "library.stickHealth.usb.next.rekordbox": "Next: “Open rekordbox”.",
+  "library.stickHealth.usb.next.recheckMoved":
+    "Put the file back on that path, then “Check again”.",
+  "library.stickHealth.usb.analysis":
+    "{count} playlist titles have no analysis or beat grid.",
+  "library.stickHealth.usb.next.recheckAnalysis":
+    "Analyze in rekordbox, then “Check again”.",
+  "library.stickHealth.usb.unlisted": "{count} Contents file is not in the stick library.",
+  "library.stickHealth.usb.fs.exfat":
+    "This stick is exFAT. Newer players read that.",
+  "library.stickHealth.usb.fs.other":
+    "This stick is {fs}. Players read FAT32 or HFS+.",
+  "library.stickHealth.usb.next.details": "Next: “Details”.",
+  "library.stickHealth.usb.playlist": "{count} titles",
+  "library.stickHealth.fact.audio": "Playlist files",
+  "library.stickHealth.fact.analysis": "Analysis",
+  "library.stickHealth.fact.unlisted": "Contents",
+  "library.stickHealth.fact.filesystem": "Filesystem",
   "library.menu.reset": "Reset",
   "library.menu.resetHint":
     "Clear the set and return to the sample brief. Saved setups stay.",

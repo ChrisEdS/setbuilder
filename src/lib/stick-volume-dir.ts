@@ -13,7 +13,8 @@ import {
   statSync,
 } from "node:fs";
 import { appendFile, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { readAnlzContentPath } from "@/lib/anlz-cues";
+import { readAnlzBeatGrid, readAnlzContentPath } from "@/lib/anlz-cues";
+import { spawn } from "node:child_process";
 import { isPioneerVolume, stickVolumeReadsPaused, volumePath } from "@/lib/stick-eject";
 import type { DirLike, FileLike } from "@/lib/rekordbox-stick-write";
 import {
@@ -302,6 +303,8 @@ const INDEX_READERS = 4;
 export type AnlzIndexEntry = {
   storedPath: string;
   relativePath: string;
+  size: number;
+  hasGrid: boolean;
 };
 
 function safeName(name: string): boolean {
@@ -350,6 +353,8 @@ export async function readUsbAnlzIndex(
   type Job = { abs: string; relativePath: string };
   const jobs: Job[] = [];
   const stored: Array<string | null> = [];
+  const sizes: number[] = [];
+  const grids: boolean[] = [];
   let cursor = 0;
   let finished = 0;
   let total = 0;
@@ -370,6 +375,8 @@ export async function readUsbAnlzIndex(
   const queueFile = (abs: string, relativePath: string) => {
     jobs.push({ abs, relativePath });
     stored.push(null);
+    sizes.push(0);
+    grids.push(false);
     total += 1;
     publish();
     wake();
@@ -395,9 +402,11 @@ export async function readUsbAnlzIndex(
       try {
         const stat = io.stat(job.abs);
         const size = stat && !stat.isDirectory ? stat.size : 0;
+        sizes[index] = size;
         if (size > 0) {
-          const head = await readFileRange(job.abs, 0, Math.min(4096, size));
-          stored[index] = readAnlzContentPath(head);
+          const bytes = await io.readFile(job.abs);
+          stored[index] = readAnlzContentPath(bytes.subarray(0, Math.min(4096, bytes.length)));
+          grids[index] = Boolean(readAnlzBeatGrid(bytes)?.length);
         }
       } catch {
         stored[index] = null;
@@ -434,9 +443,56 @@ export async function readUsbAnlzIndex(
     const storedPath = stored[index];
     const job = jobs[index];
     if (!storedPath || !job) continue;
-    entries.push({ storedPath, relativePath: job.relativePath });
+    entries.push({
+      storedPath,
+      relativePath: job.relativePath,
+      size: sizes[index] ?? 0,
+      hasGrid: grids[index] ?? false,
+    });
   }
   return entries;
+}
+
+/** File paths under a volume folder. Read-only; used to check playlist audio. */
+export function walkVolumeFiles(
+  absDir: string,
+  io: VolumeIo,
+  prefix: string,
+): string[] {
+  const files: string[] = [];
+  const stack = [{ abs: absDir, rel: prefix }];
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current) continue;
+    for (const entry of listDirEntries(current.abs, io)) {
+      const childAbs = `${current.abs}/${entry.name}`;
+      const childRel = current.rel ? `${current.rel}/${entry.name}` : entry.name;
+      if (entry.kind === "dir") stack.push({ abs: childAbs, rel: childRel });
+      else files.push(childRel);
+    }
+  }
+  return files;
+}
+
+function diskutilInfo(path: string): Promise<string> {
+  return new Promise((resolve) => {
+    const child = spawn("diskutil", ["info", path], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    child.stdout?.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+    child.on("error", () => resolve(""));
+    child.on("close", () => resolve(stdout));
+  });
+}
+
+/** Filesystem personality from diskutil, or null when this is not a Mac volume. */
+export async function readVolumeFilesystem(name: string): Promise<string | null> {
+  const path = volumePath(name);
+  if (!path || process.platform !== "darwin") return null;
+  const info = await diskutilInfo(path);
+  const match = /File System Personality:\s+(.+)/.exec(info);
+  return match?.[1]?.trim() || null;
 }
 
 /** The mounted Pioneer volume, or null when the name is not one. */

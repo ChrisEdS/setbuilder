@@ -913,6 +913,8 @@ const de = {
     "Einen Titel eintragen. Artist und Link dürfen leer bleiben.",
   "builder.fail.pdf": "PDF-Export fehlgeschlagen.",
   "builder.fail.pdfHint": "Pop-ups für diese Seite erlauben und PDF noch einmal öffnen.",
+  "builder.fail.xml": "XML für rekordbox wurde nicht geschrieben.",
+  "builder.fail.xmlHint": "Jedem Titel einen lokalen Dateipfad geben und XML für rekordbox erneut wählen.",
   "builder.fail.spotifySearch": "Spotify-Suche fehlgeschlagen.",
   "builder.fail.spotifySearchHint":
     "Spotify unter „Verbindungen & Setups“ einrichten (Client ID und Secret), danach „Spotify-Links suchen“ erneut starten. Der rekordbox-Export braucht das nicht.",
@@ -1842,6 +1844,8 @@ const en: Record<keyof typeof de, string> = {
   "builder.fail.titleMissingHint": "Enter a title. Artist and link can stay empty.",
   "builder.fail.pdf": "PDF export failed.",
   "builder.fail.pdfHint": "Allow pop-ups for this page and open the PDF again.",
+  "builder.fail.xml": "XML for rekordbox was not written.",
+  "builder.fail.xmlHint": "Give every title a local file path and choose XML for rekordbox again.",
   "builder.fail.spotifySearch": "Spotify search failed.",
   "builder.fail.spotifySearchHint":
     "Set up Spotify under “Connections & setups” (client ID and secret), then run “Find Spotify links” again. The rekordbox export does not need it.",

@@ -1,15 +1,27 @@
 import { parseBpm } from "./harmonic";
 import { tDe, type Translate } from "./i18n/core";
+import { LocalizedError } from "./i18n/error";
 import { isGeneratedNote } from "./i18n/stored";
+import { encodeXmlLocation } from "./rekordbox-xml-location";
 import type { SetDraft, SetTrack } from "./set";
 import { stickAlternativesPlaylistName } from "./stick-names";
 
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+
 function escapeXml(value: string): string {
+  if (CONTROL.test(value)) {
+    throw new LocalizedError(
+      "exports.xml.controlChar",
+      { track: value },
+      "Ein Feld enthält ein ungültiges Steuerzeichen.",
+    );
+  }
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 }
 
 export function trackFilePath(track: {
@@ -33,26 +45,28 @@ export function trackFilePath(track: {
 
 function locationFor(track: SetTrack): string {
   const path = trackFilePath(track);
-  if (path) {
-    const absolute = path.startsWith("/") ? path : `/${path}`;
-    return `file://localhost${encodeURI(absolute)}`;
-  }
-  if (track.externalUrl?.startsWith("http")) return track.externalUrl;
-  return "";
+  if (!path || /^https?:\/\//i.test(path)) return "";
+  return encodeXmlLocation(path);
 }
 
 function performance(tracks: SetTrack[]): SetTrack[] {
   return tracks.filter((track) => track.role !== "safety");
 }
 
-function xmlTrack(track: SetTrack, id: number, t: Translate): string {
+function xmlTrack(track: SetTrack, id: number): string {
   const seconds = track.durationMs ? Math.round(track.durationMs / 1000) : 0;
   // "122,5" from a German keyboard must not become AverageBpm="NaN".
   const bpmValue = parseBpm(track.bpm);
   const bpm = bpmValue == null ? "" : bpmValue.toFixed(2);
   const location = locationFor(track);
+  if (!location) {
+    throw new LocalizedError(
+      "exports.xml.missingLocation",
+      { track: track.name },
+      `Track ${track.name} hat keine Datei-Location.`,
+    );
+  }
   // Set notes are booth-only and must never overwrite rekordbox/MP3 Comments.
-  const comment = location ? "" : t("exports.booth.pathMissing");
   const attrs = [
     `TrackID="${id}"`,
     `Name="${escapeXml(track.name)}"`,
@@ -61,8 +75,7 @@ function xmlTrack(track: SetTrack, id: number, t: Translate): string {
     `TotalTime="${seconds}"`,
     bpm ? `AverageBpm="${bpm}"` : "",
     track.keyCamelot ? `Tonality="${escapeXml(track.keyCamelot)}"` : "",
-    location ? `Location="${escapeXml(location)}"` : "",
-    comment ? `Comments="${escapeXml(comment)}"` : "",
+    `Location="${escapeXml(location)}"`,
   ].filter(Boolean);
   return `<TRACK ${attrs.join(" ")} />`;
 }
@@ -72,8 +85,15 @@ export function buildRekordboxXml(draft: SetDraft, t: Translate = tDe): string {
   const main = performance(draft.tracks);
   const safety = draft.tracks.filter((track) => track.role === "safety");
   const ordered = [...main, ...safety];
+  if (!ordered.length) {
+    throw new LocalizedError(
+      "exports.xml.emptySet",
+      undefined,
+      "Das Set ist leer. Titel ins Set legen und XML für rekordbox erneut wählen.",
+    );
+  }
   const collection = ordered
-    .map((track, index) => xmlTrack(track, index + 1, t))
+    .map((track, index) => xmlTrack(track, index + 1))
     .join("\n");
   const mainKeys = main.map((_, index) => `<TRACK Key="${index + 1}" />`).join("");
   const safetyKeys = safety

@@ -79,6 +79,7 @@ type Props = {
   /** Soft restore into the Rekordbox stick pane (no directory picker). */
   reconnectStick?: RefObject<(() => Promise<boolean>) | null>;
   onStickStatus?: (status: StickStatusSlice | null) => void;
+  onSyncStick?: () => void;
 };
 
 export type LibraryRow = {
@@ -1151,6 +1152,7 @@ export function LibraryPanel({
   chooseStick: chooseStickRef,
   reconnectStick: reconnectStickRef,
   onStickStatus,
+  onSyncStick,
 }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -1159,6 +1161,8 @@ export function LibraryPanel({
   const [tidalNote, setTidalNote] = useState<string | null>(null);
   const [tidalConfigured, setTidalConfigured] = useState<boolean | null>(null);
   const [source, setSource] = useState<SourceTab>("rekordbox");
+  const [collectionSets, setCollectionSets] = useState<RekordboxStickSet[] | null>(null);
+  const collectionInput = useRef<HTMLInputElement>(null);
   const stickChoose = useRef<(() => void) | null>(null);
   const stickReconnect = useRef<(() => Promise<boolean>) | null>(null);
   const pendingChoose = useRef(false);
@@ -1270,6 +1274,7 @@ export function LibraryPanel({
       if (/\.xml$/i.test(file.name)) {
         const text = await file.text();
         const collection = parseRekordboxCollectionXml(text);
+        setCollectionSets(collection.sets);
         if (collection.library.length) {
           onStickSets?.(collection.sets);
           const rows = stickLibraryRows(collection.library, collection.sets);
@@ -1493,6 +1498,12 @@ export function LibraryPanel({
           onStickStatus={onStickStatus}
           chooseStick={stickChoose}
           reconnectStick={stickReconnect}
+          collectionSets={collectionSets}
+          onSyncStick={onSyncStick}
+          onLoadCollection={() => {
+            setSource("rekordbox");
+            collectionInput.current?.click();
+          }}
         />
       ) : (
         <div className="library-source-pane builder-card" role="tabpanel">
@@ -1592,6 +1603,7 @@ export function LibraryPanel({
               <label className={"btn" + (busy ? " is-busy" : "")}>
                 {busy ? t("library.loading") : t("library.collection.load")}
                 <input
+                  ref={collectionInput}
                   type="file"
                   accept=".xml,.db,.sqlite,.csv,.txt,.tsv"
                   hidden

@@ -17,7 +17,9 @@ import {
   nodeVolumeIo,
   readFileRange,
   readUsbAnlzIndex,
+  readVolumeFilesystem,
   resolvePioneerFile,
+  walkVolumeFiles,
 } from "@/lib/stick-volume-dir";
 
 const CHUNK_LIMIT = 8 * 1024 * 1024;
@@ -270,6 +272,18 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: t("api.volume.notFound") }, { status: 404 });
       }
       return NextResponse.json({ entries: listDirEntries(abs, nodeVolumeIo) });
+    }
+    if (op === "walk") {
+      if (!stat?.isDirectory) {
+        return NextResponse.json({ error: t("api.volume.notFound") }, { status: 404 });
+      }
+      return NextResponse.json({ files: walkVolumeFiles(abs, nodeVolumeIo, relative) });
+    }
+    if (op === "fs") {
+      if (relative !== "") {
+        return NextResponse.json({ error: t("api.volume.badPath") }, { status: 400 });
+      }
+      return NextResponse.json({ filesystem: await readVolumeFilesystem(name) });
     }
     if (op === "mkdir") {
       if (stat?.isDirectory) return NextResponse.json({ ok: true });

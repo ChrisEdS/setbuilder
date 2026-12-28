@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <PRODUCT Name="rekordbox" Version="6.0.0" Company="Pioneer DJ"/>
+  <COLLECTION Entries="2">
+    <TRACK TrackID="12" Name="Über Nacht" Artist="Ada" Location="file://localhost/Users/dj/Music/%C3%9Cber%20Nacht.mp3"/>
+    <TRACK TrackID="13" Name="Track #2" Artist="Ada" Location="file://localhost/Users/dj/Music/Track%20%232.mp3"/>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="1">
+      <NODE Type="0" Name="Sets" Count="1">
+        <NODE Name="Friday" Type="1" KeyType="0" Entries="2">
+          <TRACK Key="13"/>
+          <TRACK Key="12"/>
+        </NODE>
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>

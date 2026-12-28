@@ -6,6 +6,14 @@ import { errorText } from "@/lib/i18n/error";
 import { useI18n } from "@/lib/i18n/react";
 import { inspectStick, stickWriteBlocked, type StickHealth } from "@/lib/stick-health";
 import {
+  checkStickPlaylists,
+  playlistsFromStickSets,
+  usbAudioGapCount,
+  usbCheckBlocksReady,
+  type StickUsbCheck,
+} from "@/lib/stick-usb-check";
+import { inspectStickUsb } from "@/lib/stick-usb-probe";
+import {
   listStickSnapshots,
   restoreStickSnapshot,
   syncStickSnapshots,
@@ -34,6 +42,7 @@ import {
   loadPersistedStickHandle,
   pickAndRememberStick,
   prepareStickEject,
+  readStickFromHandle,
   requestStickEject,
   requestStickRepair,
   stickPermission,
@@ -50,9 +59,9 @@ type Step =
       kind: "confirm";
       action: ConfirmAction;
       plan: StickPlan | null;
-      done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean };
+      done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean; sidecarError?: string };
     }
-  | { kind: "done"; result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean }
+  | { kind: "done"; result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean; sidecarError?: string }
   | { kind: "restored"; backup: string }
   | { kind: "error"; text: string };
 
@@ -108,6 +117,7 @@ export function StickWriteDialog({
   const [canPick, setCanPick] = useState(true);
   const [hints, setHints] = useState<Record<string, number>>({});
   const [health, setHealth] = useState<StickHealth | null>(null);
+  const [usbCheck, setUsbCheck] = useState<StickUsbCheck | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [ejecting, setEjecting] = useState(false);
   const [ejected, setEjected] = useState(false);
@@ -136,6 +146,29 @@ export function StickWriteDialog({
     }
   }
 
+  async function healthWithUsb(handle: DirLike, next: StickHealth): Promise<StickHealth> {
+    try {
+      const read = await readStickFromHandle(handle);
+      const playlists = playlistsFromStickSets(read.sets);
+      const paths = playlists.flatMap((item) => item.tracks.map((track) => track.filePath));
+      const probe = await inspectStickUsb(handle, paths);
+      const check = checkStickPlaylists({
+        stickPlaylists: playlists,
+        present: probe.present,
+        analysis: probe.analysis,
+        contentsFiles: probe.contentsFiles,
+        libraryPaths: read.library.map((track) => track.filePath).filter(Boolean),
+        filesystem: probe.filesystem,
+      });
+      setUsbCheck(check);
+      const blocking = usbAudioGapCount(check) || (check.filesystem === "other" ? 1 : 0);
+      return { ...next, audioMissing: usbCheckBlocksReady(check) ? blocking : 0 };
+    } catch {
+      setUsbCheck(null);
+      return next;
+    }
+  }
+
   async function refreshHealth(handle = root.current) {
     if (!handle) return;
     const gen = ++snapGen.current;
@@ -143,7 +176,7 @@ export function StickWriteDialog({
     try {
       const next = await inspectStick(handle);
       if (gen !== snapGen.current) return;
-      setHealth(next);
+      setHealth(await healthWithUsb(handle, next));
       setSnapshotsLoading(true);
       void listStickSnapshots(handle)
         .then((list) => {
@@ -162,7 +195,10 @@ export function StickWriteDialog({
         })
         .catch(() => undefined);
     } catch {
-      if (gen === snapGen.current) setHealth(null);
+      if (gen === snapGen.current) {
+        setHealth(null);
+        setUsbCheck(null);
+      }
     } finally {
       if (gen === snapGen.current) setCheckingHealth(false);
     }
@@ -179,6 +215,7 @@ export function StickWriteDialog({
       clearSavedVolumeName();
       root.current = null;
       setHealth(null);
+      setUsbCheck(null);
       await prepareStickEject();
       await requestStickEject(name);
       setEjected(true);
@@ -200,6 +237,7 @@ export function StickWriteDialog({
       setStep({ kind: "idle" });
       setHints({});
       setHealth(null);
+      setUsbCheck(null);
       setEjecting(false);
       setEjected(false);
       setEjectFailed(false);
@@ -224,7 +262,8 @@ export function StickWriteDialog({
             kind: "planned",
             plan: nextPlan,
           });
-          setHealth(await checked);
+          const inspected = await checked;
+          setHealth(inspected ? await healthWithUsb(handle, inspected) : null);
           setBackupName(await backup);
         } catch (error) {
           setStep({ kind: "error", text: errorText(error, t) });
@@ -249,7 +288,8 @@ export function StickWriteDialog({
         kind: "planned",
         plan: nextPlan,
       });
-      setHealth(await checked);
+      const inspected = await checked;
+      setHealth(inspected ? await healthWithUsb(handle, inspected) : null);
       setBackupName(await backup);
     } catch (error) {
       setStep({ kind: "error", text: errorText(error, t) });
@@ -308,12 +348,14 @@ export function StickWriteDialog({
           );
       let sidecars: string[] = [];
       let sidecarFailed = false;
+      let sidecarError = "";
       try {
         sidecars = await writeStickSidecars(root.current, draft, t);
-      } catch {
+      } catch (error) {
         sidecarFailed = true;
+        sidecarError = errorText(error, t);
       }
-      setStep({ kind: "done", result, sidecars, sidecarFailed });
+      setStep({ kind: "done", result, sidecars, sidecarFailed, sidecarError });
       await refreshHealth(root.current);
     } catch (error) {
       setStep({ kind: "error", text: errorText(error, t) });
@@ -345,7 +387,7 @@ export function StickWriteDialog({
   function askConfirm(
     action: ConfirmAction,
     plan: StickPlan | null,
-    done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean },
+    done?: { result: StickWriteDone; sidecars: string[]; sidecarFailed?: boolean; sidecarError?: string },
   ) {
     setStep({ kind: "confirm", action, plan, done });
   }
@@ -358,6 +400,7 @@ export function StickWriteDialog({
         result: step.done.result,
         sidecars: step.done.sidecars,
         sidecarFailed: step.done.sidecarFailed,
+        sidecarError: step.done.sidecarError,
       });
     }
     else if (step.plan) setStep({ kind: "planned", plan: step.plan });
@@ -716,6 +759,7 @@ export function StickWriteDialog({
           {health && !ejected ? (
             <StickHealthCard
               health={health}
+              usbCheck={usbCheck}
               checking={checkingHealth}
               canFix
               // Never lead with Eject while planning/writing — only the footer after write.
@@ -883,7 +927,9 @@ export function StickWriteDialog({
                 </p>
               ) : null}
               {step.sidecarFailed ? (
-                <p className="modal-info">{t("library.stickWrite.sidecarFailed")}</p>
+                <p className="modal-info">
+                  {step.sidecarError || t("library.stickWrite.sidecarFailed")}
+                </p>
               ) : null}
               {!ejected ? (
                 <button
@@ -894,6 +940,7 @@ export function StickWriteDialog({
                       result: step.result,
                       sidecars: step.sidecars,
                       sidecarFailed: step.sidecarFailed,
+                      sidecarError: step.sidecarError,
                     })
                   }
                   disabled={ejecting}
@@ -906,6 +953,7 @@ export function StickWriteDialog({
           {health && !ejected ? (
             <StickHealthCard
               health={health}
+              usbCheck={usbCheck}
               checking={checkingHealth}
               canFix
               afterWrite

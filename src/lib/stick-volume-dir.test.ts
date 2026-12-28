@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { listDirEntries, nodeVolumeIo, readUsbAnlzIndex, replaceFileAtomic, volumeDirectory } from "./stick-volume-dir.ts";
+import { listDirEntries, nodeVolumeIo, readUsbAnlzIndex, replaceFileAtomic, volumeDirectory, walkVolumeFiles } from "./stick-volume-dir.ts";
 
 function stickDir(): string {
   const root = mkdtempSync(path.join(tmpdir(), "setbuilder-stick-"));
@@ -84,12 +84,11 @@ test("the analysis index reads ANLZ heads inside USBANLZ and skips a link that l
   assert.equal(seen.some((walk) => walk.finished > 0 && walk.finished < walk.total), false);
   assert.equal(seen.at(-1)?.finished, 1);
   assert.equal(seen.at(-1)?.total, 1);
-  assert.deepEqual(entries, [
-    {
-      storedPath: "Contents/Kept.aiff",
-      relativePath: "PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT",
-    },
-  ]);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.storedPath, "Contents/Kept.aiff");
+  assert.equal(entries[0]?.relativePath, "PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT");
+  assert.ok((entries[0]?.size ?? 0) > 0);
+  assert.equal(entries[0]?.hasGrid, false);
   assert.equal(readFileSync(path.join(root, "PIONEER", "rekordbox", "export.pdb"), "utf8"), "old-pdb");
 });
 
@@ -99,12 +98,8 @@ test("the analysis index finds USBANLZ under a hidden .PIONEER folder", async ()
   mkdirSync(track, { recursive: true });
   writeFileSync(path.join(track, "ANLZ0000.DAT"), anlzWithPath("Contents/Hidden.aiff"));
   const entries = await readUsbAnlzIndex(root, nodeVolumeIo);
-  assert.deepEqual(entries, [
-    {
-      storedPath: "Contents/Hidden.aiff",
-      relativePath: ".PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT",
-    },
-  ]);
+  assert.equal(entries[0]?.storedPath, "Contents/Hidden.aiff");
+  assert.equal(entries[0]?.relativePath, ".PIONEER/USBANLZ/P001/0000000A/ANLZ0000.DAT");
 });
 
 test("the analysis index lists every DAT in folder order with a few readers", async () => {
@@ -134,6 +129,15 @@ test("the analysis index lists every DAT in folder order with a few readers", as
     expected.slice().sort(),
   );
   assert.ok(elapsed < 1_000, `index of 32 files took ${elapsed.toFixed(1)} ms`);
+});
+
+test("walkVolumeFiles lists nested audio paths and does not write", () => {
+  const root = stickDir();
+  const album = path.join(root, "Contents", "Artist", "Album");
+  mkdirSync(album, { recursive: true });
+  writeFileSync(path.join(album, "Track.mp3"), "x");
+  const files = walkVolumeFiles(path.join(root, "Contents"), nodeVolumeIo, "Contents");
+  assert.deepEqual(files, ["Contents/Artist/Album/Track.mp3"]);
 });
 
 test("listDirEntries uses dirents and does not stat every child", () => {

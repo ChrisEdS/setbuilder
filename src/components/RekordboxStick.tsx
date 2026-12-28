@@ -35,6 +35,14 @@ import { SetEnergyMenu, SetMagicCueMenu } from "@/components/SetTakeaway";
 import { StickHealthCard } from "@/components/StickHealthCard";
 import { probeStickAlive } from "@/lib/stick-alive";
 import { inspectStick, inspectStickFiles, pdbSummaryOf, type StickHealth } from "@/lib/stick-health";
+import {
+  checkStickPlaylists,
+  playlistsFromStickSets,
+  usbAudioGapCount,
+  usbCheckBlocksReady,
+  type StickUsbCheck,
+} from "@/lib/stick-usb-check";
+import { inspectStickUsb, inspectStickUsbFiles } from "@/lib/stick-usb-probe";
 import { isStickReadBusy } from "@/lib/stick-busy";
 import {
   energyJobForPlaylist,
@@ -84,6 +92,7 @@ import {
 
 export type StickStatusSlice = {
   health: StickHealth;
+  usbCheck?: StickUsbCheck | null;
   checkingHealth: boolean;
   healthRoot: DirLike | null;
   refreshHealth: () => void | Promise<void>;
@@ -115,6 +124,10 @@ type Props = {
    * True when label/sets/health are live again. Null when this pane is unmounted.
    */
   reconnectStick?: RefObject<(() => Promise<boolean>) | null>;
+  /** Collection XML playlists, when the DJ loaded a rekordbox collection. */
+  collectionSets?: RekordboxStickSet[] | null;
+  onSyncStick?: () => void;
+  onLoadCollection?: () => void;
 };
 
 /** Fills `{name}` placeholders of a translated text with elements (code, strong …). */
@@ -466,6 +479,9 @@ export function RekordboxStick({
   onSets,
   chooseStick: chooseStickRef,
   reconnectStick: reconnectStickRef,
+  collectionSets = null,
+  onSyncStick,
+  onLoadCollection,
 }: Props) {
   const { t, locale } = useI18n();
   const [phase, setPhase] = useState<LoadPhase>("idle");
@@ -474,6 +490,8 @@ export function RekordboxStick({
   const [volumes, setVolumes] = useState<PioneerVolumeInfo[] | null>(null);
   const [error, setError] = useState<StickError | null>(null);
   const [health, setHealth] = useState<StickHealth | null>(null);
+  const [usbCheck, setUsbCheck] = useState<StickUsbCheck | null>(null);
+  const [stickSets, setStickSets] = useState<RekordboxStickSet[]>([]);
   const [snapshots, setSnapshots] = useState<StickSnapshotInfo[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const snapGen = useRef(0);
@@ -499,13 +517,64 @@ export function RekordboxStick({
   const softReconnectImpl = useRef<() => Promise<boolean>>(async () => false);
   const onSetsRef = useRef(onSets);
   const onIndexedRef = useRef(onIndexed);
+  const collectionSetsRef = useRef(collectionSets);
+  const stickSetsRef = useRef(stickSets);
+  const stickLibraryPathsRef = useRef<string[]>([]);
+  const healthFilesRef = useRef(healthFiles);
   useEffect(() => {
     onSetsRef.current = onSets;
     onIndexedRef.current = onIndexed;
+    collectionSetsRef.current = collectionSets;
+    stickSetsRef.current = stickSets;
+    healthFilesRef.current = healthFiles;
   });
 
   function publishSets(next: RekordboxStickSet[]) {
+    setStickSets(next);
     onSetsRef.current?.(next);
+  }
+
+  async function runUsbCheck(
+    sets: RekordboxStickSet[],
+    source: { handle?: DirLike | null; files?: File[] | null },
+  ): Promise<StickUsbCheck> {
+    const playlists = playlistsFromStickSets(sets);
+    const paths = [
+      ...new Set(playlists.flatMap((item) => item.tracks.map((track) => track.filePath).filter(Boolean))),
+    ];
+    const probe = source.files?.length
+      ? await inspectStickUsbFiles(source.files)
+      : source.handle
+        ? await inspectStickUsb(source.handle, paths)
+        : null;
+    return checkStickPlaylists({
+      stickPlaylists: playlists,
+      present: probe?.present ?? (() => "missing"),
+      analysis: probe?.analysis,
+      contentsFiles: probe?.contentsFiles,
+      libraryPaths: stickLibraryPathsRef.current,
+      filesystem: probe?.filesystem,
+      libraryPlaylists: collectionSetsRef.current?.length
+        ? playlistsFromStickSets(collectionSetsRef.current)
+        : undefined,
+    });
+  }
+
+  async function finishHealth(
+    next: StickHealth,
+    sets: RekordboxStickSet[],
+    source: { handle?: DirLike | null; files?: File[] | null },
+    token?: number,
+  ) {
+    const check = await runUsbCheck(sets, source);
+    if (token !== undefined && !stillCurrent(token)) return;
+    setUsbCheck(check);
+    setHealth(applyUsbCheck(next, check));
+  }
+
+  function applyUsbCheck(next: StickHealth, check: StickUsbCheck): StickHealth {
+    const blocking = usbAudioGapCount(check) || (check.filesystem === "other" ? 1 : 0);
+    return { ...next, audioMissing: usbCheckBlocksReady(check) ? blocking : 0 };
   }
   const loadGen = useRef(0);
   /** True only after the user picks a folder or files. A remembered handle is not a pick. */
@@ -523,6 +592,7 @@ export function RekordboxStick({
     snapGen.current += 1;
     autoTried.current = null;
     setHealth(null);
+    setUsbCheck(null);
     setHealthRoot(null);
     setHealthFiles(null);
     setLabel(null);
@@ -595,16 +665,20 @@ export function RekordboxStick({
             return;
           }
         }
-        setHealth(next);
+        await finishHealth(next, stickSetsRef.current, { handle });
+        if (gen !== snapGen.current) return;
         pullSnapshots(handle, gen, next.verdict === "ready");
         return;
       }
       setSnapshots([]);
       if (files?.length) {
-        setHealth(await inspectStickFiles(files));
+        const next = await inspectStickFiles(files);
+        if (gen !== snapGen.current) return;
+        await finishHealth(next, stickSetsRef.current, { files });
         return;
       }
       setHealth(null);
+      setUsbCheck(null);
     } catch (error) {
       if (gen !== snapGen.current) return;
       if (isStickReadBusy(error)) {
@@ -635,6 +709,7 @@ export function RekordboxStick({
     setRememberedStick(true);
     setLabel(read.label);
     publishSets(read.sets);
+    stickLibraryPathsRef.current = read.library.map((track) => track.filePath).filter(Boolean);
     onIndexedRef.current?.(stickLibraryRows(read.library, read.sets));
     if (!read.sets.length && read.library.length) setError({ kind: "noSets" });
     else setError(null);
@@ -645,7 +720,7 @@ export function RekordboxStick({
     void inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)).then(
       (next) => {
         if (token !== loadGen.current) return;
-        setHealth(next);
+        void finishHealth(next, read.sets, { handle }, token);
         if (next.verdict === "ready") {
           void syncStickSnapshots(handle, true)
             .then((list) => {
@@ -655,7 +730,10 @@ export function RekordboxStick({
         }
       },
       (error: unknown) => {
-        if (token === loadGen.current && !isStickReadBusy(error)) setHealth(null);
+        if (token === loadGen.current && !isStickReadBusy(error)) {
+          setHealth(null);
+          setUsbCheck(null);
+        }
       },
     );
   }
@@ -703,6 +781,17 @@ export function RekordboxStick({
     volumesRef.current = volumes;
     phaseRef.current = phase;
   });
+
+  useEffect(() => {
+    const current = healthRef.current;
+    if (!current) return;
+    const handle = healthRootRef.current;
+    const files = healthFilesRef.current;
+    if (!handle && !files?.length) return;
+    void finishHealth(current, stickSetsRef.current, { handle, files });
+    // Recheck when collection XML arrives. Stick load already runs the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collectionSets]);
 
   useEffect(() => {
     let stop = false;
@@ -781,6 +870,7 @@ export function RekordboxStick({
     publishSets([]);
     setLabel(null);
     setHealth(null);
+    setUsbCheck(null);
     setHealthRoot(null);
     setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
   }
@@ -847,6 +937,7 @@ export function RekordboxStick({
         setLabel(read.label);
         setHadStickThisSession(true);
         publishSets(read.sets);
+        stickLibraryPathsRef.current = read.library.map((track) => track.filePath).filter(Boolean);
         onIndexed(stickLibraryRows(read.library, read.sets));
         if (!read.sets.length && read.library.length) setError({ kind: "noSets" });
         else setError(null);
@@ -855,9 +946,12 @@ export function RekordboxStick({
             files,
             pdbSummaryOf(read.library.length, read.sets),
           );
-          if (stillCurrent(token)) setHealth(next);
+          if (stillCurrent(token)) await finishHealth(next, read.sets, { files }, token);
         } catch (error) {
-          if (stillCurrent(token) && !isStickReadBusy(error)) setHealth(null);
+          if (stillCurrent(token) && !isStickReadBusy(error)) {
+            setHealth(null);
+            setUsbCheck(null);
+          }
         }
       }, {
         operation: "stick-read",
@@ -1028,6 +1122,7 @@ export function RekordboxStick({
     }
     onStickStatus({
       health,
+      usbCheck,
       checkingHealth,
       healthRoot,
       refreshHealth: () => refreshHealth(),
@@ -1063,6 +1158,7 @@ export function RekordboxStick({
             clearSavedVolumeName();
             setHealthRoot(null);
             setHealth(null);
+            setUsbCheck(null);
             setError(null);
             refreshRememberedFlag();
             await prepareStickEject();
@@ -1071,7 +1167,7 @@ export function RekordboxStick({
         : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers recreated; slice is for display only
-  }, [health, checkingHealth, healthRoot, onStickStatus]);
+  }, [health, usbCheck, checkingHealth, healthRoot, onStickStatus]);
 
   const showBody = !health;
   const offerReconnect = rememberedStick && !healthRoot && hadStickThisSession;
@@ -1256,6 +1352,9 @@ export function RekordboxStick({
           <StickHealthCard
               placement="header"
               health={health}
+              usbCheck={usbCheck}
+              onSyncStick={onSyncStick}
+              onLoadCollection={onLoadCollection}
               checking={checkingHealth}
               canFix={Boolean(healthRoot)}
               deprioritizeEject
@@ -1315,6 +1414,7 @@ export function RekordboxStick({
                       clearSavedVolumeName();
                       setHealthRoot(null);
                       setHealth(null);
+                      setUsbCheck(null);
                       setError(null);
                       refreshRememberedFlag();
                       await prepareStickEject();

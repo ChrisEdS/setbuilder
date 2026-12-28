@@ -38,7 +38,8 @@ import {
   type AddPlaylistResult,
   type PdbTrackInput,
 } from "@/lib/rekordbox-pdb-write";
-import { buildM3u, buildM3uAlternatives, buildRekordboxXml } from "@/lib/export-booth";
+import { buildM3u, buildM3uAlternatives } from "@/lib/export-booth";
+import { buildRekordboxXmlChecked } from "@/lib/rekordbox-xml-validate";
 import type { Translate } from "@/lib/i18n/core";
 import { tDe } from "@/lib/i18n/core";
 import type { SetDraft, SetTrack, TrackRole } from "@/lib/set";
@@ -1402,7 +1403,7 @@ export async function writeStickSidecars(
     .replace(/^-|-$/g, "")
     .slice(0, 40) || "setbuilder";
   const written = [REKORDBOX_XML_NAME, `${slug}.m3u`];
-  await writeTextFile(dir, REKORDBOX_XML_NAME, buildRekordboxXml(draft, t));
+  await writeTextFile(dir, REKORDBOX_XML_NAME, buildRekordboxXmlChecked(draft, t));
   await writeTextFile(dir, `${slug}.m3u`, buildM3u(draft, t));
   if (draft.tracks.some((track) => track.role === "safety")) {
     const altName = `${slug}-alternatives.m3u`;
