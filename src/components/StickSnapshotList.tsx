@@ -1,19 +1,17 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/react";
-import type { MessageKey } from "@/lib/i18n/core";
 import {
   chooseSnapshotId,
   visibleRestorableSnapshots,
   type StickSnapshotInfo,
 } from "@/lib/stick-snapshot";
-
-function kindKey(item: StickSnapshotInfo): MessageKey {
-  if (item.treeOk === false) return "library.stickSnapshot.kind.damaged";
-  if (item.playerReady) return "library.stickSnapshot.kind.playerReady";
-  if (item.kind === "before-write") return "library.stickSnapshot.kind.beforeWrite";
-  return "library.stickSnapshot.kind.untested";
-}
+import {
+  snapshotAge,
+  snapshotKindKey,
+  snapshotLibraryKey,
+  snapshotRowRole,
+} from "@/lib/stick-snapshot-view";
 
 export function StickSnapshotList({
   snapshots,
@@ -33,26 +31,52 @@ export function StickSnapshotList({
   const rows = [...visibleRestorableSnapshots(snapshots, liveHasLibrary)].reverse();
   if (!rows.length) return null;
 
+  const chosenVisible = chosen != null && rows.some((item) => item.id === chosen);
+
   const when = (iso: string) => {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" }).format(date);
+  };
+
+  const age = (iso: string) => {
+    const parts = snapshotAge(iso);
+    if (!parts) return null;
+    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(parts.value, parts.unit);
   };
 
   return (
     <div className="stick-snapshot">
       <p className="stick-snapshot-title">{t("library.stickSnapshot.title")}</p>
+      <p className="stick-snapshot-lead">
+        {chosenVisible
+          ? t("library.stickSnapshot.lead.recommended")
+          : t("library.stickSnapshot.lead.this")}
+      </p>
       <ul className="stick-snapshot-list">
         {rows.map((item) => {
+          const role = snapshotRowRole(item, chosen);
           const label =
-            item.id === chosen
+            role === "recommended"
               ? t("library.stickSnapshot.restore")
               : t("library.stickSnapshot.restoreThis");
+          const ageText = age(item.createdAt);
           return (
-            <li key={item.id}>
+            <li key={item.id} className={role === "recommended" ? "is-recommended" : "is-older"}>
               <span className="stick-snapshot-meta">
-                <span>{when(item.createdAt)}</span>
-                <small>{t(kindKey(item))}</small>
+                <span className="stick-snapshot-when">
+                  <span>{when(item.createdAt)}</span>
+                  {ageText ? <span className="stick-snapshot-age">{ageText}</span> : null}
+                </span>
+                <span className="stick-snapshot-kind">{t(snapshotKindKey(item))}</span>
+                <small>
+                  {t("library.stickSnapshot.counts", {
+                    playlists: item.playlists,
+                    tracks: item.tracks,
+                  })}
+                  {" · "}
+                  {t(snapshotLibraryKey(item))}
+                </small>
               </span>
               <button
                 type="button"

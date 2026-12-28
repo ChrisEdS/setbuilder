@@ -8788,6 +8788,14 @@ dialog.stick-dialog .stick-snapshot-list {
   list-style: none;
 }
 
+.set-shell .stick-snapshot-lead,
+dialog.stick-dialog .stick-snapshot-lead {
+  margin: 0 0 0.55rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-sm);
+  line-height: 1.4;
+}
+
 .set-shell .stick-snapshot-list li,
 dialog.stick-dialog .stick-snapshot-list li {
   display: flex;
@@ -8795,17 +8803,66 @@ dialog.stick-dialog .stick-snapshot-list li {
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem 0.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--ui-border);
+  border-left-width: 3px;
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-raised);
+}
+
+.set-shell .stick-snapshot-list li.is-recommended,
+dialog.stick-dialog .stick-snapshot-list li.is-recommended {
+  border-color: color-mix(in srgb, var(--ui-focus) 45%, var(--ui-border));
+  border-left-color: var(--ui-focus);
+  background: color-mix(in srgb, var(--ui-focus) 14%, var(--ui-surface-raised));
+}
+
+.set-shell .stick-snapshot-list li.is-older,
+dialog.stick-dialog .stick-snapshot-list li.is-older {
+  border-left-color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-surface-raised));
 }
 
 .set-shell .stick-snapshot-meta,
 dialog.stick-dialog .stick-snapshot-meta {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.15rem;
   min-width: 0;
+}
+
+.set-shell .stick-snapshot-when,
+dialog.stick-dialog .stick-snapshot-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.set-shell .stick-snapshot-age,
+dialog.stick-dialog .stick-snapshot-age {
+  color: var(--ui-muted);
+  font-size: var(--ui-font-xs);
+}
+
+.set-shell .stick-snapshot-kind,
+dialog.stick-dialog .stick-snapshot-kind {
+  font-size: var(--ui-font-sm);
+  font-weight: 650;
+}
+
+.set-shell .stick-snapshot-list li.is-recommended .stick-snapshot-kind,
+dialog.stick-dialog .stick-snapshot-list li.is-recommended .stick-snapshot-kind {
+  color: var(--ui-focus);
+}
+
+.set-shell .stick-snapshot-list li.is-older .stick-snapshot-kind,
+dialog.stick-dialog .stick-snapshot-list li.is-older .stick-snapshot-kind {
+  color: var(--ui-warning);
 }
 
 .set-shell .stick-snapshot-meta small,
 dialog.stick-dialog .stick-snapshot-meta small {
-  opacity: 0.75;
+  color: var(--ui-muted);
+  opacity: 1;
 }
