@@ -281,7 +281,7 @@ const de = {
     "Den Ordner PIONEER/rekordbox wählen, oder nur die Datei export.pdb.",
   "library.stick.healthFailed.text": "Stick-Status nicht geprüft.",
   "library.stick.healthFailed.hint":
-    "Die Playlists bleiben. „Erneut prüfen“ in den Details.",
+    "Die Playlists bleiben. „Erneut prüfen“.",
   "library.stick.healthFailed.hintChoose":
     "„Stick wählen“ und den Ordner PIONEER erneut öffnen.",
   "library.stick.applied": "{kind} „{name}“ · {tracks}",
@@ -454,7 +454,7 @@ const de = {
   "library.stickHealth.verdict.gig.needsRekordbox": "Player-Bibliothek älter.",
   "library.stickHealth.verdict.gig.ejected": "Ausgeworfen.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
-    "In rekordbox auswerfen oder rekordbox schließen, dann hier erneut prüfen.",
+    "In rekordbox auswerfen oder rekordbox schließen, dann hier „Erneut prüfen“.",
   "library.stickSnapshot.counts": "{playlists} Playlists · {tracks} Titel",
   "library.stickWrite.close": "Schließen",
   "library.stickWrite.cancel": "Abbrechen",
@@ -476,19 +476,20 @@ const de = {
   "library.stickHealth.verdict.writeDone":
     "Geschrieben — jetzt auswerfen, dann Stick in den Player.",
   "library.stickHealth.meaning.ejected":
-    "Der Stick ist vom Mac getrennt. Abziehen und in den Player. Wenn du ihn wieder hier brauchst: Stick wählen und erneut prüfen.",
+    "Der Stick ist vom Mac getrennt. Abziehen und in den Player. Wenn du ihn wieder hier brauchst: „Stick wählen“ und „Erneut prüfen“.",
   "library.stickHealth.meaning.writeDone":
     "Das Set liegt auf dem Stick. Ohne Auswerfen riskierst du „Disk not ejected properly“, kaputte Dateien und Players die den Stick nur lesend zeigen.",
   "library.stickHealth.meaning.ejectFailed":
     "Der Stick ist noch gemountet. Nicht abziehen — sonst setzen CDJs ihn oft auf Nur-Lesen. Tippe „Stick reparieren“, dann erneut „Auswerfen“. Alternativ im Finder auswerfen und warten bis das Symbol verschwindet.",
   "library.stickHealth.next.eject": "Grün geschafft. Nächster Schritt: Auswerfen, dann Stick in den Player.",
+  "library.stickHealth.next.ejectUnsafe": "Nächster Schritt: „Auswerfen“.",
   "library.stickHealth.next.prepare": "„Für Player vorbereiten“ lässt die Player-Bibliothek auf dem Stick. Fehlt sie und liegt eine Sicherung in SETBUILDER-Backup, kommt sie zurück. Nichts wird gelöscht.",
   "library.stickHealth.next.openRekordbox":
     "„rekordbox öffnen“, Stick dort auswerfen, dann hier „Erneut prüfen“.",
   "library.stickHealth.next.restoreSnapshot":
     "Nächster Schritt: den letzten sauberen Stand zurücklegen. Danach nicht in rekordbox synchronisieren.",
   "library.stickHealth.next.empty":
-    "Nächster Schritt: ein Set mit „Auf Stick schreiben“ legen, dann erneut prüfen.",
+    "Nächster Schritt: ein Set auf den Stick schreiben, dann „Erneut prüfen“.",
   "library.stickHealth.meaning.ready":
     "Die Stick-Datenbank ist lesbar. CDJ-3000, XDJ-XZ und ältere Player zeigen deine Playlists. Vor dem Abziehen immer auswerfen.",
   "library.stickHealth.meaning.readySynced":
@@ -511,7 +512,7 @@ const de = {
   "library.stickHealth.meaning.hiddenFolder":
     "Pioneer speichert die Bibliothek oft als versteckten Ordner .PIONEER. Viele CDJs finden ihn. Wenn der Player leer bleibt: Stick in rekordbox öffnen — rekordbox legt oft PIONEER ohne Punkt an.",
   "library.stickHealth.meaning.empty":
-    "export.pdb ist da, enthält aber noch keine Playlists. So wird’s grün: zuerst ein Set mit „Auf Stick schreiben“ legen, dann erneut prüfen.",
+    "export.pdb ist da, enthält aber noch keine Playlists. Nächster Schritt: ein Set auf den Stick schreiben, dann „Erneut prüfen“.",
   "library.stickHealth.meaning.needsRestore":
     "Die Playlists auf dem Stick sind beschädigt (leere Namen, nummerierte Listen, kaputte Zeichen). Nicht in rekordbox synchronisieren — das macht es schlimmer. „Auf letzten spielbaren Stand“ legt den letzten sauberen Stand zurück. Audiodateien bleiben.",
   "library.stickHealth.meaning.needsRestoreLooking":
@@ -519,9 +520,9 @@ const de = {
   "library.stickHealth.meaning.needsRestoreNoSnapshot":
     "Die Playlists auf dem Stick sind beschädigt. Es liegt kein sauberer Stand zum Zurücklegen. „Erneut prüfen“ — nicht in rekordbox synchronisieren.",
   "library.stickHealth.meaning.broken":
-    "Keine lesbare export.pdb gefunden. Den ganzen Stick wählen (nicht nur einen Unterordner) oder in rekordbox neu exportieren.",
+    "Keine lesbare export.pdb gefunden. „Anderer Stick“ und den ganzen Stick wählen.",
   "library.stickHealth.meaning.incomplete":
-    "Mit einer einzelnen Datei können wir den Stick nicht vollständig prüfen. „Stick wählen“ und den ganzen USB-Stick nehmen.",
+    "Mit einer einzelnen Datei können wir den Stick nicht vollständig prüfen. „Anderer Stick“ und den ganzen USB-Stick nehmen.",
   "library.stickHealth.details": "Details",
   "library.stickHealth.detailsTip": "Erklärung und Fakten zur Stick-Datenbank einblenden.",
   "library.stickHealth.less": "Weniger",
@@ -596,7 +597,7 @@ const de = {
   "library.stickHealth.prepare.open": "rekordbox öffnen",
   "library.stickHealth.prepare.opening": "Öffne rekordbox…",
   "library.stickHealth.prepare.opened":
-    "rekordbox läuft. SETBUILDER hat nur die App gestartet. Dort den Stick auswerfen (Player-Bibliothek), dann hier Erneut prüfen. Lesen und Messen gehen weiter.",
+    "rekordbox läuft. SETBUILDER hat nur die App gestartet. Dort den Stick auswerfen (Player-Bibliothek), dann hier „Erneut prüfen“. Lesen und Messen gehen weiter.",
   "library.stickHealth.prepare.failed": "rekordbox ließ sich nicht öffnen.",
   "library.menu.reset": "Zurücksetzen",
   "library.menu.resetHint":
@@ -885,7 +886,7 @@ const en: Record<keyof typeof de, string> = {
     "Choose the PIONEER/rekordbox folder, or just the export.pdb file.",
   "library.stick.healthFailed.text": "Stick status was not checked.",
   "library.stick.healthFailed.hint":
-    "The playlists stay. “Check again” in Details.",
+    "The playlists stay. “Check again”.",
   "library.stick.healthFailed.hintChoose":
     "Tap “Choose stick” and open the PIONEER folder again.",
   "library.stick.applied": "{kind} “{name}” · {tracks}",
@@ -1058,7 +1059,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.verdict.gig.needsRekordbox": "Player library older.",
   "library.stickHealth.verdict.gig.ejected": "Ejected.",
   "library.stickHealth.meaning.gig.rekordboxHasStick":
-    "Eject the stick in rekordbox or quit rekordbox, then check again here.",
+    "Eject the stick in rekordbox or quit rekordbox, then “Check again” here.",
   "library.stickSnapshot.counts": "{playlists} playlists · {tracks} tracks",
   "library.stickWrite.close": "Close",
   "library.stickWrite.cancel": "Cancel",
@@ -1080,19 +1081,20 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.verdict.writeDone":
     "Written — eject now, then put the stick in the player.",
   "library.stickHealth.meaning.ejected":
-    "The stick is disconnected from the Mac. Unplug it and put it in the player. When you need it here again: choose the stick and check again.",
+    "The stick is disconnected from the Mac. Unplug it and put it in the player. When you need it here again: “Choose stick” and “Check again”.",
   "library.stickHealth.meaning.writeDone":
     "The set is on the stick. Skipping eject risks “Disk not ejected properly”, damaged files, and players that show the stick read-only.",
   "library.stickHealth.meaning.ejectFailed":
     "The stick is still mounted. Do not unplug — CDJs often remount it read-only. Tap “Repair stick”, then “Eject” again. Or eject in Finder and wait until the icon disappears.",
   "library.stickHealth.next.eject": "You’re green. Next: eject, then put the stick in the player.",
+  "library.stickHealth.next.ejectUnsafe": "Next: “Eject”.",
   "library.stickHealth.next.prepare": "“Prepare for player” leaves the player library on the stick. If it is missing and a backup is in SETBUILDER-Backup, it is put back. Nothing is deleted.",
   "library.stickHealth.next.openRekordbox":
-    "Tap Open rekordbox, eject the stick there, then Check again here.",
+    "“Open rekordbox”, eject the stick there, then “Check again” here.",
   "library.stickHealth.next.restoreSnapshot":
     "Next: put back the last clean snapshot. Do not sync in rekordbox after that.",
   "library.stickHealth.next.empty":
-    "Next: write a set with “Write to stick”, then check again.",
+    "Next: write a set to the stick, then “Check again”.",
   "library.stickHealth.meaning.ready":
     "The stick database is readable. CDJ-3000, XDJ-XZ and older players will show your playlists. Always eject before you unplug.",
   "library.stickHealth.meaning.readySynced":
@@ -1102,20 +1104,20 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.meaning.readyAsideHidden":
     "The player library is on the stick. The folder is named .PIONEER (hidden) — normal on many sticks. Eject and try the player; if it stays empty, open the stick in rekordbox.",
   "library.stickHealth.meaning.needsRekordbox":
-    "Playlists on the stick are current. CDJ-3000 and XDJ-XZ play them as they are. CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy, and that copy is older. Tap Open rekordbox, eject the stick there, then Check again here. SETBUILDER can stay open: reading and measuring do not need you to quit.",
+    "Playlists on the stick are current. CDJ-3000 and XDJ-XZ play them as they are. CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy, and that copy is older. “Open rekordbox”, eject the stick there, then “Check again” here. SETBUILDER can stay open: reading and measuring do not need you to quit.",
   "library.stickHealth.explain.playlists": "Playlists",
   "library.stickHealth.explain.playlistsBody": "Current on the stick. CDJ-3000 and XDJ-XZ play them as they are.",
   "library.stickHealth.explain.players": "Newer players",
   "library.stickHealth.explain.playersBody": "CDJ-3000X, XDJ-AZ and OPUS-QUAD read a second copy. That copy is older, so the library can look out of date.",
   "library.stickHealth.explain.next": "Next",
   "library.stickHealth.explain.nextBody":
-    "Tap Open rekordbox, eject the stick there. Then Check again here. Nothing is deleted.",
+    "“Open rekordbox”, eject the stick there. Then “Check again” here. Nothing is deleted.",
   "library.stickHealth.meaning.needsRekordboxFiles":
     "This stick needs rekordbox before a player finds the library. To go green: open the stick in rekordbox, eject there, let it write the device library — then tap “Check again” here. SETBUILDER can keep reading playlists and measuring energy in the meantime.",
   "library.stickHealth.meaning.hiddenFolder":
     "Pioneer often stores the library as a hidden .PIONEER folder. Many CDJs find it. If the player stays empty: open the stick in rekordbox — it often creates PIONEER without the dot.",
   "library.stickHealth.meaning.empty":
-    "export.pdb is there but has no playlists yet. To go green: write a set with “Write to stick” first, then check again.",
+    "export.pdb is there but has no playlists yet. Next: write a set to the stick, then “Check again”.",
   "library.stickHealth.meaning.needsRestore":
     "Playlists on this stick are damaged (empty names, numbered lists, broken characters). Do not sync in rekordbox — that makes it worse. “Back to the last playable snapshot” puts the last clean pair back. Audio files stay.",
   "library.stickHealth.meaning.needsRestoreLooking":
@@ -1123,9 +1125,9 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.meaning.needsRestoreNoSnapshot":
     "Playlists on this stick are damaged. No clean snapshot is listed. Tap “Check again” — do not sync in rekordbox.",
   "library.stickHealth.meaning.broken":
-    "No readable export.pdb found. Choose the whole stick (not a subfolder) or re-export from rekordbox.",
+    "No readable export.pdb found. “Change stick” and pick the whole stick.",
   "library.stickHealth.meaning.incomplete":
-    "A single file is not enough for a full stick check. Use “Choose stick” and pick the whole USB stick.",
+    "A single file is not enough for a full stick check. Use “Change stick” and pick the whole USB stick.",
   "library.stickHealth.details": "Details",
   "library.stickHealth.detailsTip": "Show explanation and facts about the stick database.",
   "library.stickHealth.less": "Less",
@@ -1200,7 +1202,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stickHealth.prepare.open": "Open rekordbox",
   "library.stickHealth.prepare.opening": "Opening rekordbox…",
   "library.stickHealth.prepare.opened":
-    "rekordbox is running. SETBUILDER only launched the app. Eject the stick there (player library), then Check again here. Reading and measuring keep working.",
+    "rekordbox is running. SETBUILDER only launched the app. Eject the stick there (player library), then “Check again” here. Reading and measuring keep working.",
   "library.stickHealth.prepare.failed": "rekordbox could not be opened.",
   "library.menu.reset": "Reset",
   "library.menu.resetHint":

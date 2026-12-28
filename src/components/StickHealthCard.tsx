@@ -8,6 +8,7 @@ import {
   gigStickStatus,
   primaryStickAction,
   secondaryStickActions,
+  stripShowsRecheck,
   type GigStickStatus,
   type StickAction,
   type StickHealth,
@@ -98,10 +99,12 @@ function meaningKey(
   }
 }
 
-function nextKey(action: StickAction): MessageKey {
+function nextKey(action: StickAction, verdict: StickHealth["verdict"]): MessageKey {
   switch (action) {
     case "eject":
-      return "library.stickHealth.next.eject";
+      return verdict === "ready"
+        ? "library.stickHealth.next.eject"
+        : "library.stickHealth.next.ejectUnsafe";
     case "prepare":
       return "library.stickHealth.next.prepare";
     case "openRekordbox":
@@ -364,6 +367,19 @@ export function StickHealthCard({
           !(waitingRecheck && kind === "openRekordbox"),
       );
   const showPlayable = primary === "restoreSnapshot";
+  const recheckOnStrip = stripShowsRecheck({
+    canRecheck: Boolean(onRecheck),
+    ejected,
+    waitingRecheck,
+    rekordboxRunning,
+    detailsOpen: open,
+    deferPrimaryAction,
+    primary,
+    gig,
+    verdict: health.verdict,
+    restore,
+  });
+  const recheckLead = ejected || waitingRecheck || rekordboxRunning;
 
   async function restoreSnapshot(id: string) {
     if (busy || !onRestoreSnapshot) return;
@@ -584,10 +600,14 @@ export function StickHealthCard({
       <p
         className={
           "stick-strip-next is-callout" +
-          (primary === "restoreSnapshot" ? " is-bad" : primary === "eject" ? " is-ok" : " is-warn")
+          (primary === "restoreSnapshot"
+            ? " is-bad"
+            : primary === "eject" && health.verdict === "ready"
+              ? " is-ok"
+              : " is-warn")
         }
       >
-        {t(nextKey(primary))}
+        {t(nextKey(primary, health.verdict))}
       </p>
     ) : gig === "empty" && !deferPrimaryAction && !open ? (
       <p className="stick-strip-next is-callout is-warn">{t("library.stickHealth.next.empty")}</p>
@@ -654,7 +674,7 @@ export function StickHealthCard({
             />
           ) : null}
           <div className="stick-strip-more">
-            {onRecheck && !ejected && !waitingRecheck && !rekordboxRunning ? (
+            {onRecheck && !recheckOnStrip ? (
               <Tip
                 text={t("library.stickHealth.recheckTip")}
                 disabled={checking || busy !== null}
@@ -706,25 +726,6 @@ export function StickHealthCard({
       }
     >
       <div className="stick-strip-actions-main">
-        {(ejected || waitingRecheck || rekordboxRunning) && onRecheck ? (
-          <Tip text={t("library.stickHealth.recheckTip")} disabled={checking || busy !== null}>
-            <button
-              type="button"
-              className="btn"
-              disabled={checking || busy !== null}
-              onClick={() => {
-                if (ejected) setEjected(false);
-                else {
-                  setNote(null);
-                  setNoteOk(false);
-                }
-                void onRecheck();
-              }}
-            >
-              {checking ? t("library.loading") : t("library.stickHealth.recheck")}
-            </button>
-          </Tip>
-        ) : null}
         {ejectFailed && onRepair ? (
           <Tip text={tip("repair")} disabled={busy !== null}>
             <button
@@ -758,6 +759,25 @@ export function StickHealthCard({
               onClick={() => void run(primary)}
             >
               {label(primary)}
+            </button>
+          </Tip>
+        ) : null}
+        {recheckOnStrip && onRecheck ? (
+          <Tip text={t("library.stickHealth.recheckTip")} disabled={checking || busy !== null}>
+            <button
+              type="button"
+              className={recheckLead ? "btn" : "btn ghost"}
+              disabled={checking || busy !== null}
+              onClick={() => {
+                if (ejected) setEjected(false);
+                else {
+                  setNote(null);
+                  setNoteOk(false);
+                }
+                void onRecheck();
+              }}
+            >
+              {checking ? t("library.loading") : t("library.stickHealth.recheck")}
             </button>
           </Tip>
         ) : null}
