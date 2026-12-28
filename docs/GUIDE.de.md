@@ -126,5 +126,7 @@ Lesen, Import und Schreiben am Stick laufen nacheinander; der Rest der App bleib
 
 ## Weiterführend
 
+- [Schnellstart](QUICKSTART.de.md) — App starten und erstes Set laden  
 - [README](../README.de.md) — installieren, Desktop-Download, Lizenz  
 - [Desktop-Paketierung](../desktop/README.md) — Build und Signierung für Entwickler  
+- [Beitragen](../CONTRIBUTING.md) — Issue, Branch, Pull Request  

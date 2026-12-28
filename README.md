@@ -2,54 +2,68 @@
 
 [Deutsch](README.de.md) · **English**
 
+SETBUILDER plans a DJ set from a rekordbox USB stick, checks transitions, and writes the finished set back as a playlist on the same stick.
+
+[![Quality](https://github.com/ChrisEdS/setbuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/ChrisEdS/setbuilder/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-5.12.0-blue.svg)](https://github.com/ChrisEdS/setbuilder/releases)
+
 **Version 5.12.0**
 
-SETBUILDER helps you plan a DJ set from a rekordbox USB stick, check how the titles flow together, hear the joins at home, and write the finished set back as a playlist on the same stick. The app speaks German and English.
+For DJs who already export with rekordbox and want to plan a slot before the gig.
 
-**Who it is for:** DJs who already export music with rekordbox and want to shape a slot—not just a playlist—before the gig.
+## Features
 
-## In four steps
+- **Stick or collection as the library** — Playlists, key, and BPM come from the rekordbox export. Without a stick, load the collection as XML.
+- **Plan the set in a slot** — Playing time against slot duration, roles (Anchor, Bridge, Groove), alternatives, and an energy arc (Open, Lift, Rise, Peak, Release).
+- **Hear transitions** — Player with waveform, hot cues, and a join view for the planned overlap.
+- **Safe write to the stick** — Save the playlist, snapshot `export.pdb` and the player library first, roll back if the check fails.
+- **German and English** — UI and manual in both languages. Spotify and Tidal are optional.
 
-1. **Load the stick** — read the playlists and library from your rekordbox stick. **Reading…** ends once playlists and the track list are usable; covers and analysis catch up after. Without a stick: load the collection as XML and build the set locally.
-2. **Build the set** — start from a playlist, set the slot (the time you have), and order your performance titles.
-3. **Shape the night** — roles (Anchor, Bridge, Groove), arc phases (Open, Lift, Rise, Peak, Release), transitions, and alternatives.
-4. **Write to the stick** — save the set as a playlist on the stick, eject, and test on your player. If the stick will not load, put back the last playable snapshot. **Sync to stick** copies missing titles and analysis from the local collection XML onto the stick.
+## Requirements
 
-## What you get
+| What | Evidence |
+| --- | --- |
+| Node.js **22** | CI (`.github/workflows/ci.yml`) and the existing start notes |
+| npm | `package-lock.json` is in the repo; CI uses `npm ci` |
+| rekordbox USB stick **or** collection XML | Manual in `docs/GUIDE.md` |
+| Desktop app for the normal stick workflow | Port **4317**; preview and file copy need the desktop app |
 
-- **Playlist becomes the set** — Your rekordbox stick is the library: load a playlist and its order becomes your set list, with key and BPM as exported. Collection XML loads that same library without a stick. You plan inside a **slot** (the time you have), not just playlist length.
-- **Playing time vs slot** — On each row, the overlap you plan is taken off that title's length. The status line adds up **playing time** against the slot and tells you when the set runs too long.
-- **Roles and alternatives** — Mark each performance title **Anchor**, **Bridge**, or **Groove** so you see its job in the night. **Alternatives** hold reserve titles beside the list; they stay out of playing time until you drag one in.
-- **Energy 1–10 (openkey)** — Each title gets Mixed In Key-style energy (1–10). The lightning left of **Load as set** reads tags or measures **that playlist** without loading it. **Write to MP3** stores the level in the file (key, BPM, and audio stay). Green means every file has a level; amber plus `40/55` means some still lack one. Empty playlists have no lightning. The setlist shows a ten-tick meter per title.
-- **Energy arc** — In the arc view, place titles across **Open**, **Lift**, **Rise**, **Peak**, and **Release** over your slot. You see whether the build and peak land where you want before you play.
-- **Rehearsal** — **Before**, **Now**, and **After** play the handoff into the next title using the overlap length from that row. **Player** / **Join** at the top of the player is a view switch (Light is the compact player, not a gate). **Join** overlays the next stick file for that overlap: **Sync**, **Cue** (playing returns to the mix start; paused off-start sets it), a crossfader that stays where you drag it, red downbeat lines, and incoming grid **±1 ms** (Shift **10 ms**). Tweak the transition mark while you listen; it lives in the set, not in the file on the stick.
-- **Beatgrid on the waveform** — Nudge the rekordbox beatgrid in the player (**−5**, **+5**, **1**). Hot cues **A–H** sit on the waveform; **Q** snaps new cues to the grid, and you can write cues back to the stick when you export.
-- **Tempo in the full player** — With **Light** off, a pitch fader sits beside the waveform. Up is faster. The range starts at **±10%**; one click switches to **±25%** and the fader position stays. **MT** keeps the key and changes only the tempo. **Tempo** next to **Q** hides the fader; the tempo stays, and the button shows the percent when it is not zero. Double-click the percent to return to 0.
-- **Safe write to stick** — **Write to stick** saves performance titles and alternatives as a playlist on the same USB stick. **Sync to stick** copies missing files and analysis from collection XML, adds new titles to the stick database, then writes the playlist. SETBUILDER keeps a snapshot of `export.pdb` and the player library first, re-reads the database to verify the write, and rolls back if the check fails. If the stick later will not load, **Back to the last playable snapshot** puts that pair back. Audio files stay. SETBUILDER playlists written after the snapshot disappear. The rekordbox library on this computer is left untouched.
-- **German and English** — Toggle **DE** / **EN** anytime; the same screens and manual exist in both languages.
+Builds exist for Mac, Windows, and Linux. Manual screenshots come from Chrome. The repo does not define an official browser matrix: [TODO].
 
-Step-by-step manual with screenshots: [docs/GUIDE.md](docs/GUIDE.md)
+`package.json` has no `engines` field. Node 22 is the version named by CI and the previous README.
 
-## Run it
+## Installation
 
-Mac, Windows, and Linux builds are on [GitHub Releases](https://github.com/ChrisEdS/setbuilder/releases). The desktop app opens in your browser at port **4317**.
+### Desktop app (recommended)
 
-An unsigned Mac download sometimes needs this once:
+1. Download the build for your system from [GitHub Releases](https://github.com/ChrisEdS/setbuilder/releases).
+2. Install the app. The desktop app starts the local server and opens it on port **4317**.
+3. On macOS, an unsigned download may need quarantine removed once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/SETBUILDER.app
 ```
 
-From the repo, with Node 22:
+Alternatively:
+
+```bash
+sh scripts/unquarantine.sh /Applications/SETBUILDER.app
+```
+
+### From the repo (development)
+
+1. Install Node 22 and npm.
+2. Install dependencies and start the dev server:
 
 ```bash
 npm install
 npm run dev
 ```
 
-The dev server is [http://127.0.0.1:4327](http://127.0.0.1:4327). Tests: `npm test`.
+3. Open [http://127.0.0.1:4327](http://127.0.0.1:4327).
 
-Desktop shell from the repo:
+### Desktop shell from the repo
 
 ```bash
 npm install
@@ -58,7 +72,129 @@ npm install
 npm start
 ```
 
-Packaging notes: [`desktop/README.md`](desktop/README.md).
+Packaging: see [`desktop/README.md`](desktop/README.md).
+
+```bash
+cd desktop
+npm run dist
+```
+
+Output under `desktop/dist/`: macOS `.dmg`/`.zip`, Windows NSIS installer, Linux AppImage and `.deb`.
+
+## Configuration
+
+Spotify and Tidal are optional. rekordbox alone needs no credentials.
+
+Template: [`.env.example`](.env.example). Save locally as `.env.local` (do not commit). The app can also store the values under **Connections & setups**.
+
+| Variable | Purpose |
+| --- | --- |
+| `SPOTIFY_CLIENT_ID` | Spotify app, [Developer Dashboard](https://developer.spotify.com/dashboard) |
+| `SPOTIFY_CLIENT_SECRET` | Spotify secret |
+| `SPOTIFY_REDIRECT_URI` | Desktop: `http://127.0.0.1:4317/api/auth/callback`. Dev server: `http://127.0.0.1:4327/api/auth/callback` |
+| `TIDAL_CLIENT_ID` | Tidal app, [developer.tidal.com](https://developer.tidal.com) |
+| `TIDAL_CLIENT_SECRET` | Tidal secret |
+| `TIDAL_REDIRECT_URI` | Desktop: `http://127.0.0.1:4317/api/auth/tidal/callback`. Dev server: port **4327** |
+
+Tidal scopes from the stored config: `user.read` and `playlists.read`. The redirect URI must match the developer app exactly.
+
+Other environment variables the code reads:
+
+| Variable | Purpose |
+| --- | --- |
+| `SETBUILDER_PORT` / `SETFORM_PORT` | Desktop port, default **4317** |
+| `SETBUILDER_DATA_DIR` / `SETFORM_DATA_DIR` | Data directory; otherwise `.data/` in the working directory |
+| `SETBUILDER_DESKTOP` | Set to `1` by the Electron shell |
+| `SETBUILDER_STANDALONE` / `SETFORM_STANDALONE` | Next standalone build for the desktop package |
+
+Example `.env.local` for the dev server:
+
+```bash
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:4327/api/auth/callback
+
+TIDAL_CLIENT_ID=
+TIDAL_CLIENT_SECRET=
+TIDAL_REDIRECT_URI=http://127.0.0.1:4327/api/auth/tidal/callback
+```
+
+## Usage
+
+Step-by-step with screenshots: [docs/GUIDE.md](docs/GUIDE.md). Quick start: [docs/QUICKSTART.md](docs/QUICKSTART.md).
+
+### Minimal example
+
+1. Start the app (desktop **4317** or dev server **4327**).
+2. Plug in the rekordbox USB stick and open **Load stick & prepare**.
+3. Under **Build set**, pick a playlist and tap **Load as set**.
+4. Set the slot duration and check the order.
+5. Under **Export**, use **Write to stick**, then eject the stick in SETBUILDER.
+
+Without a stick: in rekordbox choose **File → Export Collection in XML…**, then **Load collection** in SETBUILDER.
+
+### Use case: put a collection-XML set onto the stick
+
+1. Load the collection XML and build the set.
+2. Plug in a stick that already has a rekordbox export.
+3. **Sync to stick** copies missing audio, analysis, and artwork, adds new titles, and writes the playlist. The rekordbox library on this computer (`master.db`) stays untouched. Titles without a local file are listed and left out.
+
+### Use case: hear a transition before the gig
+
+1. Tap **Play** on a set row.
+2. **Before** / **Now** / **After** play the handoff with that row’s overlap length.
+3. **Player** / **Join** switches the join view. Transition notes stay in the set, not in the audio file.
+
+Before the gig: eject the stick in SETBUILDER, check it on the CDJ/XDJ, and keep a backup of the stick.
+
+## Architecture
+
+```text
+src/app/          Next.js App Router, UI and API routes
+src/components/   UI (set builder, stick, player)
+src/lib/          Domain logic (stick, PDB, set, energy, i18n)
+desktop/          Electron shell, packaging, signing
+docs/             Manual and screenshots
+scripts/          Essentia assets and test register
+```
+
+The web app runs locally. The desktop shell starts the same server and talks to USB volumes through `/api/desktop/*`. Energy 1–10 is measured with [essentia.js](THIRD_PARTY.md) in the browser.
+
+There is no Dockerfile and no Helm chart. SETBUILDER is a local desktop/dev app, not a cluster service.
+
+## Troubleshooting
+
+**macOS: “SETBUILDER.app is damaged and can’t be opened”**  
+The app is not damaged. macOS sets `com.apple.quarantine` on browser downloads. Remove quarantine (see Installation) and open the app again.
+
+**Dev server and desktop use different ports**  
+`npm run dev` listens on [http://127.0.0.1:4327](http://127.0.0.1:4327). The desktop app uses port **4317**. OAuth redirects must match the port in use.
+
+**Stick will not load**  
+Choose the rekordbox export, not a folder that only holds music files. If a snapshot is on the stick, use **Back to the last playable snapshot** on the stick card, then eject and test on the player. Details: [docs/GUIDE.md](docs/GUIDE.md).
+
+**Spotify or Tidal: credentials missing**  
+Enter Client ID and Secret under **Connections & setups**, or create `.env.local`. rekordbox alone does not need this.
+
+**Windows SmartScreen or unsigned packages**  
+Without a certificate the builds are unsigned. On Windows, “Run anyway” continues the install. Linux starts the AppImage directly. Signing: [`desktop/README.md`](desktop/README.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Short form: open an issue, branch as `feat/#n-slug` or `fix/#n-slug`, open a PR with `Fixes #n`, wait for Quality CI to go green.
+
+Tests:
+
+```bash
+npm test
+```
+
+Types and lint:
+
+```bash
+npx tsc --noEmit
+npm run lint
+```
 
 ## License
 
