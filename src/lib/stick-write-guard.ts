@@ -35,11 +35,11 @@ async function defaultRekordboxProbe(): Promise<boolean> {
   if (typeof window === "undefined") return false;
   try {
     const response = await fetch("/api/desktop/rekordbox");
-    if (!response.ok) return false;
+    if (!response.ok) return true;
     const body = (await response.json()) as { running?: boolean };
     return Boolean(body.running);
   } catch {
-    return false;
+    return true;
   }
 }
 

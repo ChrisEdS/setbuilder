@@ -1047,6 +1047,15 @@ async function writeSetToStickUnlocked(
           allocated: added.allocated,
         });
       }
+      if (result) {
+        verifyPdbUpdate(added?.buffer ?? original, result.buffer, {
+          playlistId: result.playlistId,
+          name: result.name,
+          trackIds: perfMatch.trackIds,
+          changedPages: result.changedPages,
+          allocated: result.allocated,
+        });
+      }
       if (altResult) {
         verifyPdbUpdate(result?.buffer ?? added?.buffer ?? original, written, {
           playlistId: altResult.playlistId,
@@ -1223,6 +1232,11 @@ async function rewriteSetToStickUnlocked(
     now,
     libraryOriginal: stagedLibrary.kind === "planned" ? stagedLibrary.original : null,
     verify: (written) => {
+      verifyPdbReplacement(original, result.buffer, {
+        playlistId: playlist.id,
+        name: playlist.name,
+        trackIds: match.trackIds,
+      });
       if (altAdded) {
         verifyPdbUpdate(result.buffer, written, {
           playlistId: altAdded.playlistId,

@@ -24,15 +24,28 @@ test("withStickWriteLock runs one mutation at a time", async () => {
   assert.deepEqual(order, [1, 2, 3]);
 });
 
-test("withStickWriteLock lets a nested write reuse the outer lock", async () => {
+test("withStickWriteLock queues a second write that starts while the first is waiting", async () => {
   resetStickWriteLockForTests();
   const order: number[] = [];
-  await withStickWriteLock(async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = withStickWriteLock(async () => {
     order.push(1);
-    await withStickWriteLock(async () => {
-      order.push(2);
-    });
+    await gate;
+    order.push(2);
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(order, [1]);
+  const second = withStickWriteLock(async () => {
     order.push(3);
   });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(order, [1]);
+  release();
+  await Promise.all([first, second]);
   assert.deepEqual(order, [1, 2, 3]);
 });
