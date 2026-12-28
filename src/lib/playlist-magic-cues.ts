@@ -116,6 +116,38 @@ export function stickTracksForMagic(
   });
 }
 
+export function uniqueStickCueTracks(
+  sets: readonly RekordboxStickSet[],
+): PlaylistMagicTrackInput[] {
+  const seen = new Set<string>();
+  const tracks: PlaylistMagicTrackInput[] = [];
+  for (const set of sets) {
+    for (const track of set.tracks) {
+      const filePath = track.filePath.trim();
+      if (!filePath || seen.has(filePath)) continue;
+      seen.add(filePath);
+      const parsed = Number(track.id);
+      tracks.push({
+        pdbId: Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
+        filePath,
+      });
+    }
+  }
+  return tracks;
+}
+
+export function stickCuesFullyKnown(sets: readonly RekordboxStickSet[]): boolean {
+  let sawFile = false;
+  for (const set of sets) {
+    for (const track of set.tracks) {
+      if (!track.filePath.trim()) continue;
+      sawFile = true;
+      if (typeof track.hasCues !== "boolean") return false;
+    }
+  }
+  return sawFile;
+}
+
 export function unreadStickTracksForCues(
   sets: readonly RekordboxStickSet[],
 ): PlaylistMagicTrackInput[] {

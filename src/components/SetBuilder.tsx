@@ -147,8 +147,10 @@ import {
   readPlaylistCueScan,
   scanPlaylistMagic,
   stickPlaylistMagicIo,
+  stickCuesFullyKnown,
   stickTracksForMagic,
   tracksForPlaylistMagicWrite,
+  uniqueStickCueTracks,
   unreadStickTracksForCues,
   writePlaylistMagic,
   type CueScan,
@@ -157,8 +159,10 @@ import {
 } from "@/lib/playlist-magic-cues";
 import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
 import {
-  applyPersistedScanCache,
+  applyPersistedCueCache,
+  applyPersistedEnergyCache,
   persistFinishedCueScans,
+  scanStickCuesWithCache,
   persistFinishedEnergyScans,
   refreshEnergyCacheAfterWrite,
 } from "@/lib/scan-cache-hydrate";
@@ -3282,19 +3286,29 @@ export function SetBuilder() {
             (await loadPersistedStickHandle().catch(() => null));
           let ready = merged;
           if (stick) {
-            const cached = await applyPersistedScanCache(merged, stick).catch(() => null);
-            if (cached) {
-              ready = cached.sets;
-              stickEnergyCheckedPaths.current = cached.energyCheckedPaths;
+            const cueCached = await applyPersistedCueCache(merged, stick).catch(() => null);
+            if (cueCached) {
+              ready = cueCached;
               setStickSets(ready);
+            }
+          }
+          // Magic Cue starts cue reads as soon as the library is open. Do not
+          // wait for energy tags or the energy cache before that pass.
+          if (stickCuesFullyKnown(ready)) setStickCuesReady(true);
+          const cueHydrate = hydrateStickSetCues(ready);
+          if (stick) {
+            const energyCached = await applyPersistedEnergyCache(ready, stick).catch(() => null);
+            if (energyCached) {
+              ready = energyCached.sets;
+              stickEnergyCheckedPaths.current = energyCached.energyCheckedPaths;
+              setStickSets((current) => preserveKnownCues(current, ready));
             } else {
               stickEnergyCheckedPaths.current = new Set();
             }
           } else {
             stickEnergyCheckedPaths.current = new Set();
           }
-          const currentEnergy = await hydrateStickSetEnergy(ready);
-          if (currentEnergy) await hydrateStickSetCues(ready);
+          await Promise.all([hydrateStickSetEnergy(ready), cueHydrate]);
         })();
       });
       return merged;
@@ -3381,12 +3395,34 @@ export function SetBuilder() {
         savedVolumeHandle() ??
         (await loadPersistedStickHandle().catch(() => null));
       if (!stick || gen !== stickCueHydrate.current) return;
-      const unread = unreadStickTracksForCues(sets);
-      if (!unread.length) return;
+      const inputs = unreadStickTracksForCues(sets);
+      const unreadPaths = new Set(inputs.map((track) => track.filePath));
+      const cached = uniqueStickCueTracks(sets).filter((track) => !unreadPaths.has(track.filePath));
       const io = stickPlaylistMagicIo(stick, {
         isCancelled: () => gen !== stickCueHydrate.current,
       });
-      const hits = await readPlaylistCueScan(unread, io, (done, total, map) => {
+      if (!inputs.length) {
+        if (cached.length) {
+          void scanStickCuesWithCache(stick, cached, io).then((hits) => {
+            if (gen !== stickCueHydrate.current) return;
+            const presence = new Map<string, boolean>();
+            const details = new Map<
+              string,
+              { cues: { slot: number; timeMs: number; name: string; endMs?: number }[] | null }
+            >();
+            for (const [path, hit] of hits) {
+              presence.set(path, hit.hasCues);
+              details.set(path, { cues: hit.cues ? [...hit.cues] : null });
+            }
+            if (presence.size) {
+              setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+              void persistFinishedCueScans(stick, cached, presence, details).catch(() => undefined);
+            }
+          });
+        }
+        return;
+      }
+      const hits = await readPlaylistCueScan(inputs, io, (done, total, map) => {
         if (gen !== stickCueHydrate.current || total <= 0) return;
         if (!held) {
           held = true;
@@ -3413,7 +3449,25 @@ export function SetBuilder() {
         if (gen === stickCueHydrate.current) {
           setStickSets((current) => applyCuePresenceToStickSets(current, presence));
         }
-        void persistFinishedCueScans(stick, unread, presence, details).catch(() => undefined);
+        void persistFinishedCueScans(stick, inputs, presence, details).catch(() => undefined);
+      }
+      if (cached.length) {
+        void scanStickCuesWithCache(stick, cached, io).then((verified) => {
+          if (gen !== stickCueHydrate.current) return;
+          const nextPresence = new Map<string, boolean>();
+          const nextDetails = new Map<
+            string,
+            { cues: { slot: number; timeMs: number; name: string; endMs?: number }[] | null }
+          >();
+          for (const [path, hit] of verified) {
+            nextPresence.set(path, hit.hasCues);
+            nextDetails.set(path, { cues: hit.cues ? [...hit.cues] : null });
+          }
+          if (nextPresence.size) {
+            setStickSets((current) => applyCuePresenceToStickSets(current, nextPresence));
+            void persistFinishedCueScans(stick, cached, nextPresence, nextDetails).catch(() => undefined);
+          }
+        });
       }
       if (gen !== stickCueHydrate.current) return;
     } finally {

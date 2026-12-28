@@ -287,7 +287,7 @@ export function StickSetList({
                 showEnergy && energyTagsReady && coverage.known === 0 && coverage.total > 0;
               const energyComplete =
                 showEnergy && energyTagsReady && coverage.total > 0 && coverage.known >= coverage.total;
-              const showFraction = energyScanning || energyPartial;
+              const showFraction = showEnergy && !energyComplete;
               const fractionKnown = scan ? scan.done : coverage.known;
               const fractionTotal = scan ? scan.total : coverage.total;
               const cueCoverage = stickCueCoverage(withPath);
@@ -303,7 +303,7 @@ export function StickSetList({
                 showEnergy && cuesReady && cueCoverage.known === 0 && cueCoverage.total > 0;
               const cuesComplete =
                 showEnergy && cuesReady && cueCoverage.total > 0 && cueCoverage.known >= cueCoverage.total;
-              const showCueFraction = magicBusy || cuesPartial;
+              const showCueFraction = showEnergy && !cuesComplete;
               const cueFractionKnown = cueScanForSet ? cueScanForSet.done : cueCoverage.known;
               const cueFractionTotal = cueScanForSet ? cueScanForSet.total : cueCoverage.total;
               const cueMissingCount = withPath.filter((track) => !hasKnownCues(track)).length;
