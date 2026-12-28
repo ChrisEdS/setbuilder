@@ -188,7 +188,6 @@ async function findChild(dir: DirLike, name: string): Promise<DirLike | null> {
         return null;
       }
     }
-    return null;
   }
   try {
     return await dir.getDirectoryHandle(name);
@@ -197,11 +196,15 @@ async function findChild(dir: DirLike, name: string): Promise<DirLike | null> {
   }
 }
 
-/** Volume root has PIONEER/USBANLZ. A pick of the PIONEER folder has USBANLZ itself. */
+const PIONEER_DIRS = ["PIONEER", ".PIONEER"] as const;
+
+/** Volume root has PIONEER/USBANLZ (or hidden .PIONEER). A pick of that folder has USBANLZ itself. */
 async function analysisLibrary(root: DirLike): Promise<DirLike | null> {
-  const pioneer = await findChild(root, "PIONEER");
-  const nested = pioneer ? await findChild(pioneer, "USBANLZ") : null;
-  if (nested) return nested;
+  for (const name of PIONEER_DIRS) {
+    const pioneer = await findChild(root, name);
+    const nested = pioneer ? await findChild(pioneer, "USBANLZ") : null;
+    if (nested) return nested;
+  }
   return findChild(root, "USBANLZ");
 }
 
@@ -375,14 +378,14 @@ function locatedFromRelative(root: DirLike, relativePath: string): Located | nul
 
 async function indexFromDesktop(root: DirLike, volume: string): Promise<Map<string, Located> | null> {
   const entries = await readDesktopAnlzIndex(volume, (walk) => reportIndex(root, walk));
-  if (!entries) return null;
+  if (!entries?.length) return null;
   const map = new Map<string, Located>();
   for (const entry of entries) {
     const located = locatedFromRelative(root, entry.relativePath);
     if (!located) continue;
     map.set(entry.storedPath, located);
   }
-  return map;
+  return map.size ? map : null;
 }
 
 function offerLocated(live: LiveIndex, stored: string, located: Located) {
@@ -424,7 +427,7 @@ async function buildAnalysisIndex(root: DirLike, live: LiveIndex): Promise<Map<s
     const volume = desktopVolumeName(root);
     if (volume) {
       const indexed = await indexFromDesktop(root, volume);
-      if (indexed) {
+      if (indexed?.size) {
         for (const [stored, located] of indexed) offerLocated(live, stored, located);
         return live.map;
       }

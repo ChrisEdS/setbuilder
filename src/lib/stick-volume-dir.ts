@@ -342,6 +342,7 @@ export async function readUsbAnlzIndex(
 ): Promise<AnlzIndexEntry[]> {
   const libraryRelative =
     (confinedDir(volumeRoot, "PIONEER/USBANLZ", io) && "PIONEER/USBANLZ") ||
+    (confinedDir(volumeRoot, ".PIONEER/USBANLZ", io) && ".PIONEER/USBANLZ") ||
     (confinedDir(volumeRoot, "USBANLZ", io) && "USBANLZ") ||
     "";
   const libraryAbs = libraryRelative ? confinedDir(volumeRoot, libraryRelative, io) : null;
