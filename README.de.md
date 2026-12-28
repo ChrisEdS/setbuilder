@@ -6,9 +6,9 @@ SETBUILDER plant ein DJ-Set aus einem rekordbox-USB-Stick, prüft Übergänge un
 
 [![Quality](https://github.com/ChrisEdS/setbuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/ChrisEdS/setbuilder/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-5.12.2-blue.svg)](https://github.com/ChrisEdS/setbuilder/releases)
+[![Version](https://img.shields.io/badge/version-5.12.3-blue.svg)](https://github.com/ChrisEdS/setbuilder/releases)
 
-**Version 5.12.2**
+**Version 5.12.3**
 
 Für DJs, die schon mit rekordbox auf den Stick exportieren und vor dem Gig einen Slot planen wollen.
 
