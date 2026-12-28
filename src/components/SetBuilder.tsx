@@ -144,7 +144,7 @@ import {
   applyCuePresenceToStickSets,
   hasKnownCues,
   preserveKnownCues,
-  readPlaylistCueCoverage,
+  readPlaylistCueScan,
   scanPlaylistMagic,
   stickPlaylistMagicIo,
   stickTracksForMagic,
@@ -156,6 +156,12 @@ import {
   type PlaylistMagicWrite,
 } from "@/lib/playlist-magic-cues";
 import { applyEnergyToken, id3CommentDraft, writeEnergy, writeTags } from "@/lib/openkey/writeEnergy";
+import {
+  applyPersistedScanCache,
+  persistFinishedCueScans,
+  persistFinishedEnergyScans,
+  refreshEnergyCacheAfterWrite,
+} from "@/lib/scan-cache-hydrate";
 import { uniqueIncomingDraftTracks } from "@/lib/draft-codec";
 import { ActionIcon } from "@/components/ActionIcon";
 import { SourceBadge } from "@/components/SourceBadge";
@@ -415,6 +421,7 @@ export function SetBuilder() {
   const energyJob = useRef(0);
   const stickEnergyHydrate = useRef(0);
   const stickCueHydrate = useRef(0);
+  const stickEnergyCheckedPaths = useRef<Set<string>>(new Set());
   const saveSetupAnchor = useRef<HTMLLabelElement>(null);
   const stickRootRef = useRef<StickStatusSlice["healthRoot"]>(null);
   const refreshStickHealthRef = useRef<StickStatusSlice["refreshHealth"] | null>(null);
@@ -3076,6 +3083,10 @@ export function SetBuilder() {
       string,
       { energy: number; source: "tag" | "measured"; filePath: string }
     >();
+    const scanned = new Map<
+      string,
+      { energy: number; source: "tag" | "measured"; filePath: string }
+    >();
     const batchSize = total === 1 ? 1 : total > 24 ? 16 : 8;
 
     function flush(force: boolean) {
@@ -3099,7 +3110,9 @@ export function SetBuilder() {
       filePath: string,
     ) => {
       lastLevel = energy;
-      pending.set(id, { energy, source, filePath });
+      const hit = { energy, source, filePath };
+      pending.set(id, hit);
+      scanned.set(id, hit);
       flush(false);
     };
 
@@ -3213,6 +3226,20 @@ export function SetBuilder() {
       return alive();
     } finally {
       flush(true);
+      if (scanned.size) {
+        const finishedIds = new Set(scanned.keys());
+        const finished = targets
+          .filter((track) => finishedIds.has(track.id))
+          .map((track) => {
+            const hit = scanned.get(track.id);
+            return hit
+              ? { ...track, energyLevel: hit.energy, energySource: hit.source, filePath: hit.filePath }
+              : track;
+          });
+        void persistFinishedEnergyScans(options.writeRoot ?? options.root, finished, finishedIds).catch(
+          () => undefined,
+        );
+      }
       if (energyJob.current === job) {
         setAnalyzingEnergy(false);
         setEnergyScan(null);
@@ -3249,8 +3276,25 @@ export function SetBuilder() {
       const merged = preserveKnownCues(current, withEnergy);
       queueMicrotask(() => {
         void (async () => {
-          const currentEnergy = await hydrateStickSetEnergy(merged);
-          if (currentEnergy) await hydrateStickSetCues(merged);
+          const stick =
+            (stickRootRef.current as PersistableDir | null) ??
+            savedVolumeHandle() ??
+            (await loadPersistedStickHandle().catch(() => null));
+          let ready = merged;
+          if (stick) {
+            const cached = await applyPersistedScanCache(merged, stick).catch(() => null);
+            if (cached) {
+              ready = cached.sets;
+              stickEnergyCheckedPaths.current = cached.energyCheckedPaths;
+              setStickSets(ready);
+            } else {
+              stickEnergyCheckedPaths.current = new Set();
+            }
+          } else {
+            stickEnergyCheckedPaths.current = new Set();
+          }
+          const currentEnergy = await hydrateStickSetEnergy(ready);
+          if (currentEnergy) await hydrateStickSetCues(ready);
         })();
       });
       return merged;
@@ -3268,6 +3312,13 @@ export function SetBuilder() {
         savedVolumeHandle() ??
         (await loadPersistedStickHandle().catch(() => null));
       if (!stick || gen !== stickEnergyHydrate.current) return gen === stickEnergyHydrate.current;
+      const skip = stickEnergyCheckedPaths.current;
+      const pending = tracks.filter(
+        (track) =>
+          Boolean(track.filePath?.trim()) &&
+          !hasKnownEnergy(track) &&
+          !skip.has(track.filePath.trim()),
+      );
       const measured = await missingStickEnergyFromFiles(
         sets,
         stick,
@@ -3289,7 +3340,19 @@ export function SetBuilder() {
             );
           }
         },
+        skip,
       );
+      const finished = pending.map((track) => {
+        const hit = measured.get(track.id);
+        return hit
+          ? { ...track, energyLevel: hit.energy, energySource: hit.source }
+          : track;
+      });
+      void persistFinishedEnergyScans(
+        stick,
+        finished,
+        new Set(finished.map((track) => track.id)),
+      ).catch(() => undefined);
       if (gen !== stickEnergyHydrate.current) return false;
       if (measured.size) {
         setStickSets((current) => applyMeasuredEnergyToStickSets(current, measured, "fill"));
@@ -3323,7 +3386,7 @@ export function SetBuilder() {
       const io = stickPlaylistMagicIo(stick, {
         isCancelled: () => gen !== stickCueHydrate.current,
       });
-      const presence = await readPlaylistCueCoverage(unread, io, (done, total, map) => {
+      const hits = await readPlaylistCueScan(unread, io, (done, total, map) => {
         if (gen !== stickCueHydrate.current || total <= 0) return;
         if (!held) {
           held = true;
@@ -3337,10 +3400,22 @@ export function SetBuilder() {
           setStickSets((current) => applyCuePresenceToStickSets(current, new Map(map)));
         }
       });
-      if (gen !== stickCueHydrate.current) return;
-      if (presence.size) {
-        setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+      const presence = new Map<string, boolean>();
+      const details = new Map<
+        string,
+        { cues: { slot: number; timeMs: number; name: string; endMs?: number }[] | null }
+      >();
+      for (const [path, hit] of hits) {
+        presence.set(path, hit.hasCues);
+        details.set(path, { cues: hit.cues ? [...hit.cues] : null });
       }
+      if (presence.size) {
+        if (gen === stickCueHydrate.current) {
+          setStickSets((current) => applyCuePresenceToStickSets(current, presence));
+        }
+        void persistFinishedCueScans(stick, unread, presence, details).catch(() => undefined);
+      }
+      if (gen !== stickCueHydrate.current) return;
     } finally {
       if (gen === stickCueHydrate.current) {
         setStickCuesReady(true);
@@ -3422,6 +3497,17 @@ export function SetBuilder() {
       setStickSets((current) =>
         applyMeasuredEnergyToStickSets(current, measured, "replace", scanSetId),
       );
+      const finished = withPath.map((track) => {
+        const energy = levels.get(track.id);
+        return energy != null
+          ? { ...track, energyLevel: energy, energySource: "tag" as const }
+          : track;
+      });
+      void persistFinishedEnergyScans(
+        stick,
+        finished,
+        new Set(finished.map((track) => track.id)),
+      ).catch(() => undefined);
       setStatus(t("builder.energy.tagsDone", { found: levels.size, total }));
     } finally {
       if (energyJob.current === job) {
@@ -3662,10 +3748,20 @@ export function SetBuilder() {
     });
     await queueHeavy(
       async () => {
-        const presence = await readPlaylistCueCoverage(inputs, io, (done, total) => {
+        const hits = await readPlaylistCueScan(inputs, io, (done, total) => {
           setCueScan({ done, total, setId: set.id });
         });
+        const presence = new Map<string, boolean>();
+        const details = new Map<
+          string,
+          { cues: { slot: number; timeMs: number; name: string; endMs?: number }[] | null }
+        >();
+        for (const [path, hit] of hits) {
+          presence.set(path, hit.hasCues);
+          details.set(path, { cues: hit.cues ? [...hit.cues] : null });
+        }
         patchStickCuePresence(presence, set.id);
+        void persistFinishedCueScans(root, inputs, presence, details).catch(() => undefined);
         const coverage = { known: [...presence.values()].filter(Boolean).length, total: presence.size };
         setStatus(
           t("library.stick.magicReadDone", {
@@ -3814,6 +3910,12 @@ export function SetBuilder() {
               writeEnergy(bytes, level),
               { root: writeRoot, relativePath: path },
             );
+            void refreshEnergyCacheAfterWrite(writeRoot, {
+              id: track.id,
+              filePath: path,
+              energyLevel: level,
+              energySource: track.energySource ?? "tag",
+            }).catch(() => undefined);
             written += 1;
           } else {
             skipped += 1;
