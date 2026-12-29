@@ -102,6 +102,19 @@ test("a damaged playlist tree blocks writing", () => {
   assert.equal(gigReadyBlocks(stick), true);
 });
 
+test("an empty stick does not block writing the first playlist", () => {
+  const stick = ready({ action: "stick", health: { verdict: "empty" } });
+  assert.equal(stick.find((item) => item.id === "player"), undefined);
+  assert.equal(gigReadyBlocks(stick), false);
+});
+
+test("an empty stick still warns on a booth sheet", () => {
+  const booth = ready({ action: "booth", health: { verdict: "empty" } });
+  assert.equal(booth.find((item) => item.id === "player")?.severity, "ack");
+  assert.equal(booth.find((item) => item.id === "player")?.verdict, "empty");
+  assert.equal(gigReadyBlocks(booth), false);
+});
+
 test("a hidden folder and a ready stick never block", () => {
   const hidden = ready({ action: "stick", health: { verdict: "hiddenFolder" } });
   const ok = ready({

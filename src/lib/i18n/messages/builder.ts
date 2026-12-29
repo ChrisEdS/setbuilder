@@ -53,6 +53,7 @@ const de = {
   "builder.ready.nextBlocked": "Nächster Schritt: den Punkt oben klären.",
   "builder.ready.nextOk":
     "Der Stick ist bereit. Nächster Schritt: mitnehmen — auswerfen und am echten Player hören, bevor der Gig beginnt.",
+  "builder.ready.nextStick": "Nächster Schritt: „{button}“.",
   "builder.ready.continue": "Mitnehmen",
   "builder.ready.continueStick": "Weiter zum Stick",
   "builder.ready.close": "Zurück",
@@ -999,6 +1000,7 @@ const en: Record<keyof typeof de, string> = {
   "builder.ready.nextBlocked": "Next: settle the point above.",
   "builder.ready.nextOk":
     "The stick is ready. Next: take it with you — eject, then hear it on a real player before the gig.",
+  "builder.ready.nextStick": "Next: “{button}”.",
   "builder.ready.continue": "Take it",
   "builder.ready.continueStick": "Continue to stick",
   "builder.ready.close": "Back",

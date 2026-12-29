@@ -131,7 +131,11 @@ export function GigReadyDialog({
         ))}
       </ul>
       <p className="modal-next">
-        {blocked ? t("builder.ready.nextBlocked") : t("builder.ready.nextOk")}
+        {blocked
+          ? t("builder.ready.nextBlocked")
+          : continueLabel
+            ? t("builder.ready.nextStick", { button: continueLabel })
+            : t("builder.ready.nextOk")}
       </p>
       {canReselect ? (
         <p className="gig-ready-hint modal-info">{t("builder.ready.reselectStickTip")}</p>
