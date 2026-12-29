@@ -31,11 +31,10 @@ export type GigReadyInput = {
 
 const PLAYER_BLOCK = new Set<StickHealthVerdict>([
   "broken",
-  "empty",
   "needsRekordbox",
   "needsRestore",
 ]);
-const PLAYER_ACK = new Set<StickHealthVerdict>(["hiddenFolder", "incomplete"]);
+const PLAYER_ACK = new Set<StickHealthVerdict>(["empty", "hiddenFolder", "incomplete"]);
 
 /** What still stands between this set and the gig, for one take-with-you action. */
 export function assessGigReady(input: GigReadyInput): GigCheck[] {
@@ -70,8 +69,10 @@ export function assessGigReady(input: GigReadyInput): GigCheck[] {
 
   const verdict = input.health?.verdict;
   if (verdict && verdict !== "ready") {
+    // Empty is the starting state. Writing the first playlist is the next step.
+    const emptyWrite = stick && verdict === "empty";
     const blocks = PLAYER_BLOCK.has(verdict);
-    if (blocks || PLAYER_ACK.has(verdict)) {
+    if (!emptyWrite && (blocks || PLAYER_ACK.has(verdict))) {
       checks.push({
         id: "player",
         severity: stick && blocks ? "block" : "ack",
