@@ -32,6 +32,8 @@ export type VolumeIo = {
   dirents?(path: string): { name: string; isDirectory: boolean }[] | null;
   realpath(path: string): string | null;
   readFile(path: string): Promise<Uint8Array>;
+  /** Inclusive start, exclusive end. Optional so test IO can keep using readFile. */
+  readRange?(path: string, start: number, end: number): Promise<Uint8Array>;
   mkdir(path: string): Promise<void>;
   writeAtomic(path: string, data: Uint8Array): Promise<void>;
   remove(path: string): Promise<void>;
@@ -141,19 +143,67 @@ export async function abortAtomicWrite(id: string): Promise<void> {
   await dropPending(id);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function transientUsbError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENXIO" || code === "EIO" || code === "ENODEV" || code === "EBUSY";
+}
+
+/** USB sticks drop out under parallel readers. One in-flight data read at a time. */
+const VOLUME_READ_LIMIT = 1;
+let volumeReadsActive = 0;
+const volumeReadWaiters: Array<() => void> = [];
+
+async function withVolumeRead<T>(run: () => Promise<T>): Promise<T> {
+  if (volumeReadsActive >= VOLUME_READ_LIMIT) {
+    await new Promise<void>((resolve) => {
+      volumeReadWaiters.push(resolve);
+    });
+  }
+  volumeReadsActive += 1;
+  try {
+    return await run();
+  } finally {
+    volumeReadsActive -= 1;
+    volumeReadWaiters.shift()?.();
+  }
+}
+
+async function readUsb<T>(run: () => Promise<T>): Promise<T> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (stickVolumeReadsPaused()) throw new Error("ejecting");
+    try {
+      return await run();
+    } catch (error) {
+      last = error;
+      if (!transientUsbError(error) || attempt === 3) throw error;
+      await sleep(80 * (attempt + 1));
+    }
+  }
+  throw last;
+}
+
 /** Inclusive start, exclusive end. The caller already checked the bounds. */
 export async function readFileRange(file: string, start: number, end: number): Promise<Uint8Array> {
   if (stickVolumeReadsPaused()) throw new Error("ejecting");
   const length = Math.max(0, end - start);
   const buffer = new Uint8Array(length);
   if (!length) return buffer;
-  const handle = await open(file, "r");
-  try {
-    await handle.read(buffer, 0, length, start);
-    return buffer;
-  } finally {
-    await handle.close();
-  }
+  return withVolumeRead(() =>
+    readUsb(async () => {
+      const handle = await open(file, "r");
+      try {
+        await handle.read(buffer, 0, length, start);
+        return buffer;
+      } finally {
+        await handle.close();
+      }
+    }),
+  );
 }
 
 export const nodeVolumeIo: VolumeIo = {
@@ -188,7 +238,10 @@ export const nodeVolumeIo: VolumeIo = {
   },
   async readFile(path) {
     if (stickVolumeReadsPaused()) throw new Error("ejecting");
-    return new Uint8Array(await readFile(path));
+    return withVolumeRead(() => readUsb(async () => new Uint8Array(await readFile(path))));
+  },
+  async readRange(path, start, end) {
+    return readFileRange(path, start, end);
   },
   async mkdir(path) {
     await mkdir(path);
@@ -256,8 +309,11 @@ export function volumeDirectory(root: string, volumeName: string, io: VolumeIo):
           slice(start: number, end?: number) {
             return {
               arrayBuffer: async () => {
-                const data = await io.readFile(target);
-                const copy = data.slice(start, end ?? data.byteLength);
+                const stop = end ?? (io.stat(target)?.size ?? 0);
+                const data = io.readRange
+                  ? await io.readRange(target, start, stop)
+                  : (await io.readFile(target)).slice(start, stop);
+                const copy = data.slice();
                 return copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength);
               },
             };

@@ -160,6 +160,32 @@ test("listDirEntries uses dirents and does not stat every child", () => {
   assert.equal(stats, 0);
 });
 
+test("a volume file slice reads only the requested bytes", async () => {
+  const root = stickDir();
+  let fullReads = 0;
+  let rangeReads = 0;
+  const io = {
+    ...nodeVolumeIo,
+    async readFile(file: string) {
+      fullReads += 1;
+      return nodeVolumeIo.readFile(file);
+    },
+    async readRange(file: string, start: number, end: number) {
+      rangeReads += 1;
+      return nodeVolumeIo.readRange!(file, start, end);
+    },
+  };
+  const dir = volumeDirectory(root, "ChrisleBeat", io);
+  const pioneer = await dir.getDirectoryHandle("PIONEER");
+  const rekordbox = await pioneer.getDirectoryHandle("rekordbox");
+  const handle = await rekordbox.getFileHandle("export.pdb");
+  const file = await handle.getFile();
+  const bytes = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+  assert.equal(new TextDecoder().decode(bytes), "old");
+  assert.equal(fullReads, 0);
+  assert.equal(rangeReads, 1);
+});
+
 test("opening a volume file does not read bytes until arrayBuffer", async () => {
   const root = stickDir();
   let reads = 0;

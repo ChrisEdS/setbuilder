@@ -10,6 +10,7 @@ import {
   resolveUnderVolume,
   stickArtworkCandidates,
   desktopVolumeUnmounted,
+  desktopStickToOpen,
   stickVolumeFlag,
   stickVolumeName,
   volumeArtworkUrl,
@@ -35,6 +36,54 @@ test("a loaded desktop volume is unmounted when it is missing from the live list
   assert.equal(desktopVolumeUnmounted("LE_BACKUP", null), false);
   assert.equal(desktopVolumeUnmounted(null, []), false);
   assert.equal(desktopVolumeUnmounted("", []), false);
+});
+
+test("a dropped saved stick is not replaced by the other mounted volume", () => {
+  assert.equal(
+    desktopStickToOpen({
+      volumes: [{ name: "DR-05X" }],
+      saved: "LE_BACKUP",
+      ejected: null,
+      loaded: false,
+    }),
+    null,
+  );
+  assert.equal(
+    desktopStickToOpen({
+      volumes: [{ name: "DR-05X" }, { name: "LE_BACKUP" }],
+      saved: "LE_BACKUP",
+      ejected: null,
+      loaded: false,
+    }),
+    "LE_BACKUP",
+  );
+  assert.equal(
+    desktopStickToOpen({
+      volumes: [{ name: "LE_BACKUP" }],
+      saved: null,
+      ejected: null,
+      loaded: false,
+    }),
+    "LE_BACKUP",
+  );
+  assert.equal(
+    desktopStickToOpen({
+      volumes: [{ name: "LE_BACKUP" }],
+      saved: "LE_BACKUP",
+      ejected: "LE_BACKUP",
+      loaded: false,
+    }),
+    null,
+  );
+  assert.equal(
+    desktopStickToOpen({
+      volumes: [{ name: "LE_BACKUP" }],
+      saved: "LE_BACKUP",
+      ejected: null,
+      loaded: true,
+    }),
+    null,
+  );
 });
 
 test("the volume chip is Reading while the PDB applies, not Connect", () => {

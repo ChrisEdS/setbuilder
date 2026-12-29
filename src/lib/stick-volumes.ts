@@ -222,6 +222,31 @@ export function desktopVolumeUnmounted(
   return !volumes.some((volume) => volume.name === current);
 }
 
+/**
+ * Which desktop volume to open without a click.
+ * A saved stick that dropped out must not be replaced by the other mounted
+ * volume — wait for it to come back. Auto-pick only when exactly one Pioneer
+ * stick is present and it is not a different stick from the saved session.
+ */
+export function desktopStickToOpen(input: {
+  volumes: readonly { name: string }[];
+  saved: string | null;
+  ejected: string | null;
+  loaded: boolean;
+}): string | null {
+  if (input.loaded) return null;
+  const saved = input.saved?.trim() ?? "";
+  const ejected = input.ejected?.trim() ?? "";
+  if (saved && ejected !== saved && input.volumes.some((volume) => volume.name === saved)) {
+    return saved;
+  }
+  if (saved && !input.volumes.some((volume) => volume.name === saved)) return null;
+  if (input.volumes.length !== 1) return null;
+  const only = input.volumes[0]?.name?.trim() ?? "";
+  if (!only || only === ejected) return null;
+  return only;
+}
+
 /** Volume name saved by the desktop stick loader, or null in node and private mode. */
 export function readSavedVolumeName(): string | null {
   const storage = globalThis.localStorage;
