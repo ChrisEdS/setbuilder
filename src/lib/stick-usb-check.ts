@@ -37,7 +37,17 @@ export type StickUsbTrack = {
   title: string;
   artist: string;
   filePath: string;
+  bpm?: string;
+  durationMs?: number;
+  album?: string;
+  genre?: string;
 };
+
+/** Spoken-word clips this short are not expected to carry a rekordbox beatgrid. */
+export const SKIT_MAX_DURATION_MS = 90_000;
+
+const SPOKEN_WORD =
+  /\b(skits?|spoken[\s-]?word|speeches?|interviews?|podcasts?)\b/i;
 
 export type StickUsbPlaylist = {
   id: string;
@@ -219,14 +229,46 @@ function reasonForTrack(
   return state;
 }
 
+function hasUsableBpm(bpm: string | undefined): boolean {
+  const n = Number(String(bpm ?? "").replace(",", ".").trim());
+  return Number.isFinite(n) && n > 0;
+}
+
+function spokenWordLabel(...parts: Array<string | undefined>): boolean {
+  return parts.some((part) => SPOKEN_WORD.test(part ?? ""));
+}
+
+/**
+ * Audio skits and spoken-word clips often have no tempo, so rekordbox cannot
+ * write a beatgrid. A music track with BPM, or with no skit signal, still counts.
+ */
+export function skipsBeatgridCheck(
+  track: StickUsbTrack,
+  playlist: Pick<StickUsbPlaylist, "name" | "path">,
+): boolean {
+  if (hasUsableBpm(track.bpm)) return false;
+  const duration = track.durationMs ?? 0;
+  if (duration > 0 && duration < SKIT_MAX_DURATION_MS) return true;
+  return spokenWordLabel(
+    track.title,
+    track.artist,
+    track.album,
+    track.genre,
+    playlist.name,
+    playlist.path,
+  );
+}
+
 function analysisForTrack(
   track: StickUsbTrack,
   present: (filePath: string) => StickFileState,
   analysis: ((filePath: string) => StickAnalysisState) | undefined,
+  playlist: Pick<StickUsbPlaylist, "name" | "path">,
 ): UsbMissReason | null {
   if (!analysis) return null;
   if (isStreamingStickPath(track.filePath) || !track.filePath.trim()) return null;
   if (present(track.filePath) !== "ok") return null;
+  if (skipsBeatgridCheck(track, playlist)) return null;
   return analysisReason(analysis(track.filePath));
 }
 
@@ -326,7 +368,7 @@ export function checkStickPlaylists(input: StickUsbCheckInput): StickUsbCheck {
         totals[reason] += 1;
         continue;
       }
-      const analysis = analysisForTrack(track, input.present, input.analysis);
+      const analysis = analysisForTrack(track, input.present, input.analysis, stick);
       if (!analysis) continue;
       missing.push(missOf(track, analysis));
       totals[analysis] += 1;
@@ -393,13 +435,48 @@ export function usbAnalysisGapCount(check: StickUsbCheck | null | undefined): nu
   return check.totals["no-analysis"] + check.totals["empty-analysis"] + check.totals["no-grid"];
 }
 
+export type UsbAnalysisGap = UsbMiss & { playlist: string };
+
+/** Playlist titles whose analysis or beat grid is missing, with the song name kept. */
+export function usbAnalysisGaps(check: StickUsbCheck | null | undefined): UsbAnalysisGap[] {
+  if (!check) return [];
+  const seen = new Set<string>();
+  const gaps: UsbAnalysisGap[] = [];
+  for (const playlist of check.playlists) {
+    for (const miss of playlist.missing) {
+      if (!isAnalysisReason(miss.reason)) continue;
+      const key = `${miss.trackId}|${miss.filePath}|${miss.reason}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      gaps.push({ ...miss, playlist: playlist.path || playlist.name });
+    }
+  }
+  return gaps;
+}
+
+export function usbTrackLabel(track: { artist: string; title: string }): string {
+  const artist = track.artist.trim();
+  const title = track.title.trim();
+  if (artist && title) return `${artist} – ${title}`;
+  return title || artist;
+}
+
 export function playlistsFromStickSets(
   sets: Array<{
     id: string;
     name: string;
     path: string;
     kind: string;
-    tracks: Array<{ id: string; title: string; artist: string; filePath: string }>;
+    tracks: Array<{
+      id: string;
+      title: string;
+      artist: string;
+      filePath: string;
+      bpm?: string;
+      durationMs?: number;
+      album?: string;
+      genre?: string;
+    }>;
   }>,
 ): StickUsbPlaylist[] {
   return sets
@@ -413,6 +490,10 @@ export function playlistsFromStickSets(
         title: track.title,
         artist: track.artist,
         filePath: track.filePath,
+        bpm: track.bpm,
+        durationMs: track.durationMs,
+        album: track.album,
+        genre: track.genre,
       })),
     }));
 }

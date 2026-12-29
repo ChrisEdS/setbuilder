@@ -4,13 +4,25 @@ import {
   checkStickPlaylists,
   classifyStickFilesystem,
   indexStickFiles,
+  usbAnalysisGapCount,
+  usbAnalysisGaps,
   usbCheckBlocksReady,
+  usbTrackLabel,
   type StickUsbPlaylist,
 } from "./stick-usb-check.ts";
 
 function playlist(
   name: string,
-  tracks: Array<{ id: string; title: string; artist?: string; filePath: string }>,
+  tracks: Array<{
+    id: string;
+    title: string;
+    artist?: string;
+    filePath: string;
+    bpm?: string;
+    durationMs?: number;
+    album?: string;
+    genre?: string;
+  }>,
   path = name,
 ): StickUsbPlaylist {
   return {
@@ -22,6 +34,10 @@ function playlist(
       title: track.title,
       artist: track.artist ?? "Ada",
       filePath: track.filePath,
+      bpm: track.bpm,
+      durationMs: track.durationMs,
+      album: track.album,
+      genre: track.genre,
     })),
   };
 }
@@ -206,6 +222,17 @@ test("an empty ANLZ and a DAT without a beat grid are reported separately", () =
   });
   assert.equal(grid.totals["no-grid"], 1);
   assert.equal(usbCheckBlocksReady(grid), false);
+  assert.deepEqual(usbAnalysisGaps(grid), [
+    {
+      trackId: "2",
+      title: "Flat",
+      artist: "Ada",
+      filePath: "/Contents/Flat.mp3",
+      reason: "no-grid",
+      playlist: "Friday",
+    },
+  ]);
+  assert.equal(usbTrackLabel({ artist: "Ada", title: "Flat" }), "Ada – Flat");
 });
 
 test("Contents audio that no stick track indexes is unlisted, and AppleDouble files are ignored", () => {
@@ -284,6 +311,77 @@ test("FAT32 and HFS+ stay Ready; another filesystem blocks Ready; exFAT is a war
   });
   assert.equal(exfat.filesystem, "exfat");
   assert.equal(usbCheckBlocksReady(exfat), false);
+});
+
+test("a skit without a beatgrid is ignored, and a music track without a grid is still named", () => {
+  const skit = checkStickPlaylists({
+    stickPlaylists: [
+      playlist("Schneckno Skits", [
+        {
+          id: "3725",
+          title: "Unleash Your Inner Strength",
+          artist: "Motivation Theory/Motivation/Best Motivational Speeches",
+          filePath: "/Contents/Motivation Theory - Unleash Your Inner Strength.mp3",
+          bpm: "",
+          durationMs: 69_000,
+          album: "Inspiring Motivational Speeches - Deep Meditational Speeches and Affirmations",
+        },
+      ]),
+    ],
+    present: () => "ok",
+    analysis: () => "no-grid",
+  });
+  assert.equal(skit.totals["no-grid"], 0);
+  assert.equal(usbAnalysisGapCount(skit), 0);
+  assert.deepEqual(usbAnalysisGaps(skit), []);
+  assert.equal(usbCheckBlocksReady(skit), false);
+
+  const musicInSkitPlaylist = checkStickPlaylists({
+    stickPlaylists: [
+      playlist("Schneckno Skits", [
+        {
+          id: "1338",
+          title: "Everyday",
+          artist: "Adana Twins",
+          filePath: "/Contents/Adana Twins - Everyday.mp3",
+          bpm: "120",
+          durationMs: 412_000,
+        },
+      ]),
+    ],
+    present: () => "ok",
+    analysis: () => "no-grid",
+  });
+  assert.equal(musicInSkitPlaylist.totals["no-grid"], 1);
+  assert.equal(usbAnalysisGaps(musicInSkitPlaylist)[0]?.title, "Everyday");
+
+  const music = checkStickPlaylists({
+    stickPlaylists: [
+      playlist("Friday", [
+        {
+          id: "2",
+          title: "Night Drive",
+          filePath: "/Contents/Night Drive.mp3",
+          bpm: "128",
+          durationMs: 214_000,
+        },
+      ]),
+    ],
+    present: () => "ok",
+    analysis: () => "no-grid",
+  });
+  assert.equal(music.totals["no-grid"], 1);
+  assert.equal(usbAnalysisGapCount(music), 1);
+  assert.deepEqual(usbAnalysisGaps(music), [
+    {
+      trackId: "2",
+      title: "Night Drive",
+      artist: "Ada",
+      filePath: "/Contents/Night Drive.mp3",
+      reason: "no-grid",
+      playlist: "Friday",
+    },
+  ]);
 });
 
 test("streaming tracks skip the analysis check", () => {
