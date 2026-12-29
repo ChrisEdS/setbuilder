@@ -3600,7 +3600,7 @@
   max-width: none !important;
 }
 
-/* Stick pane: title row, then status, then volume list — no flex-order jumble. */
+/* Stick pane: title row, then volume list, then status — no flex-order jumble. */
 .set-shell .stick-import-pane {
   display: flex !important;
   flex-direction: column !important;
@@ -3687,8 +3687,8 @@
   gap: var(--ui-space-1);
   width: 100%;
   min-width: 0;
-  padding-top: var(--ui-space-2);
-  border-top: 1px solid var(--ui-border);
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .set-shell .stick-volume-block-label,

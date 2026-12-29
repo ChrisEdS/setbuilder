@@ -19,14 +19,43 @@ import { chooseSnapshotId, type StickSnapshotInfo } from "@/lib/stick-snapshot";
 import { StickSnapshotList } from "@/components/StickSnapshotList";
 import {
   usbAnalysisGapCount,
+  usbAnalysisGaps,
   usbAudioGapCount,
   usbCheckBlocksReady,
+  usbTrackLabel,
   type StickUsbCheck,
+  type UsbAnalysisGap,
   type UsbMissReason,
 } from "@/lib/stick-usb-check";
 
 /** Last-resort UI watchdog so Preparing cannot sit forever if a stick op never settles. */
 const PREPARE_UI_MS = 120_000;
+const ANALYSIS_NAME_LIMIT = 3;
+
+function analysisGapKey(
+  reason: UsbAnalysisGap["reason"],
+):
+  | "library.stickHealth.usb.gap.noGrid"
+  | "library.stickHealth.usb.gap.noAnalysis"
+  | "library.stickHealth.usb.gap.emptyAnalysis" {
+  if (reason === "no-grid") return "library.stickHealth.usb.gap.noGrid";
+  if (reason === "empty-analysis") return "library.stickHealth.usb.gap.emptyAnalysis";
+  return "library.stickHealth.usb.gap.noAnalysis";
+}
+
+function analysisGapCopy(gaps: UsbAnalysisGap[], t: Translate): string {
+  const named = gaps.slice(0, ANALYSIS_NAME_LIMIT).map((gap) =>
+    t(analysisGapKey(gap.reason), {
+      track: usbTrackLabel(gap),
+      playlist: gap.playlist,
+    }),
+  );
+  const extra = gaps.length - named.length;
+  if (extra > 0) {
+    return t("library.stickHealth.usb.analysisMore", { tracks: named.join(" "), count: extra });
+  }
+  return named.join(" ");
+}
 
 type Tone = "ok" | "warn" | "bad" | "mute";
 
@@ -374,11 +403,13 @@ export function StickHealthCard({
       0 &&
     health.verdict === "ready";
   const fsGap = usbCheck?.filesystem === "other" && health.verdict === "ready";
+  const analysisGaps = usbAnalysisGaps(usbCheck);
   const analysisGap =
-    usbAnalysisGapCount(usbCheck) > 0 &&
+    analysisGaps.length > 0 &&
     health.verdict === "ready" &&
     !audioGap &&
     !fsGap;
+  const analysisNames = analysisGaps.length ? analysisGapCopy(analysisGaps, t) : "";
   const gig = gigStickStatus(
     {
       verdict: health.verdict,
@@ -460,9 +491,9 @@ export function StickHealthCard({
               "library.stickHealth.usb.next.details",
             )}`
           : usbAction && analysisGap
-            ? `${t("library.stickHealth.usb.analysis", { count: usbAnalysisGapCount(usbCheck) })} ${t(
+            ? `${analysisNames} ${t(
                 usbAction === "rekordbox"
-                  ? "library.stickHealth.usb.next.rekordbox"
+                  ? "library.stickHealth.usb.next.analysisRekordbox"
                   : "library.stickHealth.usb.next.recheckAnalysis",
               )}`
             : null;
@@ -655,7 +686,7 @@ export function StickHealthCard({
   const verdict = ejectFailed
     ? t("library.stickHealth.verdict.ejectFailed")
     : t(gigVerdictKey(gig));
-  const followUp =
+  const verdictFollowUp =
     busy && busyDetail ? (
       <p className="stick-strip-note is-busy" role="status">
         {busyDetail}
@@ -702,6 +733,28 @@ export function StickHealthCard({
     ) : gig === "empty" && !deferPrimaryAction && !open ? (
       <p className="stick-strip-next is-callout is-warn">{t("library.stickHealth.next.empty")}</p>
     ) : null;
+  const analysisFollowUp =
+    analysisNames &&
+    !open &&
+    !ejected &&
+    !audioGap &&
+    !fsGap &&
+    !(usbLead && analysisGap) ? (
+      <p className="stick-strip-next is-callout is-warn">
+        {analysisNames}{" "}
+        {primary === "openRekordbox" || usbAction === "rekordbox"
+          ? t("library.stickHealth.usb.next.analysisRekordbox")
+          : t("library.stickHealth.usb.next.recheckAnalysis")}
+      </p>
+    ) : null;
+  const followUp = analysisFollowUp ? (
+    <>
+      {verdictFollowUp}
+      {analysisFollowUp}
+    </>
+  ) : (
+    verdictFollowUp
+  );
   const headerSheet = placement === "header";
   const details = open && !busy ? (
     <div className={"stick-strip-details" + (headerSheet ? " is-sheet" : "")} id={detailsId}>
@@ -741,6 +794,16 @@ export function StickHealthCard({
                     <span>{item.missing.length}</span>
                   </li>
                 ))}
+              {analysisGaps.map((gap) => (
+                <li key={`${gap.playlist}|${gap.trackId}|${gap.reason}`}>
+                  <span>
+                    {t(analysisGapKey(gap.reason), {
+                      track: usbTrackLabel(gap),
+                      playlist: gap.playlist,
+                    })}
+                  </span>
+                </li>
+              ))}
               {(
                 [
                   ["missing", "library.stickHealth.usb.reason.missing"],
@@ -801,7 +864,7 @@ export function StickHealthCard({
             {usbAnalysisGapCount(usbCheck) > 0 ? (
               <div className="is-warn">
                 <dt>{t("library.stickHealth.fact.analysis")}</dt>
-                <dd>{t("library.stickHealth.usb.analysis", { count: usbAnalysisGapCount(usbCheck) })}</dd>
+                <dd>{analysisNames || t("library.stickHealth.usb.analysis", { count: usbAnalysisGapCount(usbCheck) })}</dd>
               </div>
             ) : null}
             {usbCheck && usbCheck.unlisted > 0 ? (

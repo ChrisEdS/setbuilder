@@ -192,6 +192,7 @@ const de = {
   "library.stick.reading": "Lese den Stick…",
   "library.stick.readingHint":
     "Die Datenbank wird gelesen. Bei einem großen Stick kann das einen Moment dauern.",
+  "library.stickHealth.checking": "Prüfe den Stick… Noch kein Urteil.",
   "library.stick.blocked.text": "Der Ordner-Dialog ging in diesem Fenster nicht auf.",
   "library.stick.blocked.hint":
     "Bitte „Ordner wählen“ (am schnellsten direkt PIONEER) oder die Datei export.pdb benutzen.",
@@ -630,8 +631,14 @@ const de = {
     "Datei an den Pfad zurücklegen, dann „Erneut prüfen“.",
   "library.stickHealth.usb.analysis":
     "{count} Playlist-Titel ohne Analyse oder Beatgrid.",
+  "library.stickHealth.usb.gap.noGrid": "{track} ({playlist}) hat kein Beatgrid.",
+  "library.stickHealth.usb.gap.noAnalysis": "{track} ({playlist}) hat keine Analyse.",
+  "library.stickHealth.usb.gap.emptyAnalysis": "{track} ({playlist}) hat eine leere Analyse.",
+  "library.stickHealth.usb.analysisMore": "{tracks} Und {count} weitere ohne Analyse oder Beatgrid.",
   "library.stickHealth.usb.next.recheckAnalysis":
     "In rekordbox analysieren, dann „Erneut prüfen“.",
+  "library.stickHealth.usb.next.analysisRekordbox":
+    "„rekordbox öffnen“, den Titel dort analysieren, dann hier „Erneut prüfen“.",
   "library.stickHealth.usb.unlisted": "{count} Datei unter Contents ohne Stick-Eintrag.",
   "library.stickHealth.usb.fs.exfat":
     "Dieser Stick ist exFAT. Neuere Player lesen das.",
@@ -841,6 +848,7 @@ const en: Record<keyof typeof de, string> = {
   "library.stick.reading": "Reading the stick…",
   "library.stick.readingHint":
     "The database is being read. A large stick can take a moment.",
+  "library.stickHealth.checking": "Checking the stick… No verdict yet.",
   "library.stick.blocked.text": "The folder dialog could not open in this window.",
   "library.stick.blocked.hint":
     "Please use “Choose folder” (picking PIONEER directly is fastest) or the export.pdb file.",
@@ -1279,8 +1287,14 @@ const en: Record<keyof typeof de, string> = {
     "Put the file back on that path, then “Check again”.",
   "library.stickHealth.usb.analysis":
     "{count} playlist titles have no analysis or beat grid.",
+  "library.stickHealth.usb.gap.noGrid": "{track} ({playlist}) has no beat grid.",
+  "library.stickHealth.usb.gap.noAnalysis": "{track} ({playlist}) has no analysis.",
+  "library.stickHealth.usb.gap.emptyAnalysis": "{track} ({playlist}) has empty analysis.",
+  "library.stickHealth.usb.analysisMore": "{tracks} And {count} more without analysis or a beat grid.",
   "library.stickHealth.usb.next.recheckAnalysis":
     "Analyze in rekordbox, then “Check again”.",
+  "library.stickHealth.usb.next.analysisRekordbox":
+    "“Open rekordbox”, analyze the title there, then “Check again” here.",
   "library.stickHealth.usb.unlisted": "{count} Contents file is not in the stick library.",
   "library.stickHealth.usb.fs.exfat":
     "This stick is exFAT. Newer players read that.",

@@ -565,11 +565,20 @@ export function RekordboxStick({
     sets: RekordboxStickSet[],
     source: { handle?: DirLike | null; files?: File[] | null },
     token?: number,
+    snap?: number,
   ) {
     const check = await runUsbCheck(sets, source);
     if (token !== undefined && !stillCurrent(token)) return;
+    if (snap !== undefined && snap !== snapGen.current) return;
     setUsbCheck(check);
     setHealth(applyUsbCheck(next, check));
+  }
+
+  function beginHealthCheck() {
+    snapGen.current += 1;
+    setHealth(null);
+    setUsbCheck(null);
+    setCheckingHealth(true);
   }
 
   function applyUsbCheck(next: StickHealth, check: StickUsbCheck): StickHealth {
@@ -665,7 +674,7 @@ export function RekordboxStick({
             return;
           }
         }
-        await finishHealth(next, stickSetsRef.current, { handle });
+        await finishHealth(next, stickSetsRef.current, { handle }, undefined, gen);
         if (gen !== snapGen.current) return;
         pullSnapshots(handle, gen, next.verdict === "ready");
         return;
@@ -674,7 +683,7 @@ export function RekordboxStick({
       if (files?.length) {
         const next = await inspectStickFiles(files);
         if (gen !== snapGen.current) return;
-        await finishHealth(next, stickSetsRef.current, { files });
+        await finishHealth(next, stickSetsRef.current, { files }, undefined, gen);
         return;
       }
       setHealth(null);
@@ -696,6 +705,7 @@ export function RekordboxStick({
     // — mount restore, soft reconnect, remount — hydrates its own state.
     // (Updates inside the worker only ran for the first enqueuer's closure.)
     const token = loadGen.current;
+    beginHealthCheck();
     const read = await enqueueWork(() => readStickFromHandle(handle), {
       operation: "stick-read",
       key: handle.name || "persisted-stick",
@@ -715,12 +725,13 @@ export function RekordboxStick({
     else setError(null);
     // Health is extra USB stats (backup folder, player library). The catalog
     // is already usable — do not keep Reading on this pass.
-    const snap = ++snapGen.current;
+    const snap = snapGen.current;
     pullSnapshots(handle, snap, false);
     void inspectStick(handle, pdbSummaryOf(read.library.length, read.sets)).then(
-      (next) => {
+      async (next) => {
         if (token !== loadGen.current) return;
-        void finishHealth(next, read.sets, { handle }, token);
+        await finishHealth(next, read.sets, { handle }, token, snap);
+        if (token === loadGen.current) setCheckingHealth(false);
         if (next.verdict === "ready") {
           void syncStickSnapshots(handle, true)
             .then((list) => {
@@ -734,6 +745,7 @@ export function RekordboxStick({
           setHealth(null);
           setUsbCheck(null);
         }
+        if (token === loadGen.current) setCheckingHealth(false);
       },
     );
   }
@@ -767,6 +779,7 @@ export function RekordboxStick({
         // Do not paint READY from a health-only inspect — that makes the stick
         // look connected while playlists stay empty until Choose.
         setRememberedStick(true);
+        setCheckingHealth(false);
         setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
       }
     })();
@@ -788,7 +801,9 @@ export function RekordboxStick({
     const handle = healthRootRef.current;
     const files = healthFilesRef.current;
     if (!handle && !files?.length) return;
-    void finishHealth(current, stickSetsRef.current, { handle, files });
+    const token = loadGen.current;
+    const snap = snapGen.current;
+    void finishHealth(current, stickSetsRef.current, { handle, files }, token, snap);
     // Recheck when collection XML arrives. Stick load already runs the check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collectionSets]);
@@ -872,11 +887,13 @@ export function RekordboxStick({
     setHealth(null);
     setUsbCheck(null);
     setHealthRoot(null);
+    setCheckingHealth(false);
     setError(isPickerBlocked(caught) ? { kind: "blocked" } : { kind: "read", error: caught });
   }
 
   function cancelLoad() {
     beginLoad();
+    setCheckingHealth(false);
     setLoadingName(null);
     setPhase("idle");
   }
@@ -924,6 +941,7 @@ export function RekordboxStick({
     }
     const token = beginLoad();
     const previousRoot = healthRoot;
+    beginHealthCheck();
     setPhase("listing");
     setError(null);
     setHealthRoot(null);
@@ -946,7 +964,7 @@ export function RekordboxStick({
             files,
             pdbSummaryOf(read.library.length, read.sets),
           );
-          if (stillCurrent(token)) await finishHealth(next, read.sets, { files }, token);
+          if (stillCurrent(token)) await finishHealth(next, read.sets, { files }, token, snapGen.current);
         } catch (error) {
           if (stillCurrent(token) && !isStickReadBusy(error)) {
             setHealth(null);
@@ -968,13 +986,17 @@ export function RekordboxStick({
       }
       failLoad(caught);
     } finally {
-      if (stillCurrent(token)) setPhase("idle");
+      if (stillCurrent(token)) {
+        setPhase("idle");
+        setCheckingHealth(false);
+      }
     }
   }
 
   async function loadVolume(name: string) {
     if (stickVolumeName(healthRoot?.name, label) === name && label && health) return;
     const token = beginLoad();
+    beginHealthCheck();
     setLoadingName(name);
     setPhase("reading");
     setError(null);
@@ -1348,6 +1370,12 @@ export function RekordboxStick({
             </span>
           </p>
         ) : null}
+        {volumeChooser}
+        {checkingHealth && !health ? (
+          <p className="stick-strip-next is-callout is-warn" role="status">
+            {t("library.stickHealth.checking")}
+          </p>
+        ) : null}
         {health ? (
           <StickHealthCard
               placement="header"
@@ -1424,7 +1452,6 @@ export function RekordboxStick({
               }
             />
         ) : null}
-        {volumeChooser}
         {stickShowErrorNotice({
           live: Boolean(live),
           hasHealth: Boolean(health),
