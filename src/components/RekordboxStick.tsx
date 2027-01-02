@@ -75,6 +75,7 @@ import {
   desktopStickToOpen,
   desktopVolumeUnmounted,
   formatMacBytes,
+  isSafeVolumeName,
   pdbTooLargeToParse,
   stickVolumeFlag,
   stickVolumeName,
@@ -714,6 +715,8 @@ export function RekordboxStick({
       target: handle.name,
     });
     if (token !== loadGen.current) return;
+    const volume = desktopVolumeName(handle) ?? (isSafeVolumeName(handle.name ?? "") ? handle.name.trim() : "");
+    if (volume) saveVolumeName(volume);
     setHealthRoot(handle);
     setHadStickThisSession(true);
     setHealthFiles(null);
