@@ -72,8 +72,10 @@ import {
   type PioneerVolumeInfo,
 } from "@/lib/stick-volume-client";
 import {
+  desktopStickToOpen,
   desktopVolumeUnmounted,
   formatMacBytes,
+  isSafeVolumeName,
   pdbTooLargeToParse,
   stickVolumeFlag,
   stickVolumeName,
@@ -713,6 +715,8 @@ export function RekordboxStick({
       target: handle.name,
     });
     if (token !== loadGen.current) return;
+    const volume = desktopVolumeName(handle) ?? (isSafeVolumeName(handle.name ?? "") ? handle.name.trim() : "");
+    if (volume) saveVolumeName(volume);
     setHealthRoot(handle);
     setHadStickThisSession(true);
     setHealthFiles(null);
@@ -815,14 +819,21 @@ export function RekordboxStick({
         ejectedName.current = null;
         autoTried.current = null;
       }
-      if (list.length !== 1) return;
-      const only = list[0];
-      if (!only) return;
-      if (ejectedName.current === only.name || autoTried.current === only.name) return;
-      if (labelRef.current && healthRef.current) return;
+      const saved = readSavedVolumeName();
+      if (saved && !list.some((volume) => volume.name === saved)) {
+        autoTried.current = null;
+      }
       if (phaseRef.current !== "idle") return;
-      autoTried.current = only.name;
-      void loadVolumeRef.current(only.name);
+      const next = desktopStickToOpen({
+        volumes: list,
+        saved,
+        ejected: ejectedName.current,
+        loaded: Boolean(labelRef.current && healthRef.current),
+      });
+      if (!next) return;
+      if (next !== saved && autoTried.current === next) return;
+      autoTried.current = next;
+      void loadVolumeRef.current(next);
     }
     async function poll() {
       if (isStickEjecting()) return;
